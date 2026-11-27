@@ -10,8 +10,8 @@ import io.github.gaboron.spwisland.core.performance
 import io.github.gaboron.spwisland.diagnostics.DiagnosticExecutors
 import io.github.gaboron.spwisland.diagnostics.IslandLog
 import java.lang.invoke.MethodType
-import java.lang.reflect.Field
 import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Method
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -155,21 +155,19 @@ internal class HostPlayerVisibility(
                                     private val token: Long) : AutoCloseable {
         private val site = plan.composition()
         private val caller = plan.caller().replace('/', '.')
-        private val navigator = Class.forName(plan.navigator().replace('/', '.'), false, loader)
-        private fun field(member: HostPlayerTarget.Member): Field =
-            Class.forName(member.owner().replace('/', '.'), false, loader).getDeclaredField(member.name()).also {
-                check(it.type.descriptorString() == member.descriptor() && it.trySetAccessible())
-            }
-        private val locals = plan.locals().map(::field)
-        private val playerState = field(plan.playerState())
-        private val expanded = plan.expanded().let { member ->
+        private val parameters = MethodType.fromMethodDescriptorString(site.descriptor(), loader)
+            .parameterList().dropLast(2).map { it.name }
+        private val sheetLocal = method(plan.sheetLocal())
+        private val expanded = method(plan.expanded())
+        private var handle: AutoCloseable? = null
+
+        private fun method(member: HostPlayerTarget.Member): Method {
             val signature = MethodType.fromMethodDescriptorString(member.descriptor(), loader)
-            Class.forName(member.owner().replace('/', '.'), false, loader)
+            return Class.forName(member.owner().replace('/', '.'), false, loader)
                 .getDeclaredMethod(member.name(), *signature.parameterArray()).also {
                     check(it.returnType == signature.returnType() && it.trySetAccessible())
                 }
         }
-        private var handle: AutoCloseable? = null
 
         fun install() {
             // Hook lambdas, Composer and all Kotlin/Compose helpers must resolve in the host runtime.
@@ -177,12 +175,12 @@ internal class HostPlayerVisibility(
             val bridgeLoader = HostObservationLoader(loader, HostPlayerVisibility::class.java.classLoader)
             val bridge = bridgeLoader.loadClass(BRIDGE_CLASS)
             val constructor = bridge.getConstructor(Any::class.java, String::class.java, String::class.java,
-                String::class.java, Class::class.java, Field::class.java, java.lang.reflect.Method::class.java,
-                List::class.java, Consumer::class.java, Consumer::class.java)
+                String::class.java, List::class.java, Any::class.java, Method::class.java,
+                Consumer::class.java, Consumer::class.java)
             val changed = Consumer<Boolean> { value -> submit { if (valid(token)) publish(value) } }
             val failure = Consumer<Throwable> { error -> failed(token, error) }
             handle = constructor.newInstance(WorkshopApi.hookRegistrar, site.owner().replace('/', '.'), site.name(),
-                caller, navigator, playerState, expanded, locals, changed, failure) as AutoCloseable
+                caller, parameters, sheetLocal.invoke(null), expanded, changed, failure) as AutoCloseable
         }
 
         override fun close() {

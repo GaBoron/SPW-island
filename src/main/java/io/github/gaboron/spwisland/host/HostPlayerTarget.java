@@ -4,9 +4,11 @@
 package io.github.gaboron.spwisland.host;
 
 import java.io.IOException;
+import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
-import java.lang.classfile.instruction.FieldInstruction;
+import java.lang.classfile.instruction.ConstantInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
+import java.lang.reflect.AccessFlag;
 import java.net.JarURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,13 +16,17 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.jar.JarFile;
 
-/** Finds the host navigation composition and the expanded-player state without assuming obfuscated names. */
-public record HostPlayerTarget(Member composition, String caller, String navigator,
-                               Member playerState, Member expanded, List<Member> locals) {
+/** Finds the main surface and its player sheet state without assuming obfuscated names. */
+public record HostPlayerTarget(Member composition, String caller, Member sheetLocal, Member expanded) {
     public record Member(String owner, String name, String descriptor) {}
-    private record Body(Member member, List<Member> calls, List<Member> fields) {}
-    private static final String COMPOSE = "(Landroidx/compose/runtime/Composer;I)V";
-    private static final String STACK = "()Landroidx/navigation3/runtime/NavBackStack;";
+    private record Body(Member member, List<Member> calls, String surfaceTrace) {}
+    private static final String COMPOSER = "Landroidx/compose/runtime/Composer;";
+    private static final String SURFACE_TRACE = "com.xuncorp.voxzen.ui.main.surface.MainSurface";
+    private static final String CONTENT_TRACE = SURFACE_TRACE + "Content (";
+    private static final String ROOT_TRACE = SURFACE_TRACE + " (";
+    private static final String SHEET = "com/xuncorp/voxzen/ui/component/PlayerSheetState";
+    private static final String LOCAL = "()Landroidx/compose/runtime/ProvidableCompositionLocal;";
+    private static final String SHEET_LOCAL = "()Landroidx/compose/runtime/ProvidableCompositionLocal<L" + SHEET + ";>;";
 
     public static HostPlayerTarget discover(Class<?> host) throws Exception {
         return discover(source(host));
@@ -28,46 +34,30 @@ public record HostPlayerTarget(Member composition, String caller, String navigat
 
     public static HostPlayerTarget discover(Path archive) throws IOException {
         var bodies = new ArrayList<Body>();
+        var sheetLocals = new ArrayList<Member>();
         if (Files.isDirectory(archive)) {
             try (var files = Files.walk(archive)) {
                 var entries = files.filter(p -> p.toString().endsWith(".class")).iterator();
-                while (entries.hasNext()) parse(Files.readAllBytes(entries.next()), bodies);
+                while (entries.hasNext()) parse(Files.readAllBytes(entries.next()), bodies, sheetLocals);
             }
         } else try (var jar = new JarFile(archive.toFile())) {
             for (var entry : Collections.list(jar.entries())) {
                 if (!entry.getName().endsWith(".class")) continue;
-                try (var input = jar.getInputStream(entry)) { parse(input.readAllBytes(), bodies); }
+                try (var input = jar.getInputStream(entry)) { parse(input.readAllBytes(), bodies, sheetLocals); }
             }
         }
-        var content = unique(bodies.stream().filter(b -> b.member.descriptor.equals(COMPOSE)
-            && b.calls.stream().anyMatch(c -> c.owner.startsWith("androidx/navigation3/ui/")
-                && c.descriptor.contains("Landroidx/compose/runtime/Composer;"))).toList(), "navigation content");
-        var root = unique(bodies.stream().filter(b -> b.member.owner.equals(content.member.owner)
-            && b.member.descriptor.equals(COMPOSE) && b.calls.stream().anyMatch(c ->
-                c.owner.equals("androidx/compose/animation/SharedTransitionScopeKt"))).toList(), "navigation root");
-        var stack = unique(content.calls.stream().filter(c -> c.descriptor.equals(STACK)).distinct().toList(),
-            "navigation stack");
-        var back = unique(bodies.stream().filter(b -> b.member.owner.equals(stack.owner)
-            && b.member.descriptor.equals("()V")
-            && b.calls.stream().anyMatch(c -> c.owner.equals("kotlin/collections/CollectionsKt")
-                && c.name.equals("removeLastOrNull"))
-            && b.calls.stream().noneMatch(c -> c.owner.equals("androidx/navigation3/runtime/NavBackStack")
-                && c.name.equals("add"))).toList(), "navigation back");
-        var player = unique(back.fields.stream().filter(f -> f.owner.equals(stack.owner)
-            && back.calls.stream().anyMatch(c -> c.descriptor.equals("()Z")
-                && f.descriptor.equals("L" + c.owner + ";"))).distinct().toList(), "player state");
-        var expanded = unique(back.calls.stream().filter(c -> c.descriptor.equals("()Z")
-            && player.descriptor.equals("L" + c.owner + ";")).distinct().toList(), "expanded player");
-        var locals = content.fields.stream().filter(f -> f.owner.equals(root.member.owner)
-            && f.descriptor.equals("Landroidx/compose/runtime/ProvidableCompositionLocal;")).distinct().toList();
-        if (locals.isEmpty()) throw new IOException("Navigation composition locals are missing");
-        var caller = unique(bodies.stream().filter(b -> !b.member.owner.equals(root.member.owner)
-            && b.calls.contains(root.member) && b.member.descriptor.contains("Landroidx/compose/runtime/Composer;"))
-            .map(b -> b.member.owner).distinct().toList(), "navigation caller");
-        long sites = bodies.stream().filter(b -> b.member.owner.equals(caller))
-            .flatMap(b -> b.calls.stream()).filter(root.member::equals).count();
-        if (sites != 1) throw new IOException("Navigation call site is not unique: " + sites);
-        return new HostPlayerTarget(root.member, caller, stack.owner, player, expanded, locals);
+        // The outer surface owns both navigation and the sheet, including replacement page content.
+        var surface = unique(bodies.stream().filter(b -> ROOT_TRACE.equals(b.surfaceTrace)
+            && b.member.descriptor.endsWith(COMPOSER + "I)V")).toList(), "main surface").member;
+        var content = unique(bodies.stream().filter(b -> CONTENT_TRACE.equals(b.surfaceTrace)
+            && b.member.owner.equals(surface.owner)).toList(), "main surface content");
+        var sheetLocal = unique(sheetLocals.stream().filter(content.calls::contains).toList(), "player sheet local");
+        var expanded = unique(content.calls.stream().filter(c -> c.owner.equals(SHEET)
+            && c.descriptor.equals("()Z")).distinct().toList(), "expanded player");
+        var caller = unique(bodies.stream().filter(b -> !b.member.owner.equals(surface.owner))
+            .flatMap(b -> b.calls.stream().filter(surface::equals).map(call -> b.member.owner))
+            .toList(), "main surface call site");
+        return new HostPlayerTarget(surface, caller, sheetLocal, expanded);
     }
 
     private static Path source(Class<?> host) throws Exception {
@@ -82,26 +72,36 @@ public record HostPlayerTarget(Member composition, String caller, String navigat
         throw new IOException("Host code source is unavailable");
     }
 
-    private static void parse(byte[] bytes, List<Body> bodies) {
+    private static void parse(byte[] bytes, List<Body> bodies, List<Member> sheetLocals) {
         if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
         // Inspect relevant bytecode only; parsing does not initialize or execute host classes.
         var pool = new String(bytes, StandardCharsets.ISO_8859_1);
-        if (!pool.contains("androidx/compose/runtime/Composer") && !pool.contains("androidx/navigation3/runtime/NavBackStack"))
+        if (!pool.contains(COMPOSER) && !pool.contains(SHEET_LOCAL))
             return;
         var type = ClassFile.of().parse(bytes);
         var owner = type.thisClass().asInternalName();
         for (var method : type.methods()) {
             if (method.code().isEmpty()) continue;
+            var descriptor = method.methodType().stringValue();
+            if (descriptor.equals(LOCAL) && method.flags().has(AccessFlag.STATIC)) {
+                method.findAttribute(Attributes.signature()).map(attribute -> attribute.signature().stringValue())
+                    .filter(SHEET_LOCAL::equals)
+                    .ifPresent(signature -> sheetLocals.add(new Member(owner, method.methodName().stringValue(), descriptor)));
+            }
+            if (!descriptor.contains(COMPOSER)) continue;
             var calls = new ArrayList<Member>();
-            var fields = new ArrayList<Member>();
+            String surfaceTrace = null;
             for (var instruction : method.code().get()) {
                 if (instruction instanceof InvokeInstruction call)
                     calls.add(new Member(call.owner().asInternalName(), call.name().stringValue(), call.type().stringValue()));
-                if (instruction instanceof FieldInstruction field)
-                    fields.add(new Member(field.owner().asInternalName(), field.name().stringValue(), field.type().stringValue()));
+                if (instruction instanceof ConstantInstruction.LoadConstantInstruction constant
+                    && constant.constantValue() instanceof String trace) {
+                    if (trace.startsWith(ROOT_TRACE)) surfaceTrace = ROOT_TRACE;
+                    if (trace.startsWith(CONTENT_TRACE)) surfaceTrace = CONTENT_TRACE;
+                }
             }
-            bodies.add(new Body(new Member(owner, method.methodName().stringValue(), method.methodType().stringValue()),
-                List.copyOf(calls), List.copyOf(fields)));
+            bodies.add(new Body(new Member(owner, method.methodName().stringValue(), descriptor),
+                List.copyOf(calls), surfaceTrace));
         }
     }
 
