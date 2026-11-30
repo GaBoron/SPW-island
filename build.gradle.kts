@@ -1,4 +1,4 @@
-// Build layout adapted from Moriafly/spw-workshop-api (Apache-2.0).
+// Build layout adapted from Moriafly/spw-workshop-api. See licenses/SPW-Workshop-Example-LICENSE.txt.
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.gradle.internal.os.OperatingSystem
 import com.xuncorp.spw.workshop.gradle.PluginPermission
@@ -50,14 +50,14 @@ val gnomeGlass = tasks.register<Zip>("gnomeGlass") {
     destinationDirectory.set(layout.buildDirectory.dir("distributions"))
     from("src/linux/resources/native/gnome-glass")
     from("LICENSE", "THIRD_PARTY_NOTICES.md")
-    from("licenses/Apache-2.0.txt") { into("licenses") }
+    from("licenses/AndroidLiquidGlass-LICENSE.txt") { into("licenses") }
 }
 val kwinGlass = tasks.register<Zip>("kwinGlass") {
     archiveFileName.set("spw-island-kwin-glass.zip")
     destinationDirectory.set(layout.buildDirectory.dir("distributions"))
     from("native/kwin-glass")
     from("LICENSE", "THIRD_PARTY_NOTICES.md")
-    from("licenses/Apache-2.0.txt") { into("licenses") }
+    from("licenses/AndroidLiquidGlass-LICENSE.txt") { into("licenses") }
 }
 tasks.processResources {
     doFirst {

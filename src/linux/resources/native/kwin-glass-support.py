@@ -20,7 +20,7 @@ NATIVE = ('CMakeLists.txt', 'metadata.json', 'main.cpp', 'IslandGlassEffect.h',
           'IslandGlassEffect.cpp', 'GlassRenderer.h', 'GlassRenderer.cpp')
 SHADERS = ('quad.vert', 'contour.frag', 'blur.frag', 'glass.frag')
 FILES = set(NATIVE) | {'shaders/' + name for name in SHADERS} | {
-    'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/Apache-2.0.txt',
+    'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/AndroidLiquidGlass-LICENSE.txt',
 }
 PATH = '/io/github/gaboron/SpwIsland/KWinGlass'
 INTERFACE = 'io.github.gaboron.SpwIsland.Glass'

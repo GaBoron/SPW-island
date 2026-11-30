@@ -2,7 +2,7 @@
 
 Copyright © 2026 GaBoron
 
-本文件列明完整 `.spmod` 的第三方来源、署名与许可。GNOME 和 KWin 配套包也附有本文件，以及其源码适用的 GPL-3.0 和 Apache-2.0 全文。下列其他许可文件和源码归档位于完整插件包中。
+本文件列明完整 `.spmod` 的第三方来源、署名与许可。GNOME 和 KWin 配套包也附有本文件，以及其源码适用的 GPL-3.0 和 Backdrop 原始许可。下列其他许可文件和源码归档位于完整插件包中。
 
 ## 改编来源
 
@@ -20,7 +20,7 @@ Copyright 归 Apple Music-like Lyrics 各贡献者所有，包括 Steve-xmh。Ga
 
 ### AndroidLiquidGlass / Backdrop
 
-Copyright 2025 Kyant。改编自提交 `65ab177e90e5c1d8c62e70cf7755841982da65f6` 的 Backdrop，源许可为 [Apache-2.0](licenses/Apache-2.0.txt)。原始实现位于 `backdrop/src/commonMain/kotlin/com/kyant/backdrop/` 下的 `internal/Shaders.kt`、`effects/ColorFilter.kt`、`highlight/HighlightModifier.kt` 与 `highlight/HighlightStyle.kt`，并参考了 `catalog/components/LiquidButton.kt`。[Backdrop 源码](https://github.com/Kyant0/AndroidLiquidGlass/tree/65ab177e90e5c1d8c62e70cf7755841982da65f6)
+Copyright 2025 Kyant。改编自提交 `65ab177e90e5c1d8c62e70cf7755841982da65f6` 的 Backdrop，源许可为 [Apache-2.0（Backdrop 原文）](licenses/AndroidLiquidGlass-LICENSE.txt)。原始实现位于 `backdrop/src/commonMain/kotlin/com/kyant/backdrop/` 下的 `internal/Shaders.kt`、`effects/ColorFilter.kt`、`highlight/HighlightModifier.kt` 与 `highlight/HighlightStyle.kt`，并参考了 `catalog/components/LiquidButton.kt`。[Backdrop 源码](https://github.com/Kyant0/AndroidLiquidGlass/tree/65ab177e90e5c1d8c62e70cf7755841982da65f6)
 
 - 2026-10-15 将折射、七采样色散与高光算法移植到 Windows 的 `IslandGlassShaders.kt`、`IslandGlassImage.kt` 和 `IslandGlassHighlight.kt`。改用桌面裁片与词岛动态轮廓，调整了滤镜合成、光照与色散范围。Backdrop 的 Compose 组件未随改编引入。
 - 2026-10-29 将折射、色散与方向光照适配到 GNOME 的 Cogl 着色器 `gnome-glass/glass.glsl`。
@@ -39,7 +39,9 @@ Copyright © 2026 GaBoron。`HostPlayerTarget.java` 改编了 SPW Lyrics 的界�
 
 ### SPW Workshop 构建示例与 Gradle Wrapper
 
-构建布局改编自 Workshop API 的示例，Copyright © 2025 Moriafly。源码附带该仓库 `0.1.0-dev20` 的 Gradle Wrapper，版权归 Gradle 贡献者所有。项目将 Wrapper 配置改为下载 Gradle 9.8.0 并校验发行包的 SHA-256。源许可为 [Apache-2.0](licenses/Apache-2.0.txt)。[Workshop 构建示例](https://github.com/Moriafly/spw-workshop-api/tree/0.1.0-dev20/example)
+构建布局改编自 Workshop API 的 `0.1.0-dev20` 示例，Copyright © 2025 SPW Workshop API Team。示例适用其单独的[上游许可原文](licenses/SPW-Workshop-Example-LICENSE.txt)。[Workshop 构建示例](https://github.com/Moriafly/spw-workshop-api/tree/0.1.0-dev20/example)
+
+源码附带该仓库同一版本的 Gradle Wrapper，版权归 Gradle 贡献者所有，采用 [Apache-2.0](licenses/Apache-2.0.txt)。项目将 Wrapper 配置改为下载 Gradle 9.8.0 并校验发行包的 SHA-256。
 
 ## 随插件分发的依赖和字体
 
