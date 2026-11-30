@@ -127,7 +127,8 @@ internal class AboutDialog(private val owner: Window, private val report: (Throw
             add(label("版权与许可", colors.text, 13f, true), BorderLayout.NORTH)
             add(WrappingText("视觉原创：Lyricify / WXRIW（XY Wang）· CC BY-SA 4.0\n" +
                 "歌词动画：AMLL contributors / Steve-xmh · AGPL-3.0-only\n" +
-                "其他程序：GPL-3.0-only · SPW API：Apache-2.0", colors.muted, ROW_WIDTH, 11.5f), BorderLayout.CENTER)
+                "自有程序：GPL-3.0-only · SPW API：Apache-2.0\n" +
+                "内置字体：MiSans VF（小米）", colors.muted, ROW_WIDTH, 11.5f), BorderLayout.CENTER)
             add(WrappingText("本插件独立改编；完整许可、署名与源码随安装包提供。", colors.muted, ROW_WIDTH, 11f), BorderLayout.SOUTH)
         }
         val body = ScrollableBody().apply {

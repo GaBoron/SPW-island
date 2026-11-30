@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Optical profile adapted from IslandGlassShaders.kt (Copyright 2025 Kyant, Apache-2.0).
-// See NOTICE and licenses/Apache-2.0.txt in the plugin source.
+// See THIRD_PARTY_NOTICES.md and licenses/Apache-2.0.txt.
 #version 140
 uniform sampler2D background, blurred, contourMap, clientMask;
 uniform vec4 sampleRect;

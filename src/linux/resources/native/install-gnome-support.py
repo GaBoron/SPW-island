@@ -31,7 +31,7 @@ SUPPORTS = {
         'label': 'GNOME 液态玻璃支持',
         'versions': (50,),
         'files': {'extension.js', 'surface.js', 'renderer.js', 'metadata.json', 'contour.glsl', 'blur.glsl',
-                  'glass.glsl', 'LICENSE', 'NOTICE', 'licenses/Apache-2.0.txt'},
+                  'glass.glsl', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/Apache-2.0.txt'},
     },
 }
 

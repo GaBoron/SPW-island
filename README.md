@@ -73,4 +73,4 @@ QQ 交流群：`1054809039`。问题反馈和功能建议可直接提交 [Issue]
 
 灵动词岛的原创视觉概念来自 [Lyricify / WXRIW（XY Wang）](https://github.com/WXRIW/Lyricify-App#lyricify-原创)，本项目依据 CC BY-SA 4.0 独立实现，并非 Lyricify 官方产品。
 
-AMLL 动画移植模块采用 AGPL-3.0-only，其他程序采用 GPL-3.0-only；视觉、交互改编及文档采用 CC BY-SA 4.0。详见 [NOTICE](NOTICE)、[第三方许可说明](THIRD_PARTY_NOTICES.md) 和 [LICENSE](LICENSE)。
+项目自有程序采用 GPL-3.0-only，AMLL 动画移植采用 AGPL-3.0-only。视觉、交互改编及文档采用 CC BY-SA 4.0。完整署名、来源及随包许可见 [第三方许可与署名](THIRD_PARTY_NOTICES.md) 和 [LICENSE](LICENSE)。

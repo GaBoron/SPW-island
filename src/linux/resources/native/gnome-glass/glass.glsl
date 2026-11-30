@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Optical profile adapted from IslandGlassShaders.kt (Copyright 2025 Kyant,
-// Apache-2.0); see NOTICE and licenses/Apache-2.0.txt in the plugin source.
+// Apache-2.0); see THIRD_PARTY_NOTICES.md and licenses/Apache-2.0.txt.
 uniform vec4 sampleRect;
 uniform vec4 fieldRect;
 uniform float revealOpacity;

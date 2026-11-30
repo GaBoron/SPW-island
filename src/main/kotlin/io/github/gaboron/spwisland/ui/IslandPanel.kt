@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Visual adaptation of Dynamic Lyrics Island by Lyricify / WXRIW; see NOTICE.
+// Visual adaptation of Dynamic Lyrics Island by Lyricify / WXRIW. See THIRD_PARTY_NOTICES.md.
 package io.github.gaboron.spwisland.ui
 
 import io.github.gaboron.spwisland.core.*

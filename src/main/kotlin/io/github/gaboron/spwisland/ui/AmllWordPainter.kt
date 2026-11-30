@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Links to the AGPL-3.0-only AMLL motion port under GPLv3 section 13; see NOTICE.
+// Links to the AGPL-3.0-only AMLL motion port under GPLv3 section 13. See THIRD_PARTY_NOTICES.md.
 package io.github.gaboron.spwisland.ui
 
 import io.github.gaboron.spwisland.core.Word

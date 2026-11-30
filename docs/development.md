@@ -65,7 +65,7 @@ GNOME 和 KDE 在合成器内处理后景，`LinuxCompositorGlass` 只传轮廓�
 
 GNOME 源码位于 `src/linux/resources/native/gnome-glass/`；KWin 源码位于 `native/kwin-glass/`，由 `kwinGlass` 任务随插件分发。KWin 安装器通过宿主 systemd 用户服务构建，校验运行版本、软件包和 SDK 一致性。首次注册固定链接，此后在用户目录构建并切换唯一文件名的模块，避免复用已加载的旧库。
 
-参考实现：[Mutter 50](https://github.com/GNOME/mutter/tree/50.0)、[GNOME Liquid Glass](https://github.com/ryohsuke1231/liquid-glass)、[kwin-effects-glass](https://github.com/4v3ngR/kwin-effects-glass)。来源和许可修订见 [NOTICE](../NOTICE)。
+GNOME 的接口参考见 [Mutter 50](https://github.com/GNOME/mutter/tree/50.0)，同类扩展参考见 [Liquid Glass for GNOME Shell](https://github.com/ryohsuke1231/liquid-glass)。
 
 ### 指针、托盘与音频
 
@@ -83,4 +83,4 @@ Windows 托盘使用 `native/Tray.cs`，Linux 托盘由 `GtkTray` 启动 Python 
 
 产物为 `build/libs/spw-island-<版本>.spmod`，包含 Windows / Linux 组件、源码归档和许可材料。依赖、资源和打包规则见 `build.gradle.kts`；版本和项目地址见 `gradle.properties`。平台改动需在对应 SPW 和桌面环境验证。
 
-第三方来源与授权见 [NOTICE](../NOTICE)、[第三方许可说明](../THIRD_PARTY_NOTICES.md) 和 [licenses/](../licenses/)。
+第三方来源、修改记录与适用许可见 [第三方许可与署名](../THIRD_PARTY_NOTICES.md)。

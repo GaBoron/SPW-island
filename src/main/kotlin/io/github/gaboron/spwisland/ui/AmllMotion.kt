@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Adapted from AMLL contributors, applemusic-like-lyrics, DOM lyric-line.ts.
-// Source revision 58ccd3ffae7ec4e9a6d1cdb0dd88ac8c767f68a8; see NOTICE.
+// Source revision 58ccd3ffae7ec4e9a6d1cdb0dd88ac8c767f68a8. See THIRD_PARTY_NOTICES.md.
 // 2026-09-04: GaBoron ported floating/emphasis curves to a Java2D time sampler.
 package io.github.gaboron.spwisland.ui
 

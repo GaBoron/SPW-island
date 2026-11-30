@@ -5,7 +5,7 @@
 // SPDX-FileCopyrightText: 2021 Vlad Zahorodnii <vlad.zahorodnii@kde.org>
 // SPDX-FileCopyrightText: 2026 GaBoron
 // GPU framebuffer/repaint integration follows KDE KWin Blur and 4v3ngR/kwin-effects-glass.
-// See NOTICE for the reference revisions and their GPL-2.0-or-later attribution.
+// See THIRD_PARTY_NOTICES.md for the upstream revisions and GPL-2.0-or-later attribution.
 #include "GlassRenderer.h"
 #include "core/rendertarget.h"
 #include "core/renderviewport.h"

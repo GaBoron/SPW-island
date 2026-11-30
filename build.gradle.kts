@@ -49,14 +49,14 @@ val gnomeGlass = tasks.register<Zip>("gnomeGlass") {
     archiveFileName.set("spw-island-glass@gaboron.github.io.shell-extension.zip")
     destinationDirectory.set(layout.buildDirectory.dir("distributions"))
     from("src/linux/resources/native/gnome-glass")
-    from("LICENSE", "NOTICE")
+    from("LICENSE", "THIRD_PARTY_NOTICES.md")
     from("licenses/Apache-2.0.txt") { into("licenses") }
 }
 val kwinGlass = tasks.register<Zip>("kwinGlass") {
     archiveFileName.set("spw-island-kwin-glass.zip")
     destinationDirectory.set(layout.buildDirectory.dir("distributions"))
     from("native/kwin-glass")
-    from("LICENSE", "NOTICE")
+    from("LICENSE", "THIRD_PARTY_NOTICES.md")
     from("licenses/Apache-2.0.txt") { into("licenses") }
 }
 tasks.processResources {
@@ -106,7 +106,7 @@ tasks.register<Zip>("sourceArchive") {
     from("licenses") { into("licenses") }
     from("docs") { into("docs") }
     from("build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew", "gradlew.bat",
-        "README.md", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", ".gitignore")
+        "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", ".gitignore")
 }
 
 tasks.register<Exec>("buildSpectrum") {
@@ -170,7 +170,7 @@ tasks.named<Zip>("plugin") {
     }
     into("licenses") { from("licenses") }
     into("source") { from(tasks.named("sourceArchive")); from(metadataSources) }
-    from("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md")
+    from("LICENSE", "THIRD_PARTY_NOTICES.md", "README.md")
 }
 
 // Keep regression checks independent of a host process and a test framework.
