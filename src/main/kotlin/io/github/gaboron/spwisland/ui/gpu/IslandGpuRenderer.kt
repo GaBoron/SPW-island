@@ -148,7 +148,8 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                         !surface.hoverPose.fullyShown, surface::inputRegion)
                 if (!inputSuppressed && Platform.isWindows() && settings.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS &&
                     settings.performance.renderLiquidGlass && owner.isVisible && scene?.glassFailure == null) {
-                    val source = backdrop ?: WindowsDesktopBackdrop(report, textureImport) {
+                    val source = backdrop ?: WindowsDesktopBackdrop(report, textureImport,
+                        wakeRenderer = textureImport?.backdropWake()) {
                         try {
                             if (layer === current && owner.isVisible && scene?.glassFailure == null &&
                                 surface.island.settings.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS &&

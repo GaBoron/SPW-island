@@ -125,6 +125,8 @@ class Capture {
     uint64_t serial = 0;
     bool ready = false;
     int64_t transportUs = 0;
+    int64_t publishedSourceTime = 0;
+    int64_t publishedTime = 0;
     std::string failure;
     std::string gpuFailure;
     std::thread worker; // Start only after every shared state member has been constructed.
@@ -340,7 +342,9 @@ class Capture {
                             publishedRect = completed.crop;
                             publishedDisplay = available;
                             ++serial;
-                            transportUs = std::max<int64_t>(0, (clock100ns() - completed.sourceTime) / 10);
+                            publishedSourceTime = completed.sourceTime;
+                            publishedTime = clock100ns();
+                            transportUs = std::max<int64_t>(0, (publishedTime - completed.transportStart) / 10);
                             ready = true;
                             publishedSignal->notify();
                         }
@@ -348,7 +352,7 @@ class Capture {
                     if (desktopVersion != submittedVersion || !EqualRect(&crop, &previousCrop)) {
                         try { if (readback.submit(device.get(), context.get(), desktop.get(), crop,
                             POINT{ monitorInfo.rcMonitor.left, monitorInfo.rcMonitor.top },
-                            desktopVersion != submittedVersion ? desktopTime : clock100ns())) {
+                            desktopTime, desktopVersion != submittedVersion ? desktopTime : clock100ns())) {
                             submittedVersion = desktopVersion; previousCrop = crop;
                         } } catch (hresult_error const& error) {
                             if (!readback.shared()) throw;
@@ -413,23 +417,23 @@ public:
         metadata[8] = 0; metadata[9] = publishedGpu ? 1 : 0;
         metadata[10] = publishedDisplay.left; metadata[11] = publishedDisplay.top;
         metadata[12] = publishedDisplay.right; metadata[13] = publishedDisplay.bottom;
+        metadata[14] = publishedSourceTime;
+        metadata[15] = publishedTime;
+        metadata[16] = clock100ns();
     }
-    void* acquireGpu(int64_t* metadata) {
+    int sample(uint64_t previousSerial, uint8_t* pixels, int capacity, int64_t* metadata, void** gpuLease) {
         DpiScope dpi;
         std::lock_guard lock(mutex);
-        if (!ready || !publishedGpu) return nullptr;
-        describe(metadata);
-        metadata[8] = reinterpret_cast<int64_t>(publishedGpu->resource.get());
-        return new std::shared_ptr<DesktopSharedTexture>(publishedGpu);
-    }
-    int read(uint64_t previousSerial, uint8_t* pixels, int capacity, int64_t* metadata) {
-        DpiScope dpi;
-        std::lock_guard lock(mutex);
+        *gpuLease = nullptr;
         if (!failure.empty()) return -1;
         if (!ready) return 3;
         describe(metadata);
         if (previousSerial == serial) return 0;
-        if (publishedGpu) return 4;
+        if (publishedGpu) {
+            *gpuLease = new std::shared_ptr<DesktopSharedTexture>(publishedGpu);
+            metadata[8] = reinterpret_cast<int64_t>(publishedGpu->resource.get());
+            return 4;
+        }
         if (!pixels || capacity < static_cast<int>(published.size())) return 2;
         std::memcpy(pixels, published.data(), published.size());
         return 1;
@@ -464,19 +468,16 @@ __declspec(dllexport) void* GlassCreateGpuWithPreference(wchar_t const* adapter,
 }
 __declspec(dllexport) HRESULT GlassCreationError() noexcept { return creationFailure; }
 __declspec(dllexport) void GlassUseCpu(void* capture) noexcept { static_cast<Capture*>(capture)->useCpu(); }
-__declspec(dllexport) void* GlassAcquireGpu(void* capture, int64_t* metadata) noexcept {
-    try { return static_cast<Capture*>(capture)->acquireGpu(metadata); }
-    catch (...) { static_cast<Capture*>(capture)->record("acquireGpu", winrt::to_hresult()); return nullptr; }
-}
 __declspec(dllexport) void GlassReleaseGpu(void* lease) noexcept {
     delete static_cast<std::shared_ptr<DesktopSharedTexture>*>(lease);
 }
 __declspec(dllexport) void GlassRequest(void* capture, HWND owner, HWND input, int x, int y, int width, int height) noexcept {
     static_cast<Capture*>(capture)->request(owner, input, x, y, width, height);
 }
-__declspec(dllexport) int GlassRead(void* capture, uint64_t previous, uint8_t* pixels, int capacity, int64_t* metadata) noexcept {
-    try { return static_cast<Capture*>(capture)->read(previous, pixels, capacity, metadata); }
-    catch (...) { static_cast<Capture*>(capture)->record("read", winrt::to_hresult()); return -1; }
+__declspec(dllexport) int GlassSample(void* capture, uint64_t previous, uint8_t* pixels, int capacity,
+                                     int64_t* metadata, void** gpuLease) noexcept {
+    try { return static_cast<Capture*>(capture)->sample(previous, pixels, capacity, metadata, gpuLease); }
+    catch (...) { static_cast<Capture*>(capture)->record("sample", winrt::to_hresult()); return -1; }
 }
 __declspec(dllexport) int GlassWait(void* capture, int timeout) noexcept {
     return static_cast<Capture*>(capture)->wait(static_cast<DWORD>(std::clamp(timeout, 0, 1000)));

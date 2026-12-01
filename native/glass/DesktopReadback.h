@@ -18,6 +18,7 @@ class DesktopReadback {
         RECT crop{};
         uint64_t sequence = 0;
         int64_t sourceTime = 0;
+        int64_t transportStart = 0;
         bool pending = false;
     };
     std::array<Slot, 3> slots;
@@ -34,6 +35,7 @@ public:
         std::vector<uint8_t> pixels;
         RECT crop{};
         int64_t sourceTime = 0;
+        int64_t transportStart = 0;
         std::shared_ptr<DesktopSharedTexture> shared;
     };
     DesktopReadback(ID3D11Device* device, ID3D11DeviceContext* context) {
@@ -83,7 +85,7 @@ public:
         return completedEvent;
     }
     bool submit(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* source,
-                RECT crop, POINT monitorOrigin, int64_t sourceTime) {
+                RECT crop, POINT monitorOrigin, int64_t sourceTime, int64_t transportStart) {
         auto free = std::find_if(slots.begin(), slots.end(), [](auto const& slot) { return !slot.pending; });
         if (free == slots.end()) return false; // Skip intermediate work; retry with the newest frame.
         const UINT width = crop.right - crop.left, height = crop.bottom - crop.top;
@@ -113,7 +115,10 @@ public:
             lastSignal = sequence;
         }
         context->Flush(); // Submit without a CPU/GPU rendezvous; Map is polled below.
-        free->crop = crop; free->sourceTime = sourceTime; free->pending = true;
+        free->crop = crop;
+        free->sourceTime = sourceTime;
+        free->transportStart = transportStart;
+        free->pending = true;
         return true;
     }
     bool takeLatest(ID3D11DeviceContext* context, Frame& result) {
@@ -127,7 +132,9 @@ public:
                     throw winrt::hresult_error(DXGI_ERROR_DEVICE_REMOVED, L"Desktop capture device was removed");
                 if (completed < slot->sequence) continue;
                 result.shared = std::move(slot->shared); result.pixels.clear();
-                result.crop = slot->crop; result.sourceTime = slot->sourceTime;
+                result.crop = slot->crop;
+                result.sourceTime = slot->sourceTime;
+                result.transportStart = slot->transportStart;
                 for (auto& previous : slots) if (previous.sequence <= slot->sequence) {
                     previous.pending = false; previous.shared.reset(); previous.texture = nullptr;
                 }
@@ -144,7 +151,9 @@ public:
                     static_cast<uint8_t*>(mapped.pData) + row * mapped.RowPitch, width * 4);
             context->Unmap(slot->texture.get(), 0);
             result.shared.reset();
-            result.crop = slot->crop; result.sourceTime = slot->sourceTime;
+            result.crop = slot->crop;
+            result.sourceTime = slot->sourceTime;
+            result.transportStart = slot->transportStart;
             // Discard older images. Reuse stays ordered by the same immediate context.
             for (auto& previous : slots) if (previous.sequence <= slot->sequence) previous.pending = false;
             return true;

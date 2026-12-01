@@ -1,14 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.platform
 
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.SendChannel
 import org.jetbrains.skia.*
 import org.jetbrains.skiko.SkiaLayer
 import org.jetbrains.skiko.SkiaLayerProperties
 import java.lang.reflect.Field
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Version-bound Skiko 0.150.1 access; no native object layouts or COM pointer offsets. */
 internal class WindowsGpuTextureImport(private val layer: SkiaLayer) {
     data class Adapter(val name: String, val priority: Int)
+    class BackdropWake(private val job: Job, private val frames: SendChannel<Unit>) {
+        private val pending = AtomicBoolean()
+
+        fun request(): Boolean {
+            if (!job.isActive) return false
+            if (!pending.compareAndSet(false, true)) return true
+            if (frames.trySend(Unit).isSuccess) return true
+            pending.set(false)
+            return false
+        }
+
+        // One send can already be posted to the EDT while another is buffered in Skiko.
+        // Keep one capture wake outstanding until the EDT is ready to take the latest frame.
+        fun sampleStarted() { pending.set(false) }
+    }
+
     private data class Access(val redrawer: Any, val lock: Any, val handler: Any, val context: Field,
                               val adapter: Adapter)
     private var access: Access? = null
@@ -45,6 +64,26 @@ internal class WindowsGpuTextureImport(private val layer: SkiaLayer) {
     }
 
     val adapter: Adapter? get() = find()?.adapter
+
+    /** Skiko still records on the EDT. Capture can post to its conflated queue from the listener. */
+    fun backdropWake(): BackdropWake? {
+        if (java.lang.Boolean.getBoolean("spw.island.capture.edtRedraw")) return null
+        val redrawer = find()?.redrawer ?: return null
+        return try {
+            val dispatcher = redrawer.javaClass.getDeclaredField("frameDispatcher").apply { isAccessible = true }
+                .get(redrawer)
+            val job = dispatcher.javaClass.getDeclaredField("job").apply { isAccessible = true }.get(dispatcher) as Job
+            @Suppress("UNCHECKED_CAST")
+            val channel = dispatcher.javaClass.getDeclaredField("frameChannel").apply { isAccessible = true }
+                .get(dispatcher) as SendChannel<Unit>
+            // scheduleFrame itself mutates EDT-owned state. Only the channel is shared across threads.
+            BackdropWake(job, channel)
+        } catch (_: ReflectiveOperationException) {
+            null
+        } catch (_: RuntimeException) {
+            null
+        }
+    }
 
     /** Call only while holding this bridge's draw lock. */
     val context: DirectContext? get() = find()?.let { it.context.get(it.handler) as? DirectContext }
