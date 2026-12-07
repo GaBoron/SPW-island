@@ -21,33 +21,33 @@ internal class HostPlaybackMode(
     private class Binding {
         private val loader = WorkshopApi::class.java.classLoader
         private val controllerType = Class.forName("com.xuncorp.voxzen.service.PlaybackController", false, loader)
-        private val modeType = Class.forName("com.xuncorp.spc.core.queue.PlaybackQueue\$Mode", false, loader)
-        private val stateType = Class.forName("com.xuncorp.spc.core.queue.PlaybackQueueState", false, loader)
         private val flowType = Class.forName("kotlinx.coroutines.flow.StateFlow", false, loader)
         private val controller = controllerType.getField("INSTANCE").get(null)
         private val queue = controllerType.getMethod("getPlaybackQueueState").also {
             check(flowType.isAssignableFrom(it.returnType))
         }
         private val value = flowType.getMethod("getValue")
-        // The queue-state accessor is obfuscated. Its unique return type is the contract.
-        private val mode: Method = stateType.methods.single {
-            it.parameterCount == 0 && it.returnType == modeType
+        private val change = controllerType.methods.single {
+            it.name == "changePlaybackMode" && it.returnType == Void.TYPE &&
+                it.parameterTypes.singleOrNull()?.isEnum == true
         }
-        private val change = controllerType.getMethod("changePlaybackMode", modeType).also {
-            check(it.returnType == Void.TYPE)
-        }
+        private val modeType = change.parameterTypes.single()
         private val modes = modeType.enumConstants.associateBy { (it as Enum<*>).name }
         private val names = mapOf(
             PlaybackMode.SEQUENTIAL to "CircleEnd", PlaybackMode.REPEAT_ALL to "Circle",
             PlaybackMode.REPEAT_ONE to "RepeatOne", PlaybackMode.SHUFFLE to "Random"
         )
+        private var mode: Method? = null
 
         init { check(modes.keys.containsAll(names.values)) { "SPW 播放模式不兼容" } }
 
         fun read(): PlaybackMode {
-            val state = value.invoke(queue.invoke(controller))
-            check(stateType.isInstance(state)) { "SPW 播放队列状态不兼容" }
-            val name = (mode.invoke(state) as Enum<*>).name
+            val state = checkNotNull(value.invoke(queue.invoke(controller))) { "SPW 播放队列状态不可用" }
+            // SPW can rename the queue state and enum. The setter and getter still share the enum type.
+            val getter = mode?.takeIf { it.declaringClass.isInstance(state) } ?: state.javaClass.methods.single {
+                it.parameterCount == 0 && it.returnType == modeType
+            }.also { mode = it }
+            val name = (getter.invoke(state) as Enum<*>).name
             return names.entries.single { it.value == name }.key
         }
 
