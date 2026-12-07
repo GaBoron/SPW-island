@@ -48,12 +48,19 @@ internal class LightweightPopupMenu(private val owner: Window, private val repor
         background = if (Platform.isWindows()) Color(0, 0, 0, 0) else Color(0x20, 0x20, 0x20)
         isAlwaysOnTop = true
         focusableWindowState = true
-        isAutoRequestFocus = true
         rootPane.isOpaque = false
         layeredPane.isOpaque = false
         contentPane = surface
         addWindowFocusListener(object : WindowAdapter() {
-            override fun windowLostFocus(event: WindowEvent) = dismiss()
+            override fun windowLostFocus(event: WindowEvent) {
+                val opening = openGeneration
+                val popup = event.window
+                if (event.oppositeWindow?.owner === popup) return
+                // Focus can return while AWT processes the activation of the glass window and its input peer.
+                EventQueue.invokeLater {
+                    if (openGeneration == opening && popup.isVisible && !popup.isFocused) dismiss()
+                }
+            }
         })
         rootPane.registerKeyboardAction({ dismiss() },
             KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW)
@@ -65,6 +72,7 @@ internal class LightweightPopupMenu(private val owner: Window, private val repor
     private var dark: Boolean? = null
     private var glass: Boolean? = null
     private var command: ((Int) -> Unit)? = null
+    private var openGeneration = 0L
 
     fun prewarm(entries: List<PopupMenuEntry>, useDark: Boolean) {
         check(SwingUtilities.isEventDispatchThread())
@@ -73,6 +81,7 @@ internal class LightweightPopupMenu(private val owner: Window, private val repor
 
     fun show(entries: List<PopupMenuEntry>, useDark: Boolean, anchor: Point, selected: (Int) -> Unit) {
         check(SwingUtilities.isEventDispatchThread())
+        val opening = ++openGeneration
         command = selected
         update(entries, useDark)
         val work = workArea(anchor)
@@ -92,13 +101,20 @@ internal class LightweightPopupMenu(private val owner: Window, private val repor
         window.setLocation(x, y)
         if (!dismisser.arm(window)) report(IllegalStateException("无法监听菜单外部点击"))
         surface.showWhenReady {
+            val gpuDrawing = surface.gpuDrawing
+            window.isAutoRequestFocus = !gpuDrawing
             window.isVisible = true
             window.toFront()
-            if (Platform.isWindows()) runCatching {
-                User32.INSTANCE.SetForegroundWindow(HWND(Native.getWindowPointer(window)))
-            }.onFailure(report)
-            window.requestFocus()
-            EventQueue.invokeLater { if (window.isVisible) window.requestFocus() }
+            if (!gpuDrawing) {
+                if (Platform.isWindows()) runCatching {
+                    User32.INSTANCE.SetForegroundWindow(HWND(Native.getWindowPointer(window)))
+                }.onFailure(report)
+                window.requestFocus()
+            }
+            // The glass surface shows its native input peer after this callback returns.
+            EventQueue.invokeLater {
+                if (openGeneration == opening && window.isVisible && !window.isFocused) window.requestFocus()
+            }
         }
     }
 
