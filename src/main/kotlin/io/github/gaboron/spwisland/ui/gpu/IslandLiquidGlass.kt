@@ -60,8 +60,6 @@ internal class IslandLiquidGlass : AutoCloseable {
                 program.uniform("refractionAmount", -IslandGlassShaders.LENS_AMOUNT * collapseScale)
                 program.uniform("chromaticSpread", IslandGlassShaders.CHROMATIC_SPREAD * collapseScale)
                 val next = program.makeShader()
-                try { target.shader = next } catch (error: Throwable) {
-                    IslandLog.failure("IslandLiquidGlass", "caught.error", error); next.close(); throw error }
                 shader?.close(); shader = next; shaderKey = nextKey
             }
             deviceScale = sample.scaleY

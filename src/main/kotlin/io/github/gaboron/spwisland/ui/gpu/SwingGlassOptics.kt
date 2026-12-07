@@ -23,7 +23,7 @@ internal class SwingGlassOptics : AutoCloseable {
     private var materialShader: Shader? = null
     private var highlightShader: Shader? = null
     private var key: Any? = null
-    private var scale = 1f
+    private var highlightKey: Any? = null
 
     init { edge.maskFilter = blur }
 
@@ -32,8 +32,9 @@ internal class SwingGlassOptics : AutoCloseable {
         if (sample == null || !sample.covers(bounds.left, bounds.top, bounds.right, bounds.bottom,
                 IslandGlassShaders.CAPTURE_PADDING)) return false
         background.update(sample)
-        scale = sample.scaleY
-        val nextKey = listOf(background.generation, bounds, arc, tint, scale)
+        val scale = sample.scaleY
+        val geometry = Triple(bounds, arc, scale)
+        val nextKey = Triple(background.generation, geometry, tint)
         if (key != nextKey) {
             val cx = (bounds.left + bounds.right) / 2f
             val cy = (bounds.top + bounds.bottom) / 2f
@@ -60,14 +61,20 @@ internal class SwingGlassOptics : AutoCloseable {
             val nextMaterial = material.makeShader()
             fill.shader = nextMaterial
             materialShader?.close(); materialShader = nextMaterial
-            highlight.uniform("center", cx, cy); highlight.uniform("halfSize", halfW, halfH)
-            highlight.uniform("cornerRadius", radius)
-            highlight.uniform("color", 1f, 1f, 1f, .5f)
-            highlight.uniform("angle", -2.3561945f); highlight.uniform("falloff", 1f)
-            val nextHighlight = highlight.makeShader()
-            edge.shader = nextHighlight
-            highlightShader?.close(); highlightShader = nextHighlight
-            edge.strokeWidth = ceil(.5f * scale) * 2f / scale
+            if (highlightKey != geometry) {
+                highlight.uniform("center", cx, cy)
+                highlight.uniform("halfSize", halfW, halfH)
+                highlight.uniform("cornerRadius", radius)
+                highlight.uniform("color", 1f, 1f, 1f, .5f)
+                highlight.uniform("angle", -2.3561945f)
+                highlight.uniform("falloff", 1f)
+                val nextHighlight = highlight.makeShader()
+                edge.shader = nextHighlight
+                highlightShader?.close()
+                highlightShader = nextHighlight
+                edge.strokeWidth = ceil(.5f * scale) * 2f / scale
+                highlightKey = geometry
+            }
             key = nextKey
         }
         // Only the real display boundary may use CLAMP; incomplete moving crops use the classic fill.

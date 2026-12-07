@@ -14,6 +14,7 @@ class IslandSurface(val island: IslandPanel, private val constructedAtNs: Long =
     var presentedFrames = 0L
         private set
     internal var hoverPose = IslandHoverMotion.Pose.SHOWN
+    private var previousHoverFrame: IslandHoverGeometry.Frame? = null
     internal val renderCapacity = Dimension()
     internal var gpuRedraw: (() -> Unit)? = null
     @Volatile internal var frameBudgetNs = 16_666_666L
@@ -50,14 +51,18 @@ class IslandSurface(val island: IslandPanel, private val constructedAtNs: Long =
         renderWork.close(); renderInterval.close()
     }
     init { isOpaque = false; isDoubleBuffered = false; island.isDoubleBuffered = false; add(island) }
+
+    internal fun hoverFrame(): IslandHoverGeometry.Frame =
+        IslandHoverGeometry.frame(island.width, island.height, island.settings.notch, island.settings.cornerRoundness,
+            hoverPose, previousHoverFrame).also { previousHoverFrame = it }
+
     override fun paintChildren(graphics: Graphics) {
         gpuRedraw?.let { it(); return }
         val started = System.nanoTime()
         val g = graphics.create() as Graphics2D
         try {
             g.translate(island.x.toDouble(), island.y.toDouble())
-            island.paintPresentation(g, IslandHoverGeometry.frame(island.width, island.height,
-                island.settings.notch, island.settings.cornerRoundness, hoverPose))
+            island.paintPresentation(g, hoverFrame())
             presentedFrames++
             frameProduced(started, "Java2D")
         } finally { g.dispose() }

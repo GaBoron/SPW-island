@@ -13,7 +13,6 @@ import io.github.gaboron.spwisland.core.IslandBackgroundStyle
 import io.github.gaboron.spwisland.core.GlassStatus
 import io.github.gaboron.spwisland.core.performance
 import io.github.gaboron.spwisland.ui.IslandSurface
-import io.github.gaboron.spwisland.ui.IslandHoverGeometry
 import org.jetbrains.skiko.*
 import javax.swing.SwingUtilities
 import java.awt.Window
@@ -83,8 +82,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                                     canvas.scale(scale.scaleX.toFloat(), scale.scaleY.toFloat())
                                     canvas.translate(surface.island.x.toFloat(), surface.island.y.toFloat())
                                     val frame = surface.island.gpuFrame()
-                                    painter.paint(canvas, frame, IslandHoverGeometry.frame(frame.width, frame.height,
-                                        frame.settings.notch, frame.settings.cornerRoundness, surface.hoverPose), scale.scaleY,
+                                    painter.paint(canvas, frame, surface.hoverFrame(), scale.scaleY,
                                         backdrop?.sample(surface.island.x, surface.island.y,
                                             scale.scaleX.toFloat(), scale.scaleY.toFloat()), gpu?.context)
                                 }
@@ -159,8 +157,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                     }.also { backdrop = it }
                     // Capture the visible animated contour, not the much larger reserved backing canvas.
                     // 32 physical pixel tiles keep small layout changes from constantly resizing readback buffers.
-                    val bounds = IslandHoverGeometry.frame(surface.island.width, surface.island.height,
-                        settings.notch, settings.cornerRoundness, surface.hoverPose).shape.bounds2D
+                    val bounds = surface.hoverFrame().shape.bounds2D
                     val padding = IslandGlassShaders.CAPTURE_PADDING
                     val left = (kotlin.math.floor((surface.island.x + bounds.minX - padding) * scale.scaleX / 32) * 32).toInt()
                     val top = (kotlin.math.floor((surface.island.y + bounds.minY - padding) * scale.scaleY / 32) * 32).toInt()

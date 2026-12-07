@@ -13,7 +13,7 @@ internal class IslandFrameClock(private val nanoTime: () -> Long = System::nanoT
 
     fun frameStarted(now: Long) { started = now }
 
-    fun interval(display: GraphicsDevice, profile: PerformanceProfile): Long {
+    fun interval(display: GraphicsDevice, profile: PerformanceProfile, liquidGlass: Boolean = false): Long {
         val now = nanoTime()
         if (device !== display || now >= nextDisplayCheck) {
             device = display
@@ -21,7 +21,8 @@ internal class IslandFrameClock(private val nanoTime: () -> Long = System::nanoT
                 .takeIf { it > 0 } ?: 60
             nextDisplayCheck = now + 2_000_000_000L
         }
-        return 1_000_000_000L / minOf(refreshRate, profile.maxFrameRate)
+        val limit = if (liquidGlass && profile.renderLiquidGlass) profile.maxLiquidGlassFrameRate else profile.maxFrameRate
+        return 1_000_000_000L / minOf(refreshRate, limit)
     }
 
     fun delay(interval: Long): Long = (started + interval - nanoTime()).coerceAtLeast(1_000_000L)

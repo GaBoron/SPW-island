@@ -8,6 +8,8 @@ import org.jetbrains.skia.*
 internal class IslandGlassImage : AutoCloseable {
     private var source: WindowsDesktopBackdrop.Pixels? = null
     private var scale = 0f to 0f
+    private var filterScale: Pair<Float, Float>? = null
+    private val blurFilters = mutableMapOf<Float, ImageFilter>()
     private var image: Image? = null
     private var filtered: Shader? = null
     private var filteredTransition: Shader? = null
@@ -56,6 +58,10 @@ internal class IslandGlassImage : AutoCloseable {
     private fun upload(sample: WindowsDesktopBackdrop.Sample) {
         val pixels = sample.pixels
         val nextScale = sample.scaleX to sample.scaleY
+        if (filterScale != nextScale) {
+            releaseFilters()
+            filterScale = nextScale
+        }
         val owned = if (pixels.texture == null) Image.makeRaster(ImageInfo(pixels.width, pixels.height,
             ColorType.BGRA_8888, ColorAlphaType.OPAQUE), checkNotNull(pixels.data), pixels.width * 4) else null
         val nextImage = pixels.texture ?: checkNotNull(owned)
@@ -71,7 +77,9 @@ internal class IslandGlassImage : AutoCloseable {
         filtered?.close(); filteredTransition?.close(); filteredEdge?.close(); image?.close()
         filteredTransition = nextTransition
         filtered = nextShader; filteredEdge = nextEdge; image = owned
-        source = pixels; scale = nextScale; mappingKey = null
+        source = pixels
+        scale = nextScale
+        mappingKey = null
     }
 
     private fun filter(image: Image, sample: WindowsDesktopBackdrop.Sample, sigma: Float): Shader =
@@ -79,26 +87,32 @@ internal class IslandGlassImage : AutoCloseable {
             val pixels = sample.pixels
             val canvas = recorder.beginRecording(Rect.makeWH(pixels.width.toFloat(), pixels.height.toFloat()))
             Paint().use { paint ->
-                // Backdrop effects/ColorFilter.kt: saturation 1.5, contrast 1, brightness 0.
-                ColorFilter.makeMatrix(ColorMatrix(
-                    1.3935f, -.3575f, -.036f, 0f, 0f,
-                    -.1065f, 1.1425f, -.036f, 0f, 0f,
-                    -.1065f, -.3575f, 1.464f, 0f, 0f,
-                    0f, 0f, 0f, 1f, 0f
-                )).use { color ->
-                    ImageFilter.makeColorFilter(color, null, null).use { vibrancy ->
-                        ImageFilter.makeBlur(sigma * sample.scaleX, sigma * sample.scaleY,
-                            FilterTileMode.CLAMP, vibrancy).use { blur ->
-                            paint.imageFilter = blur
-                            canvas.drawImage(image, 0f, 0f, paint)
-                        }
-                    }
-                }
+                paint.imageFilter = blurFilters.getOrPut(sigma) { blurFilter(sigma, sample) }
+                canvas.drawImage(image, 0f, 0f, paint)
             }
             recorder.finishRecordingAsPicture().use {
                 it.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, FilterMode.LINEAR)
             }
         }
+
+    // The filter graph depends on DPI, while each picture owns its captured desktop image.
+    private fun blurFilter(sigma: Float, sample: WindowsDesktopBackdrop.Sample): ImageFilter =
+        ColorFilter.makeMatrix(ColorMatrix(
+            1.3935f, -.3575f, -.036f, 0f, 0f,
+            -.1065f, 1.1425f, -.036f, 0f, 0f,
+            -.1065f, -.3575f, 1.464f, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f
+        )).use { color ->
+            ImageFilter.makeColorFilter(color, null, null).use { vibrancy ->
+                ImageFilter.makeBlur(sigma * sample.scaleX, sigma * sample.scaleY, FilterTileMode.CLAMP, vibrancy)
+            }
+        }
+
+    private fun releaseFilters() {
+        blurFilters.values.forEach(ImageFilter::close)
+        blurFilters.clear()
+        filterScale = null
+    }
 
     override fun close() {
         shader?.close(); shader = null
@@ -107,6 +121,7 @@ internal class IslandGlassImage : AutoCloseable {
         filtered?.close(); filtered = null
         filteredTransition?.close(); filteredTransition = null
         filteredEdge?.close(); filteredEdge = null
+        releaseFilters()
         image?.close(); image = null; source = null
         builder?.close(); builder = null
         effect?.close(); effect = null; mappingKey = null

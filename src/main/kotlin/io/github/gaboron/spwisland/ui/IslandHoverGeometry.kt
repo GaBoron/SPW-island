@@ -8,18 +8,21 @@ import kotlin.math.ceil
 
 /** Maps visibility motion to a sticky notch or a centred capsule/circle, without scaling content. */
 internal object IslandHoverGeometry {
-    data class Frame(val shape: Shape, val maskKey: Any, val opacity: Double,
+    data class MaskKey(val width: Int, val height: Int, val notch: Boolean, val roundness: Int, val reveal: Double)
+    data class Frame(val shape: Shape, val maskKey: MaskKey, val opacity: Double,
                      val contentOpacity: Double, val contentOffsetY: Double)
 
     fun frame(width: Int, height: Int, notch: Boolean, roundness: Int,
-              pose: IslandHoverMotion.Pose): Frame {
+              pose: IslandHoverMotion.Pose, previous: Frame? = null): Frame {
         val reveal = pose.reveal
+        val key = MaskKey(width, height, notch, roundness, reveal)
+        if (previous != null && previous.maskKey == key) return previous
         val w = (width - 1.0).coerceAtLeast(0.0)
         val h = (height - 1.0).coerceAtLeast(0.0)
         val shape = if (reveal == 1.0) IslandGeometry.silhouette(width, height, notch, roundness)
             else if (notch) IslandNotchGeometry.silhouette(w, h, roundness, reveal)
             else pill(w, h, roundness, reveal)
-        return Frame(shape, listOf(width, height, notch, roundness, reveal),
+        return Frame(shape, key,
             smooth(reveal / .08), smooth((reveal - .62) / .38),
             if (notch) (reveal - 1.0) * h * .35 else 0.0)
     }

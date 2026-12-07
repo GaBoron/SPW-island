@@ -145,7 +145,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
                         press = e.locationOnScreen
                         dragOrigin = Point(window.x + panel.x, window.y + panel.y)
                         dragAnchor = placementAnchor
-                        frameInterval = frameClock.interval(window.graphicsConfiguration.device, settings.performance)
+                        frameInterval = displayFrameInterval(window.graphicsConfiguration.device, settings.performance)
                     }
                 }
             }
@@ -396,8 +396,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         compositorGlass?.let { glass ->
             if (glass.supported && settings.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS &&
                 performance.renderLiquidGlass) {
-                val frame = IslandHoverGeometry.frame(panel.width, panel.height, settings.notch,
-                    settings.cornerRoundness, surface.hoverPose)
+                val frame = surface.hoverFrame()
                 val shape = java.awt.geom.AffineTransform.getTranslateInstance(panel.x.toDouble(), panel.y.toDouble())
                     .createTransformedShape(frame.shape)
                 glass.update(window, settings, shape, listOf(panel.bounds, frame.maskKey), frame.opacity)
@@ -453,7 +452,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             nativeAvailable && native.supportsClickThrough || inputRegion != null, topmostAvailable,
             if (settings.autoHideOnHover && clickThrough) mouse != null else null,
             details = { diagnosticState(snap) })
-        val displayInterval = frameClock.interval(device, performance)
+        val displayInterval = displayFrameInterval(device, performance)
         frameInterval = when {
             press != null || !performance.animateLayout -> displayInterval
             hoverVisibility.animating || expandedMotion.animating || panel.progressAnimating -> displayInterval
@@ -463,6 +462,10 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         }
         surface.frameBudgetNs = frameInterval
     }
+
+    private fun displayFrameInterval(device: GraphicsDevice, profile: PerformanceProfile): Long =
+        frameClock.interval(device, profile, liquidGlass = Platform.isWindows() && renderer.active &&
+            settings.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS)
 
     /** Sample only display inputs and geometry; never include lyrics or track metadata. */
     private fun diagnosticState(snapshot: PlaybackSnapshot): Map<String, Any?> {
