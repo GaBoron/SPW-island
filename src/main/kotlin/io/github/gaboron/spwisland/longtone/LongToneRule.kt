@@ -5,6 +5,8 @@ package io.github.gaboron.spwisland.longtone
 interface LongToneRule {
     val id: String
     val priority: Int
+    /** Conservative lower bound for skipping Unicode analysis. Custom rules opt in explicitly. */
+    val minimumDurationMs: Long get() = 0L
     fun matches(context: LongToneRuleContext): Boolean
     fun isLongTone(context: LongToneRuleContext): Boolean
 }

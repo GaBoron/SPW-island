@@ -8,6 +8,7 @@ import io.github.gaboron.spwisland.longtone.LongToneRuleContext
 class JapaneseRule : LongToneRule {
     override val id = "japanese"
     override val priority = 200
+    override val minimumDurationMs = 1000L
 
     private val kana = setOf(Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA)
     private val allowed = kana + Character.UnicodeScript.HAN
@@ -18,7 +19,7 @@ class JapaneseRule : LongToneRule {
         context.scripts.any { it in kana } && context.scripts.all { it in allowed }
 
     override fun isLongTone(context: LongToneRuleContext): Boolean {
-        if (context.durationMs < 1000) return false
+        if (context.durationMs < minimumDurationMs) return false
         val points = context.textWithoutEdgePunctuation.codePoints().toArray()
         if (points.isEmpty() || points.any { Character.UnicodeScript.of(it) !in kana }) return false
         if (points.size == 1) return points[0] !in standaloneExcluded

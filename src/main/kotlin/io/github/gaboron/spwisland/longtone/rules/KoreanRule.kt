@@ -8,13 +8,14 @@ import io.github.gaboron.spwisland.longtone.LongToneRuleContext
 class KoreanRule : LongToneRule {
     override val id = "korean"
     override val priority = 100
+    override val minimumDurationMs = 1000L
 
     override fun matches(context: LongToneRuleContext): Boolean =
         context.scripts == setOf(Character.UnicodeScript.HANGUL)
 
     override fun isLongTone(context: LongToneRuleContext): Boolean {
         val text = context.textWithoutEdgePunctuation
-        return context.durationMs >= 1000 && text.codePointCount(0, text.length) == 1 &&
+        return context.durationMs >= minimumDurationMs && text.codePointCount(0, text.length) == 1 &&
             text.codePointAt(0) in 0xAC00..0xD7A3
     }
 }

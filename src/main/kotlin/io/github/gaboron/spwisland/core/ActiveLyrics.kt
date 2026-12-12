@@ -13,8 +13,7 @@ class ActiveLyrics {
             cached = null
             return listOfNotNull(snapshot.line)
         }
-        // A callback may precede the coarse clock. Include all simultaneous starts together.
-        val position = maxOf(snapshot.positionMs, snapshot.line?.startMs ?: 0L)
+        val position = snapshot.reachedLyricPositionMs
         val previous = cached
         val index = if (previous == null || previous.index.source !== lines) {
             TimeIndex(lines)

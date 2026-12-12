@@ -12,10 +12,16 @@ class LongToneRuleRegistry(rules: List<LongToneRule> = listOf(
     HanRule(), JapaneseRule(), KoreanRule(), EnglishRule()
 )) {
     private val rules = rules.toList()
+    private val minimumDurationMs = this.rules.minOfOrNull { it.minimumDurationMs } ?: 0L
 
     fun withRule(rule: LongToneRule): LongToneRuleRegistry = LongToneRuleRegistry(rules + rule)
 
-    fun isLongTone(word: Word): Boolean = isLongTone(LongToneRuleContext(word))
+    fun isLongTone(word: Word): Boolean {
+        // Only skip when every rule rejects the duration. Filtering individual matches
+        // here would change the priority and tie semantics of the registry.
+        val duration = (word.endMs - word.startMs).coerceAtLeast(0)
+        return duration >= minimumDurationMs && isLongTone(LongToneRuleContext(word.text, duration))
+    }
 
     fun isLongTone(context: LongToneRuleContext): Boolean {
         val matching = rules.filter { it.matches(context) }

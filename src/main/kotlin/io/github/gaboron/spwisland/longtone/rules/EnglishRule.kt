@@ -9,6 +9,7 @@ import java.util.Locale
 class EnglishRule : LongToneRule {
     override val id = "english"
     override val priority = 200
+    override val minimumDurationMs = 1000L
 
     private val token = Regex("[a-z]+(?:['’][a-z]+)*['’]?")
     private val vowels = Regex("[aeiouy]+")
@@ -35,7 +36,7 @@ class EnglishRule : LongToneRule {
             !bare.endsWith("ches") && !bare.endsWith("shes") && syllables > 1) syllables--
         if (text.endsWith("in'") && bare.length > 3) syllables = maxOf(syllables, 2)
         if (syllables !in 1..3) return false
-        val threshold = when (syllables) { 1 -> 1000L; 2 -> 1600L; else -> 2400L }
+        val threshold = when (syllables) { 1 -> minimumDurationMs; 2 -> 1600L; else -> 2400L }
         return context.durationMs >= threshold + if (text.endsWith('\'')) 200L else 0L
     }
 }
