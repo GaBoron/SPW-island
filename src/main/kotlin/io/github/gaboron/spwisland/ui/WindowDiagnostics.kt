@@ -19,6 +19,8 @@ internal class WindowDiagnostics : AutoCloseable {
     private var issueReported = 0L
     private var issueCount = 0L
     private var sampledFrames: Long? = null
+    private var sampledTicks = 0L
+    private var sampledCropRequests = 0L
     private var sampledAt = 0L
     init {
         ticks.expected = true
@@ -30,7 +32,7 @@ internal class WindowDiagnostics : AutoCloseable {
         frames.timeoutNs = profile.diagnosticStallTimeoutNs
         ticks.beat(++tickCount)
     }
-    fun sample(window: Window, reason: String, profile: PerformanceProfile, presented: Long,
+    fun sample(window: Window, reason: String, profile: PerformanceProfile, presented: Long, cropRequests: Long,
                renderer: () -> Map<String, Any?>, inputAvailable: Boolean = true,
                topmostAvailable: Boolean = true, pointerValid: Boolean? = null,
                details: () -> Map<String, Any?> = { emptyMap() }) {
@@ -43,9 +45,13 @@ internal class WindowDiagnostics : AutoCloseable {
             .getOrElse { mapOf("renderer" to "unknown", "error" to it.javaClass.name) }
         val frameProgress = mapOf("produced" to presented,
             "sincePreviousSample" to sampledFrames?.let { (presented - it).coerceAtLeast(0) },
+            "edtTicksSincePreviousSample" to sampledFrames?.let { tickCount - sampledTicks },
+            "cropRequestsSincePreviousSample" to sampledFrames?.let { cropRequests - sampledCropRequests },
             "intervalMs" to sampledAt.takeIf { it != 0L }?.let { (now - it) / 1_000_000 },
             "evidence" to "production_only_compositor_unverified")
         sampledFrames = presented
+        sampledTicks = tickCount
+        sampledCropRequests = cropRequests
         sampledAt = now
         IslandLog.state("window", "display_policy", reason)
         val onscreen = GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices

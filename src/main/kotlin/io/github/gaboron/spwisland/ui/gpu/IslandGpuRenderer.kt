@@ -34,6 +34,8 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
     private var failed = requestedMode == "software"
     @Volatile var frames = 0L
         private set
+    var cropRequests = 0L
+        private set
     val active get() = layer != null
     val fallbackRendering get() = failed
     val rendererInfo get() = layer?.renderInfo ?: "Java2D 兼容绘制"
@@ -78,7 +80,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                                 checkRenderApi(created)
                                 canvas.clear(0)
                                 val scale = owner.graphicsConfiguration.defaultTransform
-                                canvas.scoped {
+                                if (!surface.hoverPose.fullyHidden) canvas.scoped {
                                     canvas.scale(scale.scaleX.toFloat(), scale.scaleY.toFloat())
                                     canvas.translate(surface.island.x.toFloat(), surface.island.y.toFloat())
                                     val frame = surface.island.gpuFrame()
@@ -144,12 +146,15 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                     settings.cornerRoundness, scale.scaleX, scale.scaleY),
                     inputSuppressed || settings.clickThrough || settings.autoHideOnHover ||
                         !surface.hoverPose.fullyShown, surface::inputRegion)
-                if (!inputSuppressed && Platform.isWindows() && settings.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS &&
+                // The native session keeps publishing its last crop until explicitly closed.
+                if (!surface.hoverPose.fullyHidden && !inputSuppressed && Platform.isWindows() &&
+                    settings.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS &&
                     settings.performance.renderLiquidGlass && owner.isVisible && scene?.glassFailure == null) {
                     val source = backdrop ?: WindowsDesktopBackdrop(report, textureImport,
                         wakeRenderer = textureImport?.backdropWake()) {
                         try {
-                            if (layer === current && owner.isVisible && scene?.glassFailure == null &&
+                            if (layer === current && owner.isVisible && !surface.hoverPose.fullyHidden &&
+                                scene?.glassFailure == null &&
                                 surface.island.settings.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS &&
                                 surface.island.settings.performance.renderLiquidGlass) current.needRender()
                         } catch (error: Throwable) {
@@ -163,6 +168,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                     val top = (kotlin.math.floor((surface.island.y + bounds.minY - padding) * scale.scaleY / 32) * 32).toInt()
                     val right = (kotlin.math.ceil((surface.island.x + bounds.maxX + padding) * scale.scaleX / 32) * 32).toInt()
                     val bottom = (kotlin.math.ceil((surface.island.y + bounds.maxY + padding) * scale.scaleY / 32) * 32).toInt()
+                    cropRequests++
                     source.request(owner, nativeInput?.captureWindow, left, top, right - left, bottom - top)
                 } else {
                     backdrop?.close(); backdrop = null

@@ -3,6 +3,7 @@ package io.github.gaboron.spwisland
 
 import io.github.gaboron.spwisland.core.PlaybackRateRegression
 import io.github.gaboron.spwisland.core.checkActiveLyrics
+import io.github.gaboron.spwisland.ui.checkHoverIdle
 import io.github.gaboron.spwisland.ui.checkWindowSpectrumCapture
 
 object RegressionChecks {
@@ -10,5 +11,6 @@ object RegressionChecks {
         PlaybackRateRegression.main(args)
         checkActiveLyrics()
         checkWindowSpectrumCapture()
+        checkHoverIdle()
     }
 }

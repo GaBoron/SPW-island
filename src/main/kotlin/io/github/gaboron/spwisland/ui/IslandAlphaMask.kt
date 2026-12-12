@@ -26,7 +26,7 @@ internal class IslandAlphaMask {
 
     fun paint(target: Graphics2D, panel: IslandPanel, frame: IslandHoverGeometry.Frame,
               drawBackground: (Graphics2D) -> Unit, drawContent: (Graphics2D) -> Unit) {
-        if (panel.width <= 0 || panel.height <= 0) return
+        if (panel.width <= 0 || panel.height <= 0 || frame.opacity <= 0.0 && !frame.maskKey.prewarm) return
         // Only device scaling reaches the rasterizer; hover motion changes the mask, never text density.
         val sx = target.transform.scaleX
         val sy = target.transform.scaleY
@@ -36,7 +36,7 @@ internal class IslandAlphaMask {
         reserveFor(panel, sx, sy, w, h)
         val nextContentWidth = ceil(panel.width * sx).toInt()
         val nextContentHeight = ceil(panel.height * sy).toInt()
-        // A resident, unmasked content layer keeps text and controls warm even at zero visibility.
+        // The first transparent reveal frame warms the resident foreground before it fades in.
         foreground!!.createGraphics().let { layer ->
             try {
                 layer.composite = AlphaComposite.Clear

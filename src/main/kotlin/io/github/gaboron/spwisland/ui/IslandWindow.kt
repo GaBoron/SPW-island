@@ -262,7 +262,8 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             hoverActive = false
         }
         renderer.suppressInput(!showContent)
-        globalPointer?.setEnabled(clickThrough && settings.autoHideOnHover && visible && showContent)
+        val hoverEnabled = clickThrough && settings.autoHideOnHover
+        globalPointer?.setEnabled(hoverEnabled && visible && showContent)
         if (!visible) {
             surface.pauseFrameDiagnostics()
             compositorGlass?.deactivate()
@@ -286,17 +287,29 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             pointerPresence?.reset()
             nextTopmostCheck = 0
             frameInterval = 200_000_000L
-            diagnostics.sample(window, when {
+            sampleWindow(snap, when {
                 !settings.enabled -> "disabled"
                 systemHidden != null -> systemHidden
                 playerHidden -> "host_player_foreground"
                 settings.hidePaused && !snap.playing -> "paused"
                 else -> "fullscreen"
-            }, performance, presentedFrames, renderer::diagnosticState,
-                nativeAvailable && native.supportsClickThrough || inputRegion != null, topmostAvailable,
-                details = { diagnosticState(snap) })
+            })
             return
         }
+        val mouse = if (globalPointer != null) {
+            if (hoverEnabled) globalPointer.location() else null
+        } else IslandLog.attempt("IslandWindow", "tick.attempt3") { MouseInfo.getPointerInfo()?.location }.getOrNull()
+        // The collapse already submitted a transparent frame. Keep the peer, buffers and
+        // global pointer alive without preparing another scene until the pointer leaves.
+        if (!frameFailed && window.isVisible && settings == panel.settings &&
+            hoverVisibility.canIdle(hoverEnabled, mouse)) {
+            surface.pauseFrameDiagnostics()
+            spectrumCapture?.update(settings, snap.playing, surface.hoverPose, now)
+            frameInterval = performance.hiddenPointerIntervalNs
+            sampleWindow(snap, "hover_hidden", pointerValid = true)
+            return
+        }
+        val waking = hoverVisibility.hoverHidden
         buffersReleased = false
         panel.settings = settings; panel.snapshot = snap
         renderer.install(); window.gpuRendering = renderer.active
@@ -315,10 +328,6 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         val device = draggedScreen ?: devices.find { it.iDstring == settings.screen } ?:
             GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice
         val screen = IslandPlacement.workArea(device.defaultConfiguration)
-        val mouse = if (globalPointer != null) {
-            if (clickThrough && settings.autoHideOnHover) globalPointer.location() else null
-        }
-            else IslandLog.attempt("IslandWindow", "tick.attempt3") { MouseInfo.getPointerInfo()?.location }.getOrNull()
         val overIsland = mouse != null && IslandGeometry.silhouette(panel.width, panel.height, settings.notch,
             settings.cornerRoundness)
             .contains((mouse.x - window.x - panel.x).toDouble(), (mouse.y - window.y - panel.y).toDouble())
@@ -334,7 +343,12 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         panel.expanded = showContent && surface.hoverPose.fullyShown && !controlsBlocked && !clickThrough &&
             (dragging || panel.progress.dragging || hoverActive)
         val visibleLines = activeLyrics.select(snap, settings.experimentalMultiLine)
-        if (visibleLines != lastLines || snap.track != previousSnapshot?.track) {
+        if (waking) {
+            // Lyrics and size may have changed while idle. Never replay the pre-hide line.
+            panel.outgoing = null
+            panel.transition = 1.0
+            lastLines = visibleLines
+        } else if (visibleLines != lastLines || snap.track != previousSnapshot?.track) {
             panel.outgoing = previousSnapshot?.takeIf { it.track == snap.track }
             panel.transition = 0.0; lastLines = visibleLines
         }
@@ -346,8 +360,9 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         val collapsed = panel.desiredSize(screen.width, false)
         val opened = panel.desiredSize(screen.width, true)
         val desired = if (panel.expanded) opened else collapsed
-        val factor = if (performance.animateLayout) 1 - kotlin.math.exp(-dt * 15) else 1.0
-        val expansion = expandedMotion.update(panel.expanded, dt, !performance.animateLayout, settings.notch)
+        val instantLayout = waking || !performance.animateLayout
+        val factor = if (instantLayout) 1.0 else 1 - kotlin.math.exp(-dt * 15)
+        val expansion = expandedMotion.update(panel.expanded, dt, instantLayout, settings.notch)
         panel.expansion = expansion
         panel.controlsAnimating = expandedMotion.animating
         lyricWidth += (collapsed.width - lyricWidth) * factor
@@ -394,12 +409,12 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         ).createTransformedShape(IslandGeometry.silhouette(panel.width, panel.height, settings.notch,
             settings.cornerRoundness))
         surface.hoverPose = hoverVisibility.update(
-            clickThrough && settings.autoHideOnHover, mouse, hoverRegion, dt,
+            hoverEnabled, mouse, hoverRegion, dt,
             !performance.animateLayout, settings.notch, show = showContent)
         panel.hoverSettled = surface.hoverPose.fullyShown
         compositorGlass?.let { glass ->
-            if (glass.supported && settings.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS &&
-                performance.renderLiquidGlass) {
+            if (!surface.hoverPose.fullyHidden && glass.supported && performance.renderLiquidGlass &&
+                settings.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS) {
                 val frame = surface.hoverFrame()
                 val shape = java.awt.geom.AffineTransform.getTranslateInstance(panel.x.toDouble(), panel.y.toDouble())
                     .createTransformedShape(frame.shape)
@@ -446,19 +461,16 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
                 try { window.paint(graphics) } finally { graphics.dispose() }
             }
         } else surface.repaint()
-        diagnostics.sample(window, when {
+        sampleWindow(snap, when {
             systemHidden != null -> systemHidden
             playerHidden -> "host_player_foreground"
             paused -> "pausing"
-            settings.autoHideOnHover && surface.hoverPose.reveal < .01 -> "hover_hidden"
+            hoverVisibility.hoverHidden -> "hover_hidden"
             else -> "visible"
-        },
-            performance, presentedFrames, renderer::diagnosticState,
-            nativeAvailable && native.supportsClickThrough || inputRegion != null, topmostAvailable,
-            if (settings.autoHideOnHover && clickThrough) mouse != null else null,
-            details = { diagnosticState(snap) })
+        }, if (hoverEnabled) mouse != null else null)
         val displayInterval = displayFrameInterval(device, performance)
         frameInterval = when {
+            hoverVisibility.hoverHidden -> performance.hiddenPointerIntervalNs
             press != null || !performance.animateLayout -> displayInterval
             hoverVisibility.animating || expandedMotion.animating || panel.progressAnimating -> displayInterval
             !snap.playing && panel.transition >= 1 && width == desired.width.toDouble() && height == desired.height.toDouble() ->
@@ -471,6 +483,12 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
     private fun displayFrameInterval(device: GraphicsDevice, profile: PerformanceProfile): Long =
         frameClock.interval(device, profile, liquidGlass = Platform.isWindows() && renderer.active &&
             settings.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS)
+
+    private fun sampleWindow(snapshot: PlaybackSnapshot, reason: String, pointerValid: Boolean? = null) {
+        diagnostics.sample(window, reason, settings.performance, presentedFrames, renderer.cropRequests,
+            renderer::diagnosticState, nativeAvailable && native.supportsClickThrough || inputRegion != null,
+            topmostAvailable, pointerValid, details = { diagnosticState(snapshot) })
+    }
 
     /** Sample only display inputs and geometry; never include lyrics or track metadata. */
     private fun diagnosticState(snapshot: PlaybackSnapshot): Map<String, Any?> {

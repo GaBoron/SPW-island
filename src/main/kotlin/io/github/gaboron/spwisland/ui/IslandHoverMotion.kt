@@ -5,6 +5,7 @@ package io.github.gaboron.spwisland.ui
 internal class IslandHoverMotion {
     data class Pose(val reveal: Double, val animating: Boolean = false) {
         val fullyShown: Boolean get() = !animating && reveal == 1.0
+        val fullyHidden: Boolean get() = !animating && reveal == 0.0
         companion object {
             val SHOWN = Pose(1.0)
             val HIDDEN = Pose(0.0)

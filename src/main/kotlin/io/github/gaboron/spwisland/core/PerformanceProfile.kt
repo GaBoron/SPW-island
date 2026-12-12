@@ -12,6 +12,7 @@ enum class PerformanceProfile(
     val renderLiquidGlass: Boolean,
     val spectrumMode: SpectrumMode,
     val maxLiquidGlassFrameRate: Int,
+    val hiddenPointerIntervalNs: Long,
     val screenCheckIntervalNs: Long,
     val topmostCheckIntervalNs: Long,
     val topmostRetryIntervalNs: Long,
@@ -25,6 +26,7 @@ enum class PerformanceProfile(
 ) {
     STANDARD(120, true, true, true, true, SpectrumMode.LIVE,
         maxLiquidGlassFrameRate = 240,
+        hiddenPointerIntervalNs = 1_000_000_000L / 30,
         screenCheckIntervalNs = 400_000_000L,
         topmostCheckIntervalNs = 1_000_000_000L,
         topmostRetryIntervalNs = 1_000_000_000L,
@@ -37,6 +39,7 @@ enum class PerformanceProfile(
         performanceReportIntervalNs = 10_000_000_000L),
     LOW(15, false, false, false, false, SpectrumMode.SYNTHETIC,
         maxLiquidGlassFrameRate = 15,
+        hiddenPointerIntervalNs = 1_000_000_000L / 15,
         screenCheckIntervalNs = 1_500_000_000L,
         topmostCheckIntervalNs = 5_000_000_000L,
         topmostRetryIntervalNs = 5_000_000_000L,

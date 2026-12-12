@@ -57,6 +57,8 @@ class IslandSurface(val island: IslandPanel, private val constructedAtNs: Long =
             hoverPose, previousHoverFrame).also { previousHoverFrame = it }
 
     override fun paintChildren(graphics: Graphics) {
+        // paintComponent clears Java2D. The GPU gets its final clear directly from the window tick.
+        if (hoverPose.fullyHidden) return
         gpuRedraw?.let { it(); return }
         val started = System.nanoTime()
         val g = graphics.create() as Graphics2D
