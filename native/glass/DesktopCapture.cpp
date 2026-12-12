@@ -116,7 +116,7 @@ class Capture {
     Request requested;
     bool stopping = false;
     std::vector<uint8_t> published;
-    std::shared_ptr<DesktopSharedTexture> publishedGpu;
+    com_ptr<ID3D12Resource> publishedGpu;
     std::wstring adapterName;
     int adapterPriority = 0;
     std::atomic<bool> forceCpu = false;
@@ -203,7 +203,7 @@ class Capture {
                     if (!readback.shareWith(consumer.get()))
                         gpuFallback("D3D11 fence initialization", readback.sharingFailure());
                 } catch (hresult_error const& error) {
-                    gpuFallback("D3D12CreateDevice for sharing", error.code()); readback.useCpu();
+                    gpuFallback("D3D12 sharing initialization", error.code()); readback.useCpu();
                 } catch (...) { gpuFallback("D3D12 sharing initialization", winrt::to_hresult()); readback.useCpu(); }
             }
             DesktopViewport viewport;
@@ -213,7 +213,7 @@ class Capture {
             uint64_t desktopVersion = 0, submittedVersion = 0;
             int64_t desktopTime = 0;
             const auto closeSession = [&] {
-                { std::lock_guard lock(mutex); ready = false; publishedGpu.reset(); }
+                { std::lock_guard lock(mutex); ready = false; publishedGpu = nullptr; }
                 try { if (pool) pool.FrameArrived(frameArrived); } catch (...) { diagnostics.record("release.FrameArrived", winrt::to_hresult()); }
                 try { if (item) item.Closed(itemClosed); } catch (...) { diagnostics.record("release.ItemClosed", winrt::to_hresult()); }
                 try { if (heldFrame) heldFrame.Close(); } catch (...) { diagnostics.record("release.Frame", winrt::to_hresult()); }
@@ -241,7 +241,7 @@ class Capture {
                     if (!request.owner || request.width <= 0 || request.height <= 0) continue;
                     if (forceCpu.load() && readback.shared()) {
                         readback.useCpu(); submittedVersion = 0; previousCrop = {};
-                        std::lock_guard lock(mutex); ready = false; publishedGpu.reset();
+                        std::lock_guard lock(mutex); ready = false; publishedGpu = nullptr;
                     }
                     if (request.width > 16384 || request.height > 16384 ||
                         static_cast<uint64_t>(request.width) * request.height * 4 > 64'000'000)
@@ -333,12 +333,13 @@ class Capture {
                     const RECT crop = viewport.select(desired, available);
                     const int width = crop.right - crop.left, height = crop.bottom - crop.top;
                     if (width <= 0 || height <= 0) continue;
-                    if (readback.takeLatest(context.get(), completed)) {
+                    const bool received = readback.takeLatest(context.get(), completed);
+                    if (received) {
                         // The worker is the only writer; comparison can run beside the UI's
                         // read-only copy. Hold the publication lock only for the atomic swap.
-                        if (completed.shared || !ready || !EqualRect(&publishedRect, &completed.crop) || published != completed.pixels) {
+                        if (completed.snapshot || !ready || !EqualRect(&publishedRect, &completed.crop) || published != completed.pixels) {
                             std::lock_guard lock(mutex);
-                            published.swap(completed.pixels); publishedGpu = std::move(completed.shared);
+                            published.swap(completed.pixels); publishedGpu = std::move(completed.snapshot);
                             publishedRect = completed.crop;
                             publishedDisplay = available;
                             ++serial;
@@ -364,6 +365,8 @@ class Capture {
                             gpuFallback("Shared texture submission", winrt::to_hresult());
                             forceCpu.store(true); signal->notify();
                         }
+                    } else if (received) {
+                        readback.prepareNext();
                     }
                 }
             } catch (...) { closeSession(); throw; }
@@ -430,8 +433,9 @@ public:
         describe(metadata);
         if (previousSerial == serial) return 0;
         if (publishedGpu) {
-            *gpuLease = new std::shared_ptr<DesktopSharedTexture>(publishedGpu);
-            metadata[8] = reinterpret_cast<int64_t>(publishedGpu->resource.get());
+            publishedGpu->AddRef();
+            *gpuLease = publishedGpu.get();
+            metadata[8] = reinterpret_cast<int64_t>(publishedGpu.get());
             return 4;
         }
         if (!pixels || capacity < static_cast<int>(published.size())) return 2;
@@ -469,7 +473,7 @@ __declspec(dllexport) void* GlassCreateGpuWithPreference(wchar_t const* adapter,
 __declspec(dllexport) HRESULT GlassCreationError() noexcept { return creationFailure; }
 __declspec(dllexport) void GlassUseCpu(void* capture) noexcept { static_cast<Capture*>(capture)->useCpu(); }
 __declspec(dllexport) void GlassReleaseGpu(void* lease) noexcept {
-    delete static_cast<std::shared_ptr<DesktopSharedTexture>*>(lease);
+    if (lease) static_cast<ID3D12Resource*>(lease)->Release();
 }
 __declspec(dllexport) void GlassRequest(void* capture, HWND owner, HWND input, int x, int y, int width, int height) noexcept {
     static_cast<Capture*>(capture)->request(owner, input, x, y, width, height);

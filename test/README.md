@@ -15,3 +15,15 @@
 - 悬停隐藏使用离屏绘制，检查透明清屏、指针失联、快速反向与恢复预热。
 
 实际音频采集、宿主回调、Linux IPC 和桌面显示需在对应环境验收。在 Windows 上持续播放并开启液态玻璃，保持鼠标悬停至词岛完全收起。在完整的隐藏采样周期内，诊断快照中 `window/observed_state` 的 `frameProgress` 应仍有 EDT 检查，新增绘制帧和桌面裁片请求均应为零。移开鼠标后应显示当前歌词并恢复玻璃效果。
+
+## Windows 共享纹理
+
+在支持 D3D11、D3D12 和共享栅栏的机器上，从仓库根目录用 x64 开发者 PowerShell 单独运行。需要 MSVC 和带 C++/WinRT 的 Windows SDK。
+
+```powershell
+$out = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+cl /nologo /std:c++20 /EHsc /O2 /W4 /DNOMINMAX /DWIN32_LEAN_AND_MEAN /utf-8 "/Fo$out.obj" "/Fe$out.exe" test/DesktopReadbackRegression.cpp /link windowsapp.lib d3d11.lib d3d12.lib dxgi.lib
+if ($LASTEXITCODE -eq 0) { & "$out.exe" }
+```
+
+测试用变色纹理填满三个槽位，检查背压、最新帧选择、尺寸变化、重置和 CPU 回退，再从独立队列读回先前保留的快照，逐像素检查旧帧。测试不采集桌面。宿主验收时需开启液态玻璃，在动态背景上移动词岛并调整尺寸，检查画面连续性和诊断中的 GPU 传输状态。

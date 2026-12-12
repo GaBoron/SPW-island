@@ -59,7 +59,7 @@ Windows 界面运行在 SPW JVM 中，使用 Skia / Direct3D。Linux 界面运�
 
 ### 液态玻璃
 
-Windows 的 `WindowsDesktopBackdrop` 对接原生桌面采样，`WindowsGpuTextureImport` 将共享纹理交给 Skia；原生代码位于 `native/glass/`。辅助窗口复用 `LiquidGlassSurface` 和 `SwingGlassMaterial`。
+Windows 的 `WindowsDesktopBackdrop` 对接 `native/glass/` 中的原生桌面采样。GPU 路径按槽位复用同尺寸共享纹理。D3D12 复制队列等待 D3D11 写完，再复制到独立快照，完成后才能复用槽位。`WindowsGpuTextureImport` 只将快照交给 Skia。归还原生句柄时，Skia 可能仍在读取快照，因此每份快照只写一次。辅助窗口复用 `LiquidGlassSurface` 和 `SwingGlassMaterial`。
 
 GNOME 和 KDE 在合成器内处理后景，`LinuxCompositorGlass` 只传轮廓和不透明度。GPU 后景、客户端 alpha 和动画轮廓分别处理，保留原窗口绘制与输入。候选材质完成首帧后再切换，失联或停用时释放租约。
 

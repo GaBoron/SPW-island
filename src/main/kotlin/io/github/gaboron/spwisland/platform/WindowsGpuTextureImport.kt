@@ -101,9 +101,9 @@ internal class WindowsGpuTextureImport(private val layer: SkiaLayer) {
             check(!context.isClosed) { "Skiko Direct3D 上下文已释放" }
             BackendRenderTarget.makeDirect3D(width, height, resource, 87, 1, 1).use { target ->
                 checkNotNull(Surface.makeFromBackendRenderTarget(context, target, SurfaceOrigin.TOP_LEFT,
-                    SurfaceColorFormat.BGRA_8888, null)) { "Direct3D 共享纹理无法包装为 Skia 表面" }.use { surface ->
+                    SurfaceColorFormat.BGRA_8888, null)) { "Direct3D 快照无法包装为 Skia 表面" }.use { surface ->
                     // A wrapped non-texture RT snapshot is a GPU copy into a Skia-owned image.
-                    // Producer allocations are immutable even after this asynchronous copy is queued.
+                    // The native snapshot stays immutable while the capture slot can already be reused.
                     surface.makeImageSnapshot()
                 }
             }
