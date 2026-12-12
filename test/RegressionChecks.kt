@@ -6,6 +6,7 @@ import io.github.gaboron.spwisland.core.checkActiveLyrics
 import io.github.gaboron.spwisland.ui.checkHoverIdle
 import io.github.gaboron.spwisland.ui.checkLyricPreparation
 import io.github.gaboron.spwisland.ui.checkWindowSpectrumCapture
+import io.github.gaboron.spwisland.ui.gpu.checkLineContrast
 
 object RegressionChecks {
     @JvmStatic fun main(args: Array<String>) {
@@ -14,5 +15,6 @@ object RegressionChecks {
         checkLyricPreparation()
         checkWindowSpectrumCapture()
         checkHoverIdle()
+        checkLineContrast()
     }
 }

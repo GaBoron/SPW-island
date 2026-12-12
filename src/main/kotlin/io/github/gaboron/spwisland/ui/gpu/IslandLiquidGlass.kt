@@ -71,7 +71,10 @@ internal class IslandLiquidGlass : AutoCloseable {
     }
 
     private fun material(opacity: Int, progress: Float, progressOpacity: Float, width: Int, surfaceColor: Int): Shader {
-        val nextKey = listOf(shaderKey, opacity, progress, progressOpacity, width, surfaceColor)
+        // With no visible fill, playback time does not change any material pixel.
+        val shade = (25.5f * progressOpacity).roundToInt().coerceIn(0, 255)
+        val progressX = if (shade == 0) 0f else width * progress
+        val nextKey = listOf(shaderKey, opacity, progressX, shade, surfaceColor)
         if (materialKey == nextKey) return checkNotNull(materialShader)
         val program = materialBuilder ?: run {
             val compiled = RuntimeEffect.makeForShader(IslandGlassShaders.MATERIAL)
@@ -82,8 +85,8 @@ internal class IslandLiquidGlass : AutoCloseable {
         program.uniform("surfaceAlpha", (.5f * opacity / 100f * 255f).roundToInt().coerceIn(0, 255) / 255f)
         program.uniform("surfaceTint", (surfaceColor ushr 16 and 255) / 255f,
             (surfaceColor ushr 8 and 255) / 255f, (surfaceColor and 255) / 255f)
-        program.uniform("progressX", width * progress)
-        program.uniform("progressShade", (25.5f * progressOpacity).roundToInt().coerceIn(0, 255) / 255f)
+        program.uniform("progressX", progressX)
+        program.uniform("progressShade", shade / 255f)
         val next = program.makeShader()
         materialShader?.close(); materialShader = next; materialKey = nextKey
         return next

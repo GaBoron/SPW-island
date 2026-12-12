@@ -17,9 +17,9 @@ internal class IslandLyricContrast : AutoCloseable {
     private var context: DirectContext? = null
     private var surfaceContext: DirectContext? = null
     private var samples: Surface? = null
-    private var decision: Surface? = null
     private val paint = Paint().apply { blendMode = BlendMode.SRC }
     private val sampling = FilterMipmap(FilterMode.NEAREST, MipmapMode.NONE)
+    private val decisions = LineContrastCache()
     private var lineShader: Shader? = null
     private var unavailable = false
 
@@ -30,22 +30,42 @@ internal class IslandLyricContrast : AutoCloseable {
         this.background = background
         this.context = context
         inverseBase = if (background != null) inverse(baseMatrix) else null
+        lineShader = null
         if (!active || surfaceContext !== context) releaseSurfaces()
+        if (active) decisions.beginFrame(checkNotNull(background))
     }
 
     fun prepareLine(canvas: Canvas, left: Float, right: Float, ascent: Float, descent: Float, color: Int) {
-        lineShader?.close(); lineShader = null
+        lineShader = null
         val backdrop = background ?: return
         val base = inverseBase ?: return
         val current = context ?: return
         if (unavailable) return
         try {
+            val transform = base.makeConcat(canvas.localToDeviceAsMatrix33).mat
+            val line = decisions.next()
+            lineShader = line.resolve(transform, left, right, ascent, descent, color) {
+                renderDecision(current, line.output(current), backdrop, transform, left, right, ascent, descent, color)
+            }
+        } catch (error: Throwable) {
+            IslandLog.failure("IslandLyricContrast", "caught.error", error)
+            unavailable = true
+            builder?.close(); builder = null
+            effect?.close(); effect = null
+            sampleBuilder?.close(); sampleBuilder = null
+            sampleEffect?.close(); sampleEffect = null
+            releaseSurfaces()
+            IslandLog.warn("rendering", "contrast.outline_fallback")
+        }
+    }
+
+    private fun renderDecision(current: DirectContext, output: Surface, backdrop: Shader, transform: FloatArray,
+                               left: Float, right: Float, ascent: Float, descent: Float, color: Int): Shader {
+        try {
             val sampled = samples ?: checkNotNull(Surface.makeRenderTarget(current, true,
                 ImageInfo(5, 3, ColorType.RGBA_8888, ColorAlphaType.PREMUL))).also {
                 samples = it; surfaceContext = current
             }
-            val output = decision ?: checkNotNull(Surface.makeRenderTarget(current, true,
-                ImageInfo(1, 1, ColorType.RGBA_8888, ColorAlphaType.PREMUL))).also { decision = it }
             val sampler = sampleBuilder ?: run {
                 val compiled = sampleEffect ?: RuntimeEffect.makeForShader(SAMPLE).also { sampleEffect = it }
                 RuntimeShaderBuilder(compiled).also { sampleBuilder = it }
@@ -54,7 +74,6 @@ internal class IslandLyricContrast : AutoCloseable {
                 val compiled = effect ?: RuntimeEffect.makeForShader(PROGRAM).also { effect = it }
                 RuntimeShaderBuilder(compiled).also { builder = it }
             }
-            val transform = base.makeConcat(canvas.localToDeviceAsMatrix33).mat
             sampler.uniform("backgroundX", transform[0], transform[1], transform[2])
             sampler.uniform("backgroundY", transform[3], transform[4], transform[5])
             sampler.uniform("backgroundW", transform[6], transform[7], transform[8])
@@ -77,18 +96,9 @@ internal class IslandLyricContrast : AutoCloseable {
                     }
                 }
             }
-            output.makeImageSnapshot().use {
-                lineShader = it.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, sampling)
+            return output.makeImageSnapshot().use {
+                it.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, sampling)
             }
-        } catch (error: Throwable) {
-            IslandLog.failure("IslandLyricContrast", "caught.error", error);
-            unavailable = true
-            builder?.close(); builder = null
-            effect?.close(); effect = null
-            sampleBuilder?.close(); sampleBuilder = null
-            sampleEffect?.close(); sampleEffect = null
-            releaseSurfaces()
-            IslandLog.warn("rendering", "contrast.outline_fallback")
         } finally { paint.shader = null }
     }
 
@@ -110,9 +120,10 @@ internal class IslandLyricContrast : AutoCloseable {
     }
 
     private fun releaseSurfaces() {
-        lineShader?.close(); lineShader = null
+        lineShader = null
+        decisions.close()
         samples?.close(); samples = null
-        decision?.close(); decision = null; surfaceContext = null
+        surfaceContext = null
     }
 
     private fun inverse(matrix: Matrix33): Matrix33? {
