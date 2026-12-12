@@ -29,10 +29,10 @@
 | 主要功能 | 说明 |
 | --- | --- |
 | **逐字歌词与动效** | 逐字高亮、翻译、长音强调、AMLL 风格动效，普通 LRC 也可以估算逐字进度。 |
-| **液态玻璃** | 实时模糊、折射、色散与高光；实验性支持 Windows 11 SDR、GNOME 50 和 Arch KDE Wayland。 |
+| **液态玻璃** | 实时模糊、折射、色散与高光。 |
 | **自由外观** | 胶囊 / 顶部刘海、圆角、字体、封面取色和背景播放进度。 |
 | **播放控制** | 悬停展开上一首、播放 / 暂停、下一首、进度条与音量控制。 |
-| **实时频谱** | 四频段音乐可视化与频谱取色，Windows 和 Linux 均可使用。 |
+| **实时频谱** | 四频段音乐可视化与频谱取色。 |
 | **桌面交互** | 九宫格吸附、鼠标穿透、悬停自动隐藏与低性能模式。 |
 
 具体设置见 [使用与设置](docs/usage.md)，平台差异见 [兼容性与限制](docs/compatibility.md)。
@@ -49,9 +49,9 @@
 
 推荐通过 [Steam 创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3821553308) 直接订阅。也可以从 [GitHub Releases](https://github.com/GaBoron/SPW-island/releases/latest) 下载 `spw-island-<版本>.spmod`，在 SPW 插件管理中导入并启用。
 
-需要支持 Workshop API dev23 的 **SPW 1.19.0+** 和宿主提供的 **Java 25+**。Windows 与 Linux 使用同一个插件包。首次使用时，播放一首 SPW 已经加载歌词的歌曲即可。
+需要支持 Workshop API dev23 的 **SPW 1.19.0+** 和宿主提供的 **Java 25+**。首次使用时，播放一首 SPW 已经加载歌词的歌曲即可。
 
-详细步骤与 Linux 环境要求见 [安装与更新](docs/installation.md)。
+详细步骤见 [安装与更新](docs/installation.md)。
 
 ## 📚 文档
 
