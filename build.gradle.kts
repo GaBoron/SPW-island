@@ -182,7 +182,7 @@ val regressionTest = tasks.register<JavaExec>("regressionTest") {
     description = "Run deterministic regression checks without SPW or network access"
     dependsOn(tasks.testClasses)
     classpath = sourceSets["test"].runtimeClasspath + sourceSets["main"].compileClasspath
-    mainClass.set("io.github.gaboron.spwisland.core.PlaybackRateRegression")
+    mainClass.set("io.github.gaboron.spwisland.RegressionChecks")
 }
 tasks.test {
     dependsOn(regressionTest)

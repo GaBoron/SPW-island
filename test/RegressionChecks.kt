@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.gaboron.spwisland
+
+import io.github.gaboron.spwisland.core.PlaybackRateRegression
+import io.github.gaboron.spwisland.ui.checkWindowSpectrumCapture
+
+object RegressionChecks {
+    @JvmStatic fun main(args: Array<String>) {
+        PlaybackRateRegression.main(args)
+        checkWindowSpectrumCapture()
+    }
+}

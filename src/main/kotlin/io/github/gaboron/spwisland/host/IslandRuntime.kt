@@ -82,7 +82,7 @@ class IslandRuntime : AutoCloseable {
     @Volatile private var desktopSetupThread: Thread? = null
     private val settings = IslandLog.timed("runtime.settings.construct") {
         HostSettings(WorkshopApi.manager.createConfigManager()) {
-            updateSpectrumMode()
+            applyRuntimeSettings()
             if (!closed) ui?.reload()
         }
     }
@@ -98,7 +98,7 @@ class IslandRuntime : AutoCloseable {
     fun start() {
         playerVisibility = HostPlayerVisibility({ settings.read() }) { if (!closed) ui?.reload() }
             .also { it.refresh() }
-        IslandLog.timed("runtime.spectrum.start") { updateSpectrumMode() }
+        IslandLog.timed("runtime.settings.apply") { applyRuntimeSettings() }
         IslandLog.timed("runtime.shortcut.register") { shortcut.start() }
         IslandLog.timed("runtime.metadata.enqueue") { metadata.start() }
         external.start()
@@ -111,7 +111,8 @@ class IslandRuntime : AutoCloseable {
     }
     private fun createWindow(): IslandWindow = IslandWindow(external, settings, playbackActions(), ::report,
         spectrum::levels, spectrum::usesSyntheticFallback, { spectrum.status }, active = { !closed },
-        hostPlayerForeground = { playerVisibility?.hidden == true })
+        hostPlayerForeground = { playerVisibility?.hidden == true },
+        setSpectrumEnabled = spectrum::setEnabled)
 
     private fun playbackActions(): PlaybackActions = object : PlaybackActions {
         override fun previous() = safely("playback.previous") {
@@ -153,15 +154,18 @@ class IslandRuntime : AutoCloseable {
             else completed(external.changeVolume(value, absolute = true))
         }
     }
-    private fun updateSpectrumMode() {
+    private fun applyRuntimeSettings() {
         if (closed) return
         val current = settings.read()
         playerVisibility?.refresh()
         playbackMode.refresh()
         diagnosticProfile = current.performance
         IslandLog.cadence(current.performance.diagnosticSampleIntervalNs, current.performance.performanceReportIntervalNs)
-        spectrum.setEnabled(current.enabled && current.performance.spectrumMode == SpectrumMode.LIVE &&
-            current.sideContent.showsSpectrum && (!Platform.isLinux() || external.snapshot().playing))
+        // The in-process window owns capture demand. Linux sends levels to a separate UI JVM.
+        if (Platform.isLinux()) {
+            spectrum.setEnabled(current.enabled && current.performance.spectrumMode == SpectrumMode.LIVE &&
+                current.sideContent.showsSpectrum && external.snapshot().playing)
+        }
         // Startup-only synchronization follows the same disabled/low-performance gate as rendering.
         if (!closed && Platform.isLinux() && current.enabled && current.performance.renderLiquidGlass &&
             current.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS &&
@@ -222,7 +226,7 @@ class IslandRuntime : AutoCloseable {
             } finally {
                 desktopSetupThread = null
                 desktopSetupRunning.set(false)
-                if (!closed) updateSpectrumMode()
+                if (!closed) applyRuntimeSettings()
             }
         }.also { desktopSetupThread = it }.start()
     }

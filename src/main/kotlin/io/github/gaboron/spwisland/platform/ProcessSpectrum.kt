@@ -18,7 +18,7 @@ internal class ProcessSpectrum(private val notifyFallback: (String) -> Unit = {}
     @Volatile private var receivedAt = 0L
     @Volatile private var syntheticFallback = false
     @Volatile private var fallbackNotified = false
-    @Volatile override var status = "正在连接 SPW 音频"
+    @Volatile override var status = "实时频谱未启用"
         private set
     private var generation = 0L
     private val worker = DiagnosticExecutors.pool(1, 1, 0, TimeUnit.MILLISECONDS,
@@ -37,7 +37,7 @@ internal class ProcessSpectrum(private val notifyFallback: (String) -> Unit = {}
             syntheticFallback = false
             worker.execute { capture(token) }
         } else {
-            status = "低性能模式已停用实时频谱"
+            status = "实时频谱未启用"
         }
     }
 
@@ -93,8 +93,8 @@ internal class ProcessSpectrum(private val notifyFallback: (String) -> Unit = {}
                 )
             }
         } catch (error: Exception) {
-            IslandLog.failure("ProcessSpectrum", "caught.error", error);
             if (active(token)) {
+                IslandLog.failure("ProcessSpectrum", "caught.error", error)
                 fallback(
                     token,
                     "频谱不可用：${error.message}",

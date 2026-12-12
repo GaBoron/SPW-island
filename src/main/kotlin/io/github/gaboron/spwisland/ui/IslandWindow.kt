@@ -36,7 +36,8 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
                    private val spectrumFallback: () -> Boolean = { false },
                    private val spectrumStatus: () -> String = { "" },
                    private val active: () -> Boolean = { true },
-                   private val hostPlayerForeground: () -> Boolean = { false }) : AutoCloseable {
+                   private val hostPlayerForeground: () -> Boolean = { false },
+                   setSpectrumEnabled: ((Boolean) -> Unit)? = null) : AutoCloseable {
     companion object {
         private const val HOVER_MARGIN = 18
     }
@@ -63,6 +64,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
     private val surface = IslandSurface(panel, constructedAtNs)
     private val renderer = IslandGpuRenderer(window, surface, report)
     private val hoverVisibility = IslandHoverVisibility()
+    private val spectrumCapture = setSpectrumEnabled?.let(::WindowSpectrumCapture)
     private val expandedMotion = IslandExpandedMotion()
     private val native = WindowsOverlay()
     private val inputRegion = if (Platform.isLinux() && Toolkit.getDefaultToolkit().javaClass.name.contains("XToolkit"))
@@ -276,6 +278,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
                 buffersReleased = true
             }
             surface.hoverPose = IslandHoverMotion.Pose.HIDDEN
+            spectrumCapture?.update(settings, snap.playing, surface.hoverPose, now)
             // Scene suppression shares the same reversible motion as pause and hover hiding.
             hoverVisibility.update(false, null, Rectangle(), dt, true, settings.notch, show = showContent)
             hoverActive = false
@@ -416,6 +419,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             window.isVisible = true
             nextTopmostCheck = 0
         }
+        spectrumCapture?.update(settings, snap.playing, surface.hoverPose, now)
         if (showContent && now >= nextTopmostCheck) {
             val wasAvailable = topmostAvailable
             try { topmostAvailable = native.reinforceTopmost(window) }
@@ -551,6 +555,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             }
         }
         release("scheduler") { frameScheduler.shutdownNow() }
+        release("spectrum") { spectrumCapture?.stop() }
         release("systemUi") { systemUi?.close() }
         release("metrics") { tickLatency.close(); queueLatency.close(); surface.closeDiagnostics(); diagnostics.close() }
         release("renderer") { renderer.close() }
