@@ -1,0 +1,33 @@
+name: Regression tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    name: Windows regression checks
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+
+      # The existing suite runs through JavaExec, not JUnit discovery.
+      - name: Run regression checks
+        run: .\gradlew.bat --no-daemon --console=plain regressionTest
