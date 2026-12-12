@@ -51,6 +51,7 @@ class IslandLyricsLayout private constructor(snapshot: PlaybackSnapshot, private
     }
 
     class Cache {
+        private val activeLyrics = ActiveLyrics()
         private data class Key(val lines: List<LyricLine>, val title: String?, val wordTiming: Boolean,
                                val settings: IslandSettings)
         private val cache = object : LinkedHashMap<Key, IslandLyricsLayout>(16, .75f, true) {
@@ -58,7 +59,7 @@ class IslandLyricsLayout private constructor(snapshot: PlaybackSnapshot, private
         }
 
         fun forSnapshot(snapshot: PlaybackSnapshot, settings: IslandSettings,
-                        lines: List<LyricLine> = ActiveLyrics.select(snapshot, settings.experimentalMultiLine)): IslandLyricsLayout {
+                        lines: List<LyricLine> = activeLyrics.select(snapshot, settings.experimentalMultiLine)): IslandLyricsLayout {
             val key = Key(lines, snapshot.track?.title, snapshot.usesWordTiming, settings)
             synchronized(cache) { cache[key]?.let { return it } }
             // Cold font measurement also runs on the preparation worker; never hold the cache lock for it.

@@ -90,6 +90,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
     private var nextTopmostCheck = 0L
     private var topmostAvailable = true
     private var lastFrame = System.nanoTime()
+    private val activeLyrics = ActiveLyrics()
     private var lastLines: List<LyricLine> = emptyList()
     private var previousSnapshot: PlaybackSnapshot? = null
     private var width = 280.0
@@ -332,7 +333,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         }
         panel.expanded = showContent && surface.hoverPose.fullyShown && !controlsBlocked && !clickThrough &&
             (dragging || panel.progress.dragging || hoverActive)
-        val visibleLines = ActiveLyrics.select(snap, settings.experimentalMultiLine)
+        val visibleLines = activeLyrics.select(snap, settings.experimentalMultiLine)
         if (visibleLines != lastLines || snap.track != previousSnapshot?.track) {
             panel.outgoing = previousSnapshot?.takeIf { it.track == snap.track }
             panel.transition = 0.0; lastLines = visibleLines
