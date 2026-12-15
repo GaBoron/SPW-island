@@ -410,9 +410,8 @@ public:
     }
     void request(HWND owner, HWND input, int x, int y, int width, int height) {
         std::lock_guard lock(mutex);
-        auto& previous = requested;
-        if (previous.owner == owner && previous.input == input && previous.x == x && previous.y == y &&
-            previous.width == width && previous.height == height) { signal->notify(); return; }
+        // The caller coalesces requests using screen position and DPI too. A move
+        // can require a fresh clientOrigin even when the local rectangle is identical.
         requested = { owner, input, x, y, width, height };
         signal->notify();
     }

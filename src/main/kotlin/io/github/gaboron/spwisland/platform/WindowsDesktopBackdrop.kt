@@ -68,6 +68,7 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
 
     private var api: Api? = null
     @Volatile private var capture: Pointer? = null
+    private val requests = DesktopCropRequests()
     private var image: Pixels? = null
     private var listener: Thread? = null
     private val redrawPending = AtomicBoolean(false)
@@ -92,15 +93,15 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
         private set
 
     fun request(owner: Window, input: Window?, x: Int, y: Int, width: Int, height: Int,
-                allowHidden: Boolean = false) {
-        if (unavailable || !owner.isDisplayable || !allowHidden && !owner.isVisible) return
+                allowHidden: Boolean = false): Boolean {
+        if (unavailable || !owner.isDisplayable || !allowHidden && !owner.isVisible) return false
         try {
             val native = api ?: load().also { api = it }
             val current = capture ?: run {
                 val adapter = gpu?.adapter
                 if (gpu != null && adapter == null && gpu.failure == null) {
                     status = GlassStatus("等待绘制初始化", "正在连接 Skiko Direct3D。")
-                    return
+                    return false
                 }
                 gpuFallback = gpu?.failure
                 checkNotNull(adapter?.let {
@@ -111,10 +112,19 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
                     "无法启动桌面捕获线程：HRESULT 0x${native.GlassCreationError().toUInt().toString(16)}"
                 }.also { capture = it; listen(native, it) }
             }
-            native.GlassRequest(current, Native.getWindowPointer(owner),
-                input?.takeIf { it.isDisplayable }?.let(Native::getWindowPointer), x, y, width, height)
+            val ownerId = Native.getWindowID(owner)
+            val inputId = if (input?.isDisplayable == true) Native.getWindowID(input) else 0L
+            val display = owner.graphicsConfiguration
+            if (!requests.update(ownerId, inputId, display, display.defaultTransform,
+                    owner.x, owner.y, x, y, width, height)) return false
+            native.GlassRequest(current, Pointer(ownerId), if (inputId == 0L) null else Pointer(inputId),
+                x, y, width, height)
+            return true
         } catch (error: Throwable) {
-            IslandLog.failure("WindowsDesktopBackdrop", "caught.error", error); fail(error) }
+            IslandLog.failure("WindowsDesktopBackdrop", "caught.error", error)
+            fail(error)
+            return false
+        }
     }
 
     fun sample(islandX: Int, islandY: Int, scaleX: Float, scaleY: Float): Sample? {
@@ -263,6 +273,7 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
         val native = api
         val previousListener = listener
         capture = null; listener = null
+        requests.reset()
         nativeGpuReasonRead = false; gpuFallback = null
         dispose(image); image = null
         if (previous != null && native != null) {

@@ -167,8 +167,9 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                     val top = (kotlin.math.floor((surface.island.y + bounds.minY - padding) * scale.scaleY / 32) * 32).toInt()
                     val right = (kotlin.math.ceil((surface.island.x + bounds.maxX + padding) * scale.scaleX / 32) * 32).toInt()
                     val bottom = (kotlin.math.ceil((surface.island.y + bounds.maxY + padding) * scale.scaleY / 32) * 32).toInt()
-                    cropRequests++
-                    source.request(owner, nativeInput?.captureWindow, left, top, right - left, bottom - top)
+                    if (source.request(owner, nativeInput?.captureWindow, left, top, right - left, bottom - top)) {
+                        cropRequests++
+                    }
                 } else {
                     backdrop?.close(); backdrop = null
                 }
