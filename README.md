@@ -1,3 +1,7 @@
+> [!WARNING]
+> **如需继续维护 Linux 兼容性，请在 2027 年 1 月 31 日之前完成 Fork。**
+> 创建 Fork 时，请取消勾选 **Copy the main branch only**，并确认自己的仓库中包含 `legacy` 分支。期限过后，本仓库将永久删除该分支。
+
 <p align="center">
   <img src="docs/assets/README-hero.png" width="320" alt="灵动词岛预览">
 </p>
