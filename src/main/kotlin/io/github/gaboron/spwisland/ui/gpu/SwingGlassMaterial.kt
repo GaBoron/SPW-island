@@ -6,7 +6,6 @@ import io.github.gaboron.spwisland.platform.SkikoRuntime
 import io.github.gaboron.spwisland.platform.WindowsDesktopBackdrop
 import io.github.gaboron.spwisland.platform.WindowsGpuInput
 import io.github.gaboron.spwisland.platform.WindowsGpuTextureImport
-import io.github.gaboron.spwisland.ui.IslandFrameClock
 import io.github.gaboron.spwisland.ui.LiquidGlassSurface
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.Rect
@@ -18,26 +17,23 @@ import org.jetbrains.skiko.SkikoRenderDelegate
 import java.awt.Point
 import java.awt.Window
 import java.awt.geom.RoundRectangle2D
-import java.util.concurrent.Executors
-import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import javax.swing.JLayeredPane
 import javax.swing.RootPaneContainer
 import javax.swing.SwingUtilities
+import javax.swing.Timer
 import kotlin.math.ceil
 import kotlin.math.floor
 
-/** Same Direct3D/shared-texture presentation and display cadence as the island; no glass readback to Swing. */
+/** Desktop publications and Swing changes drive auxiliary Direct3D frames. */
 internal class SwingGlassMaterial(private val owner: Window, private val surface: LiquidGlassSurface,
                                   private val changed: () -> Unit,
                                   private val report: (Throwable) -> Unit) : AutoCloseable {
     data class Request(val width: Int, val height: Int, val arc: Double, val tint: Int,
                        val scaleX: Float, val scaleY: Float, val screenX: Int, val screenY: Int)
-    private val clock = IslandFrameClock()
-    private val ticker = Executors.newSingleThreadScheduledExecutor { task ->
-        Thread(task, "island-dialog-frames").apply { isDaemon = true }
-    }
-    private var tick: ScheduledFuture<*>? = null
+    private val maintenance = Timer(
+        TimeUnit.NANOSECONDS.toMillis(PerformanceProfile.STANDARD.screenCheckIntervalNs).toInt()
+    ) { checkWindow() }
     private var nextInputCheck = 0L
     private var layer: SkiaLayer? = null
     private var bridge: WindowsGpuTextureImport? = null
@@ -94,7 +90,7 @@ internal class SwingGlassMaterial(private val owner: Window, private val surface
         resize()
         // Stock Skiko creates the D3D context during playback. Warm it while the owner is hidden.
         created.renderImmediately()
-        backdrop = WindowsDesktopBackdrop(::failLater, gpu) { draw() }
+        backdrop = WindowsDesktopBackdrop(::failLater, gpu, filterUnchanged = true) { backdropChanged() }
         inputPeer = WindowsGpuInput(owner)
         input = SwingGlassInput(listOf(checkNotNull(inputPeer).component, created.canvas),
             surface, owner, ::invalidateContent)
@@ -123,11 +119,6 @@ internal class SwingGlassMaterial(private val owner: Window, private val surface
             resize()
             inputPeer?.update(listOf(next.width, next.height, next.arc, owner.graphicsConfiguration), false) {
                 RoundRectangle2D.Double(0.0, 0.0, next.width.toDouble(), next.height.toDouble(), next.arc, next.arc)
-            }
-            val now = System.nanoTime()
-            if (owner.isVisible && now >= nextInputCheck) {
-                nextInputCheck = now + PerformanceProfile.STANDARD.topmostCheckIntervalNs
-                inputPeer?.verifyNativeState()
             }
             val p = SwingUtilities.convertPoint(surface, Point(), owner)
             val padding = IslandGlassShaders.CAPTURE_PADDING
@@ -175,21 +166,33 @@ internal class SwingGlassMaterial(private val owner: Window, private val surface
         }
     }
 
-    fun windowShown() {
-        if (!active || !owner.isVisible || tick != null) return
-        nextFrame()
+    private fun backdropChanged() {
+        if (!active || drawing) return
+        try {
+            // The capture worker already owns the crop. Do not signal it again on publication.
+            if (owner.isVisible) layer?.needRender() else layer?.renderImmediately()
+        } catch (error: Throwable) { failLater(error) }
     }
 
-    private fun nextFrame() {
-        tick = null
-        if (!active || !owner.isVisible) return
-        clock.frameStarted(System.nanoTime())
-        // Also observes live DPI and geometry changes without rebuilding the Swing content each frame.
-        surface.refreshGpuFrame()
+    fun windowShown() {
+        if (!active || !owner.isVisible || maintenance.isRunning) return
+        maintenance.start()
         draw()
-        val interval = clock.interval(owner.graphicsConfiguration.device, PerformanceProfile.STANDARD)
-        tick = ticker.schedule({ SwingUtilities.invokeLater { if (!closed) nextFrame() } },
-            clock.delay(interval), TimeUnit.NANOSECONDS)
+    }
+
+    private fun checkWindow() {
+        if (!active || !owner.isVisible) {
+            maintenance.stop()
+            return
+        }
+        try {
+            surface.refreshGpuFrame()
+            val now = System.nanoTime()
+            if (now >= nextInputCheck) {
+                nextInputCheck = now + PerformanceProfile.STANDARD.topmostCheckIntervalNs
+                inputPeer?.verifyNativeState()
+            }
+        } catch (error: Throwable) { failLater(error) }
     }
 
     fun initializationTimedOut() {
@@ -212,7 +215,7 @@ internal class SwingGlassMaterial(private val owner: Window, private val surface
     }
 
     private fun release() {
-        tick?.cancel(false); tick = null
+        maintenance.stop()
         val releaseScene = {
             backdrop?.close(); backdrop = null
             optics?.close(); optics = null
@@ -234,7 +237,6 @@ internal class SwingGlassMaterial(private val owner: Window, private val surface
     override fun close() {
         if (closed) return
         closed = true
-        ticker.shutdownNow()
         release()
     }
 }

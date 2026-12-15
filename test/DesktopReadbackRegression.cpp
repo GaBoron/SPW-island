@@ -105,6 +105,33 @@ int main() try {
     require(submit(95, {0, 0, 1280, 512}), "resized submit");
     receive(95);
     auto large = frame.snapshot;
+    capture.filterUnchanged(device.get());
+    auto drain = [&] {
+        const auto deadline = GetTickCount64() + 5000;
+        bool published = false;
+        while (capture.pending()) {
+            require(GetTickCount64() < deadline, "comparison timed out");
+            WaitForSingleObject(capture.completion(), 50);
+            if (capture.takeLatest(context.get(), frame)) published = true;
+        }
+        return published;
+    };
+    require(submit(95) && drain(), "first dialog crop");
+    require(submit(95) && !drain(), "duplicate dialog crop");
+    require(submit(96) && submit(96) && submit(96) && drain(), "coalesced change");
+    require(frame.sourceTime == 96, "lost changed frame");
+    const RECT moved{ 4, 5, 965, 261 };
+    require(submit(96, moved) && drain(), "moved identical crop");
+    const D3D11_BOX corner{ 964, 260, 0, 965, 261, 1 };
+    const UINT pixel = 0xff6100ff;
+    context->UpdateSubresource(source.get(), 0, &corner, &pixel, 4, 0);
+    require(capture.submit(device.get(), context.get(), source.get(), moved, {}, 97, 97) && drain(),
+        "one channel changed by one at the last pixel");
+    require(capture.submit(device.get(), context.get(), source.get(), moved, {}, 98, 98) && !drain(),
+        "repeated single-pixel change");
+    capture.reset();
+    require(capture.submit(device.get(), context.get(), source.get(), moved, {}, 99, 99) && drain(),
+        "first frame after session reset");
     require(submit(96) && capture.completion(), "pending reset");
     capture.reset();
     require(!capture.pending() && submit(97), "restart after reset");

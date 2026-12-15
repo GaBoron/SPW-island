@@ -11,6 +11,7 @@
 #include <vector>
 #include "DesktopSharedTexture.h"
 #include "DesktopSnapshotQueue.h"
+#include "DesktopCropChanges.h"
 
 // Only the capture worker touches the D3D context. Never wait for a just-submitted GPU copy.
 class DesktopReadback {
@@ -18,6 +19,7 @@ class DesktopReadback {
         winrt::com_ptr<ID3D11Texture2D> texture;
         winrt::com_ptr<ID3D12Resource> shared;
         DesktopSnapshotQueue::Copy copy;
+        DesktopCropChanges::Slot comparison;
         RECT crop{};
         uint64_t sequence = 0;
         int64_t sourceTime = 0;
@@ -32,6 +34,7 @@ class DesktopReadback {
     uint64_t armed = 0;
     uint64_t lastSignal = 0;
     std::optional<DesktopSnapshotQueue> snapshots;
+    std::optional<DesktopCropChanges> changes;
     HRESULT fenceFailure = S_OK;
 public:
     struct Frame {
@@ -67,6 +70,7 @@ public:
     DesktopReadback(DesktopReadback const&) = delete;
     DesktopReadback& operator=(DesktopReadback const&) = delete;
     void reset() {
+        if (changes) changes->reset();
         if (snapshots) snapshots->drain();
         for (auto& slot : slots) slot = {};
     }
@@ -83,7 +87,8 @@ public:
     }
     bool shared() const { return snapshots.has_value(); }
     HRESULT sharingFailure() const { return fenceFailure; }
-    void useCpu() { reset(); snapshots.reset(); }
+    void filterUnchanged(ID3D11Device* device) { changes.emplace(device); }
+    void useCpu() { reset(); snapshots.reset(); changes.reset(); }
     void prepareNext() {
         if (snapshots && !pending()) snapshots->prepareNext();
     }
@@ -113,6 +118,7 @@ public:
         if (snapshots) {
             if (!free->shared || description.Width != width || description.Height != height) {
                 auto shared = DesktopSharedTexture::create(device, snapshots->consumer(), width, height);
+                free->comparison.input = nullptr;
                 free->texture = std::move(shared.texture);
                 free->shared = std::move(shared.resource);
             }
@@ -129,6 +135,7 @@ public:
             static_cast<UINT>(crop.top - monitorOrigin.y), 0,
             static_cast<UINT>(crop.right - monitorOrigin.x), static_cast<UINT>(crop.bottom - monitorOrigin.y), 1 };
         context->CopySubresourceRegion(free->texture.get(), 0, 0, 0, 0, source, 0, &box);
+        if (changes) changes->compare(device, context, free->texture.get(), crop, free->comparison);
         free->sequence = ++sequence;
         if (fence) {
             winrt::check_hresult(fencedContext->Signal(fence.get(), sequence));
@@ -154,13 +161,22 @@ public:
                 if (completed == UINT64_MAX || fence->GetCompletedValue() == UINT64_MAX)
                     throw winrt::hresult_error(DXGI_ERROR_DEVICE_REMOVED, L"Desktop capture device was removed");
                 if (completed < slot->sequence) continue;
+                // A repeated newest frame can follow a change in a skipped slot.
+                // Accumulate every delta since the last publication before retiring slots.
+                bool publish = !changes;
+                for (auto& previous : slots) if (previous.pending && previous.sequence <= slot->sequence) {
+                    publish = publish || previous.comparison.changed(context);
+                    previous.pending = false;
+                    if (&previous != slot) previous.copy.snapshot = nullptr;
+                }
+                if (!publish) {
+                    slot->copy.snapshot = nullptr;
+                    return false;
+                }
                 result.snapshot = std::move(slot->copy.snapshot); result.pixels.clear();
                 result.crop = slot->crop;
                 result.sourceTime = slot->sourceTime;
                 result.transportStart = slot->transportStart;
-                for (auto& previous : slots) if (previous.sequence <= slot->sequence) {
-                    previous.pending = false; previous.copy.snapshot = nullptr;
-                }
                 return true;
             }
             const size_t width = slot->crop.right - slot->crop.left, height = slot->crop.bottom - slot->crop.top;

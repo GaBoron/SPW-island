@@ -119,6 +119,7 @@ class Capture {
     com_ptr<ID3D12Resource> publishedGpu;
     std::wstring adapterName;
     int adapterPriority = 0;
+    bool filterUnchanged;
     std::atomic<bool> forceCpu = false;
     RECT publishedRect{};
     RECT publishedDisplay{};
@@ -202,6 +203,10 @@ class Capture {
                         __uuidof(ID3D12Device), consumer.put_void()));
                     if (!readback.shareWith(consumer.get()))
                         gpuFallback("D3D11 fence initialization", readback.sharingFailure());
+                    else if (filterUnchanged) {
+                        try { readback.filterUnchanged(device.get()); }
+                        catch (...) { diagnostics.record("crop comparison", winrt::to_hresult()); }
+                    }
                 } catch (hresult_error const& error) {
                     gpuFallback("D3D12 sharing initialization", error.code()); readback.useCpu();
                 } catch (...) { gpuFallback("D3D12 sharing initialization", winrt::to_hresult()); readback.useCpu(); }
@@ -387,8 +392,8 @@ class Capture {
         if (apartment) uninit_apartment();
     }
 public:
-    explicit Capture(std::wstring adapter = {}, int priority = 0)
-        : adapterName(std::move(adapter)), adapterPriority(priority), worker([this] { run(); }) {}
+    explicit Capture(std::wstring adapter = {}, int priority = 0, bool filter = false)
+        : adapterName(std::move(adapter)), adapterPriority(priority), filterUnchanged(filter), worker([this] { run(); }) {}
     ~Capture() { finish(); }
     void finish() { stop(); if (worker.joinable()) worker.join(); }
     int diagnostic(char* buffer, int capacity) { return diagnostics.take(buffer, capacity); }
@@ -468,6 +473,10 @@ __declspec(dllexport) void* GlassCreateGpu(wchar_t const* adapter) noexcept {
 }
 __declspec(dllexport) void* GlassCreateGpuWithPreference(wchar_t const* adapter, int priority) noexcept {
     try { creationFailure = S_OK; return new Capture(adapter ? adapter : L"", priority); }
+    catch (...) { creationFailure = winrt::to_hresult(); return nullptr; }
+}
+__declspec(dllexport) void* GlassCreateDialogGpu(wchar_t const* adapter, int priority) noexcept {
+    try { creationFailure = S_OK; return new Capture(adapter ? adapter : L"", priority, true); }
     catch (...) { creationFailure = winrt::to_hresult(); return nullptr; }
 }
 __declspec(dllexport) HRESULT GlassCreationError() noexcept { return creationFailure; }

@@ -22,6 +22,7 @@ import javax.swing.SwingUtilities
 internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
                                       private val gpu: WindowsGpuTextureImport?,
                                       private val wakeRenderer: WindowsGpuTextureImport.BackdropWake? = null,
+                                      private val filterUnchanged: Boolean = false,
                                       private val dispatch: (() -> Unit) -> Unit = { SwingUtilities.invokeLater(it) },
                                       private val redraw: () -> Unit) : AutoCloseable {
     data class Pixels(val serial: Long, val data: Data?, val texture: Image?, val x: Int, val y: Int,
@@ -50,6 +51,7 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
         fun GlassCreate(): Pointer?
         fun GlassCreationError(): Int
         fun GlassCreateGpuWithPreference(adapter: WString, priority: Int): Pointer?
+        fun GlassCreateDialogGpu(adapter: WString, priority: Int): Pointer?
         fun GlassUseCpu(capture: Pointer)
         fun GlassReleaseGpu(lease: Pointer)
         fun GlassRequest(capture: Pointer, owner: Pointer, input: Pointer?, x: Int, y: Int, width: Int, height: Int)
@@ -101,7 +103,10 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
                     return
                 }
                 gpuFallback = gpu?.failure
-                checkNotNull(adapter?.let { native.GlassCreateGpuWithPreference(WString(it.name), it.priority) }
+                checkNotNull(adapter?.let {
+                    if (filterUnchanged) native.GlassCreateDialogGpu(WString(it.name), it.priority)
+                    else native.GlassCreateGpuWithPreference(WString(it.name), it.priority)
+                }
                     ?: native.GlassCreate()) {
                     "无法启动桌面捕获线程：HRESULT 0x${native.GlassCreationError().toUInt().toString(16)}"
                 }.also { capture = it; listen(native, it) }
