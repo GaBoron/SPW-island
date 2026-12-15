@@ -54,10 +54,11 @@ internal class IslandLyricsPreparation(private val layouts: IslandLyricsLayout.C
             analyzedTrack = snapshot.track
         }
         val profile = settings.performance
+        var upcomingHeight = 0
         snapshot.forEachPreparationSample(profile, { isCurrent(request) }) { sample ->
             val layout = layouts.forSnapshot(sample, settings)
             if (!isCurrent(request)) return
-            preparedHeight = maxOf(preparedHeight, layout.preferredHeight)
+            upcomingHeight = maxOf(upcomingHeight, layout.preferredHeight)
             for (block in layout.blocks) {
                 if (!isCurrent(request)) return
                 // The native GPU painter uses outlines for every line, including low-performance text.
@@ -72,6 +73,7 @@ internal class IslandLyricsPreparation(private val layouts: IslandLyricsLayout.C
             }
         }
         if (!isCurrent(request)) return
+        preparedHeight = upcomingHeight
         LyricTypography.shape(trackLabel(snapshot.track), SystemUiFont.derive(Font.PLAIN, 12f))
     }
 

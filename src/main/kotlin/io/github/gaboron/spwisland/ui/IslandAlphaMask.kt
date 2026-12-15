@@ -14,15 +14,20 @@ internal class IslandAlphaMask {
     private var key: List<Any>? = null
     private var contentWidth = 0
     private var contentHeight = 0
+    private var trimSince = 0L
+    private var recentWidth = 0
+    private var recentHeight = 0
+    val capacityPixels: Long get() = pixels?.let { it.width.toLong() * it.height } ?: 0L
 
     fun release() {
+        recentWidth = 0
         pixels?.flush(); mask?.flush(); foreground?.flush()
         pixels = null; mask = null; foreground = null; key = null
         contentWidth = 0; contentHeight = 0
     }
 
-    fun prepare(panel: IslandPanel, scale: AffineTransform) =
-        reserveFor(panel, scale.scaleX, scale.scaleY, 1, 1)
+    fun prepare(panel: IslandPanel, scale: AffineTransform, now: Long = System.nanoTime()) =
+        reserveFor(panel, scale.scaleX, scale.scaleY, 1, 1, now)
 
     fun paint(target: Graphics2D, panel: IslandPanel, frame: IslandHoverGeometry.Frame,
               drawBackground: (Graphics2D) -> Unit, drawContent: (Graphics2D) -> Unit) {
@@ -89,20 +94,43 @@ internal class IslandAlphaMask {
         } finally { presentation.dispose() }
     }
 
-    private fun reserveFor(panel: IslandPanel, sx: Double, sy: Double, minimumWidth: Int, minimumHeight: Int) {
+    private fun reserveFor(panel: IslandPanel, sx: Double, sy: Double, minimumWidth: Int, minimumHeight: Int,
+                           now: Long = Long.MIN_VALUE) {
         // The native canvas can be clipped by a screen edge; reserve the full morph in the raster buffers.
         val reserved = (panel.parent as? IslandSurface)?.renderCapacity ?: panel.size
-        val width = ceil(maxOf(panel.width, panel.parent?.width ?: 0, reserved.width) * sx).toInt().coerceAtLeast(minimumWidth)
-        val height = ceil(maxOf(panel.height, panel.parent?.height ?: 0, reserved.height) * sy).toInt().coerceAtLeast(minimumHeight)
-        val capacityW = ((maxOf(width, pixels?.width ?: 0) + 63) / 64) * 64
-        val capacityH = ((maxOf(height, pixels?.height ?: 0) + 63) / 64) * 64
-        if (pixels == null || pixels!!.width < capacityW || pixels!!.height < capacityH) {
-            pixels = BufferedImage(capacityW, capacityH, BufferedImage.TYPE_INT_ARGB_PRE)
-            mask = BufferedImage(capacityW, capacityH, BufferedImage.TYPE_INT_ARGB_PRE)
-            foreground = BufferedImage(capacityW, capacityH, BufferedImage.TYPE_INT_ARGB_PRE)
-            contentWidth = 0; contentHeight = 0
-            key = null
+        val width = ceil(maxOf(panel.width, reserved.width) * sx).toInt().coerceAtLeast(minimumWidth)
+        val height = ceil(maxOf(panel.height, reserved.height) * sy).toInt().coerceAtLeast(minimumHeight)
+        val current = pixels
+        if (current == null || width > current.width || height > current.height) {
+            resize(maxOf(width, current?.width ?: 0), maxOf(height, current?.height ?: 0))
+            return
         }
+        if (recentWidth == 0) {
+            if (now == Long.MIN_VALUE) return
+            trimSince = now
+            recentHeight = 0
+        }
+        recentWidth = maxOf(recentWidth, aligned(width))
+        recentHeight = maxOf(recentHeight, aligned(height))
+        // Keep a full minute of peak demand, including paint-only hover bounds.
+        // Reallocate three ARGB layers only if it saves both half the pixels and 4 MiB.
+        val needed = recentWidth.toLong() * recentHeight
+        val saved = capacityPixels - needed
+        if (saved < needed || saved * 12 < 4 * 1024 * 1024) {
+            recentWidth = 0
+        } else if (now != Long.MIN_VALUE && now - trimSince >= 60_000_000_000L) {
+            resize(recentWidth, recentHeight)
+        }
+    }
+
+    private fun aligned(size: Int) = (size + 63) / 64 * 64
+
+    private fun resize(width: Int, height: Int) {
+        release()
+        fun layer() = BufferedImage(aligned(width), aligned(height), BufferedImage.TYPE_INT_ARGB_PRE)
+        pixels = layer()
+        mask = layer()
+        foreground = layer()
     }
 
     private fun renderingHints(g: Graphics2D) {

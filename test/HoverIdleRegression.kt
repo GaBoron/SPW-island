@@ -5,6 +5,7 @@ import io.github.gaboron.spwisland.core.IslandSettings
 import io.github.gaboron.spwisland.core.performance
 import java.awt.Point
 import java.awt.Rectangle
+import java.awt.geom.AffineTransform
 import java.awt.image.BufferedImage
 import javax.swing.SwingUtilities
 
@@ -87,9 +88,34 @@ private fun checkTransparentFrames() {
             surface.gpuRedraw = null
             repeat(42) { render(null) }
             check(image.getRGB(140, 29) ushr 24 > 0 && audio.last())
+            checkMaskCapacity(surface)
         } finally {
             graphics.dispose()
             surface.closeDiagnostics()
         }
     }
+}
+
+private fun checkMaskCapacity(surface: IslandSurface) {
+    val mask = IslandAlphaMask()
+    val normal = AffineTransform()
+    val high = AffineTransform.getScaleInstance(2.0, 2.0)
+    fun prepare(second: Long, height: Int, scale: AffineTransform = normal): Long {
+        surface.renderCapacity.setSize(696, height)
+        mask.prepare(surface.island, scale, second * 1_000_000_000L)
+        return mask.capacityPixels
+    }
+    // The native parent keeps its peak even when the lyric returns to one line.
+    surface.setSize(696, 600)
+    val peak = prepare(0, 600, high)
+    check(peak == 1408L * 1216)
+    check(prepare(1, 250) == peak)
+    check(prepare(59, 600, high) == peak)
+    check(prepare(61, 250) == peak)
+    check(prepare(120, 350) == peak)
+    check(prepare(121, 250) == 704L * 384)
+    check(prepare(200, 250) == 704L * 384)
+    check(prepare(201, 600, high) == peak)
+    mask.release()
+    check(mask.capacityPixels == 0L)
 }

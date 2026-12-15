@@ -362,9 +362,13 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         val targetCanvasHeight = maxOf(currentHeight, desired.height, panel.reservedContentHeight,
             settings.fontSize * 4 + IslandTextBlock.EXPANDED_HEIGHT + 60)
         val canvasPadding = IslandHoverGeometry.padding(maxOf(settings.maxWidth, currentWidth), targetCanvasHeight, settings.notch)
-        canvasWidth = maxOf(canvasWidth, settings.maxWidth + canvasPadding.left + canvasPadding.right, presentationBounds.width)
-        canvasHeight = maxOf(canvasHeight, targetCanvasHeight + canvasPadding.top + canvasPadding.bottom, presentationBounds.height)
-        surface.renderCapacity.setSize(canvasWidth, canvasHeight)
+        // Only the native window needs to keep its historical size for stable placement.
+        surface.renderCapacity.setSize(
+            maxOf(settings.maxWidth + canvasPadding.left + canvasPadding.right, presentationBounds.width),
+            maxOf(targetCanvasHeight + canvasPadding.top + canvasPadding.bottom, presentationBounds.height)
+        )
+        canvasWidth = maxOf(canvasWidth, surface.renderCapacity.width)
+        canvasHeight = maxOf(canvasHeight, surface.renderCapacity.height)
         val preferredCanvas = IslandPlacement.bounds(screen, IslandPlacement.anchorPoint(presentationBounds, placementAnchor),
             canvasWidth, canvasHeight, placementAnchor)
         val bounds = IslandPlacement.stableCanvasBounds(screen, presentationBounds, preferredCanvas, window.bounds)
