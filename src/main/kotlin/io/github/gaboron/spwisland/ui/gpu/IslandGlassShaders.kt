@@ -117,10 +117,10 @@ internal object IslandGlassShaders {
 
     // A local geometry adapter, independent of the optical and color programs.
     const val SEGMENT_DISTANCE = """
-        uniform float2 start;
-        uniform float2 end;
+        uniform float4 segment;
         half4 main(float2 coord) {
-            float2 edge = end - start;
+            float2 start = segment.xy;
+            float2 edge = segment.zw - start;
             float t = clamp(dot(coord - start, edge) / max(dot(edge, edge), 0.000001), 0.0, 1.0);
             half distance = half(clamp(length(coord - start - t * edge) / $DISTANCE_RANGE, 0.0, 1.0));
             return half4(distance, distance, distance, 1.0);

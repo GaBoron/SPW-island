@@ -14,6 +14,9 @@ internal class IslandGlassContour : AutoCloseable {
     private var key: Any? = null
     private var effect: RuntimeEffect? = null
     private var builder: RuntimeShaderBuilder? = null
+    private val edges = ArrayList<Edge>()
+    private var edgeCount = 0
+
     var shader: Shader? = null
         private set
     var coverage: Shader? = null
@@ -49,8 +52,7 @@ internal class IslandGlassContour : AutoCloseable {
             Paint().use { paint ->
                 paint.color = Color.WHITE
                 canvas.drawPaint(paint)
-                paint.isAntiAlias = false
-                paint.blendMode = BlendMode.DARKEN
+                edgeCount = 0
                 val iterator = shape.getPathIterator(null, .03 / max(scaleX, scaleY))
                 val point = DoubleArray(6)
                 var startX = 0f; var startY = 0f
@@ -63,16 +65,17 @@ internal class IslandGlassContour : AutoCloseable {
                         }
                         PathIterator.SEG_LINETO -> {
                             val endX = point[0].toFloat(); val endY = point[1].toFloat()
-                            segment(canvas, paint, program, previousX, previousY, endX, endY)
+                            segment(canvas, program, previousX, previousY, endX, endY)
                             previousX = endX; previousY = endY
                         }
                         PathIterator.SEG_CLOSE -> {
-                            segment(canvas, paint, program, previousX, previousY, startX, startY)
+                            segment(canvas, program, previousX, previousY, startX, startY)
                             previousX = startX; previousY = startY
                         }
                     }
                     iterator.next()
                 }
+                trimEdges(edgeCount)
             }
         }
         val nextCoverage = try {
@@ -90,17 +93,48 @@ internal class IslandGlassContour : AutoCloseable {
         originX = x; originY = y; this.scaleX = scaleX; this.scaleY = scaleY
     }
 
-    private fun segment(canvas: Canvas, paint: Paint, program: RuntimeShaderBuilder,
+    // A width transition often leaves one side unchanged. Keep only the previous
+    // contour's slots and compare actual endpoints even when tessellation changes.
+    private class Edge : AutoCloseable {
+        private val paint = Paint().apply {
+            color = Color.WHITE
+            isAntiAlias = false
+            blendMode = BlendMode.DARKEN
+        }
+        private var x1 = 0f
+        private var y1 = 0f
+        private var x2 = 0f
+        private var y2 = 0f
+        private var bounds: Rect? = null
+
+        fun draw(canvas: Canvas, program: RuntimeShaderBuilder, x1: Float, y1: Float, x2: Float, y2: Float) {
+            if (bounds == null || this.x1 != x1 || this.y1 != y1 || this.x2 != x2 || this.y2 != y2) {
+                program.uniform("segment", x1, y1, x2, y2)
+                program.makeShader().use { paint.shader = it }
+                this.x1 = x1
+                this.y1 = y1
+                this.x2 = x2
+                this.y2 = y2
+                val range = IslandGlassShaders.DISTANCE_RANGE + 1f
+                bounds = Rect.makeLTRB(min(x1, x2) - range, min(y1, y2) - range,
+                    max(x1, x2) + range, max(y1, y2) + range)
+            }
+            canvas.drawRect(checkNotNull(bounds), paint)
+        }
+
+        override fun close() = paint.close()
+    }
+
+    private fun trimEdges(size: Int) {
+        while (edges.size > size) edges.removeAt(edges.lastIndex).close()
+    }
+
+    private fun segment(canvas: Canvas, program: RuntimeShaderBuilder,
                         x1: Float, y1: Float, x2: Float, y2: Float) {
         if ((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1) < .000001f) return
-        program.uniform("start", x1, y1); program.uniform("end", x2, y2)
-        program.makeShader().use { shader ->
-            paint.shader = shader
-            val range = IslandGlassShaders.DISTANCE_RANGE + 1f
-            canvas.drawRect(Rect.makeLTRB(min(x1, x2) - range, min(y1, y2) - range,
-                max(x1, x2) + range, max(y1, y2) + range), paint)
-            paint.shader = null
-        }
+        if (edgeCount == edges.size) edges.add(Edge())
+        val edge = edges[edgeCount++]
+        edge.draw(canvas, program, x1, y1, x2, y2)
     }
 
     private inline fun record(width: Float, height: Float, x: Float, y: Float,
@@ -115,6 +149,7 @@ internal class IslandGlassContour : AutoCloseable {
     }
 
     override fun close() {
+        trimEdges(0)
         shader?.close(); shader = null
         coverage?.close(); coverage = null
         builder?.close(); builder = null

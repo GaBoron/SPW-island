@@ -2,6 +2,8 @@
 package io.github.gaboron.spwisland.ui.gpu
 
 import io.github.gaboron.spwisland.platform.WindowsDesktopBackdrop
+import io.github.gaboron.spwisland.ui.IslandHoverGeometry
+import io.github.gaboron.spwisland.ui.IslandHoverMotion
 import org.jetbrains.skia.*
 import java.awt.geom.Rectangle2D
 
@@ -39,7 +41,44 @@ internal fun checkLineContrast() {
     }
     check(created.all { it.isClosed })
     checkGlassProgress()
+    checkGlassContour()
     println("Glass material, lyric contrast reuse, scrolling and shader lifetime checks passed")
+}
+
+// Reused paints must produce the same distance field as an independent first draw,
+// even when a different curve takes over the same segment index.
+private fun checkGlassContour() {
+    IslandGpuResources().use { resources ->
+        IslandGlassContour().use { cached ->
+            Surface.makeRasterN32Premul(640, 240).use { target ->
+                Bitmap().use { pixels ->
+                    check(pixels.allocN32Pixels(target.width, target.height))
+                    fun render(contour: IslandGlassContour, frame: IslandHoverGeometry.Frame, scale: Float): ByteArray {
+                        contour.update(resources.path(frame.shape), frame.shape, frame.maskKey, scale, scale)
+                        Paint().use { paint ->
+                            paint.shader = checkNotNull(contour.shader)
+                            target.canvas.drawPaint(paint)
+                        }
+                        check(target.readPixels(pixels, 0, 0))
+                        return checkNotNull(pixels.readPixels())
+                    }
+                    fun compare(width: Int, notch: Boolean, reveal: Double, scale: Float) {
+                        val frame = IslandHoverGeometry.frame(width, 48, notch, 95, IslandHoverMotion.Pose(reveal))
+                        val actual = render(cached, frame, scale)
+                        IslandGlassContour().use { fresh ->
+                            check(actual.contentEquals(render(fresh, frame, scale)))
+                        }
+                    }
+                    compare(180, false, 1.0, 1f)
+                    compare(240, false, 1.0, 1f)
+                    compare(240, false, .42, 2f)
+                    compare(180, true, .75, 2f)
+                    compare(180, true, 1.02, 1f)
+                    compare(180, false, 1.0, 1f)
+                }
+            }
+        }
+    }
 }
 
 // Record the real material without a GPU or a desktop capture session.
