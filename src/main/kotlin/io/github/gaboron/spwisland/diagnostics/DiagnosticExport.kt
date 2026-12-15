@@ -2,7 +2,6 @@
 package io.github.gaboron.spwisland.diagnostics
 
 import com.google.gson.GsonBuilder
-import io.github.gaboron.spwisland.platform.LinuxHelper
 import java.awt.Desktop
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -11,7 +10,7 @@ import java.nio.file.StandardOpenOption.CREATE_NEW
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-/** Export diagnostics and bounded GNOME failure evidence; never copy media, host logs or the environment. */
+/** Export diagnostics; never copy media, host logs or the environment. */
 internal object DiagnosticExport {
     fun openDirectory() {
         val directory = IslandLog.directory
@@ -19,26 +18,14 @@ internal object DiagnosticExport {
         open(directory)
     }
     fun open(path: Path) {
-        if (System.getProperty("os.name").startsWith("Linux")) {
-            val process = DiagnosticProcesses.start(ProcessBuilder("/usr/bin/xdg-open", path.toString())
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD), "diagnostics.directory")
-            if (process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS))
-                check(process.exitValue() == 0) { "系统无法打开目录：$path" }
-        } else {
-            check(Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
-                "系统不支持打开目录：$path"
-            }
-            Desktop.getDesktop().open(path.toFile())
+        check(Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
+            "系统不支持打开目录：$path"
         }
+        Desktop.getDesktop().open(path.toFile())
     }
     fun create(): Path {
         val operation = IslandLog.operation("diagnostics", "export")
         try {
-            val gnome = IslandLog.attempt("diagnostics", "gnome.collect_failed") {
-                LinuxHelper.gnomeDiagnostics()
-            }.getOrElse { error ->
-                GsonBuilder().create().toJson(mapOf("available" to false, "error" to DiagnosticPrivacy.text(error)))
-            }
             val flushed = IslandLog.flush()
             val snapshot = IslandLog.snapshot()
             val directory = IslandLog.directory
@@ -47,11 +34,6 @@ internal object DiagnosticExport {
                 .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))}-${java.util.UUID.randomUUID().toString().take(8)}.zip")
             val partial = destination.resolveSibling("${destination.fileName}.partial")
             ZipOutputStream(Files.newOutputStream(partial, CREATE_NEW)).use { zip ->
-                if (gnome != null) {
-                    zip.putNextEntry(ZipEntry("gnome-shell.json"))
-                    zip.write(gnome.toByteArray(Charsets.UTF_8))
-                    zip.closeEntry()
-                }
                 zip.putNextEntry(ZipEntry("environment.json"))
                 zip.write(GsonBuilder().setPrettyPrinting().create().toJson(IslandLog.environment() +
                     mapOf("session" to IslandLog.session, "hostLogFlushed" to flushed,

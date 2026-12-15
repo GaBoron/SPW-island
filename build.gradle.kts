@@ -32,39 +32,18 @@ dependencies {
     implementation("org.jetbrains.compose.desktop:desktop-jvm:1.12.1")
     implementation("org.jetbrains.skiko:skiko-awt:$skikoVersion")
     runtimeOnly("org.jetbrains.skiko:skiko-awt-runtime-windows-x64:$skikoVersion")
-    runtimeOnly("org.jetbrains.skiko:skiko-awt-runtime-linux-x64:$skikoVersion")
     metadataSources("net.jthink:jaudiotagger:3.0.1:sources")
 }
 configurations.named("runtimeClasspath") {
     // SPW owns JNA and its native dispatcher; do not leave duplicate JARs in the update directory.
     exclude(group = "net.java.dev.jna")
 }
-val gnomePointer = tasks.register<Zip>("gnomePointer") {
-    archiveFileName.set("spw-island-pointer@gaboron.github.io.shell-extension.zip")
-    destinationDirectory.set(layout.buildDirectory.dir("distributions"))
-    from("src/linux/resources/native/gnome-pointer")
-    from("LICENSE")
-}
-val gnomeGlass = tasks.register<Zip>("gnomeGlass") {
-    archiveFileName.set("spw-island-glass@gaboron.github.io.shell-extension.zip")
-    destinationDirectory.set(layout.buildDirectory.dir("distributions"))
-    from("src/linux/resources/native/gnome-glass")
-    from("LICENSE", "THIRD_PARTY_NOTICES.md")
-    from("licenses/AndroidLiquidGlass-LICENSE.txt") { into("licenses") }
-}
-val kwinGlass = tasks.register<Zip>("kwinGlass") {
-    archiveFileName.set("spw-island-kwin-glass.zip")
-    destinationDirectory.set(layout.buildDirectory.dir("distributions"))
-    from("native/kwin-glass")
-    from("LICENSE", "THIRD_PARTY_NOTICES.md")
-    from("licenses/AndroidLiquidGlass-LICENSE.txt") { into("licenses") }
-}
 tasks.processResources {
     doFirst {
-        check(currentOs.isWindows) { "Build the universal plugin on Windows with the native toolchains installed" }
+        check(currentOs.isWindows) { "Build the plugin on Windows with the native toolchains installed" }
     }
     from("native/shared-fonts/MiSansVF.ttf") { into("fonts") }
-    dependsOn("buildSpectrum", "buildWindowsTray", "buildWindowsGlass", gnomePointer, gnomeGlass, kwinGlass)
+    dependsOn("buildSpectrum", "buildWindowsTray", "buildWindowsGlass")
     from(layout.buildDirectory.file("native/spw-spectrum.exe")) { into("native") }
     from(layout.buildDirectory.file("native/spw-island-tray.exe")) { into("native") }
     from(layout.buildDirectory.file("native/spw-island-glass.dll")) { into("native") }
@@ -74,10 +53,6 @@ tasks.processResources {
         into("native/compose")
         include("skiko-windows-x64.dll", "icudtl.dat")
     }
-    from("src/linux/resources") { exclude("**/__pycache__/**", "**/*.pyc", "native/gnome-pointer/**", "native/gnome-glass/**") }
-    from(gnomePointer) { into("native") }
-    from(gnomeGlass) { into("native") }
-    from(kwinGlass) { into("native") }
     inputs.property("projectUrl", projectUrl)
     filesMatching("project.properties") { expand("projectUrl" to projectUrl.get()) }
 }
@@ -95,7 +70,7 @@ spmod {
 tasks.register<Zip>("sourceArchive") {
     archiveFileName.set("spw-island-${project.version}-source.zip")
     destinationDirectory.set(layout.buildDirectory.dir("distributions"))
-    from("src") { into("src"); exclude("test/**", "**/__pycache__/**", "**/*.pyc") }
+    from("src") { into("src"); exclude("test/**") }
     from("native") {
         into("native")
         exclude("**/bin/**", "**/obj/**")
@@ -105,7 +80,7 @@ tasks.register<Zip>("sourceArchive") {
     from("tools/build-glass.ps1") { into("tools") }
     from("licenses") { into("licenses") }
     from("docs") { into("docs") }
-    from("build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew", "gradlew.bat",
+    from("build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew.bat",
         "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", ".gitignore")
 }
 

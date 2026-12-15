@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.ui
 
-import com.sun.jna.Platform
 import io.github.gaboron.spwisland.core.SettingsStore
 import io.github.gaboron.spwisland.platform.SystemTheme
 import io.github.gaboron.spwisland.diagnostics.IslandLog
@@ -13,34 +12,24 @@ class IslandMenu(private val store: SettingsStore, private val report: (Throwabl
                  private val owner: Window, status: () -> List<IslandStatusEntry> = { emptyList() }) : AutoCloseable {
     private var tray: TrayIcon? = null
     private var windowsTray: WindowsTray? = null
-    private var linuxTray: GtkTray? = null
     private val commands = IslandMenuCommands(store, ::about)
-    private val popup = if (Platform.isLinux()) null else LightweightPopupMenu(owner, report, store::read)
+    private val popup = LightweightPopupMenu(owner, report, store::read)
     private val aboutDialog = AboutDialog(owner, report, status, store::read)
     val aboutVisible: Boolean get() = aboutDialog.isVisible
     private fun action(block: () -> Unit) { try { block() } catch (e: Exception) { report(e) } }
     fun popup(owner: Component, x: Int, y: Int) {
-        // Linux surface right-click is deferred; all quick settings live in the native tray.
-        if (Platform.isLinux()) return
         val origin = owner.locationOnScreen
         showPopup(Point(origin.x + x, origin.y + y))
     }
     fun installTray() {
-        if (Platform.isLinux()) {
-            if (linuxTray == null) linuxTray = GtkTray(commands::entries,
-                { command -> action { commands.execute(command) } }, report)
+        popup.prewarm(commands.entries(), !SystemTheme.isLight())
+        if (windowsTray != null || tray != null) return
+        try {
+            windowsTray = WindowsTray(
+                { action { store.set("enabled", !store.read().enabled) } },
+                ::showPopup, report)
             return
-        }
-        popup?.prewarm(commands.entries(), !SystemTheme.isLight())
-        if (Platform.isWindows()) {
-            if (windowsTray != null || tray != null) return
-            try {
-                windowsTray = WindowsTray(
-                    { action { store.set("enabled", !store.read().enabled) } },
-                    ::showPopup, report)
-                return
-            } catch (error: Exception) { report(error) }
-        }
+        } catch (error: Exception) { report(error) }
         if (!SystemTray.isSupported() || tray != null) return
         val created = TrayIcon(ApplicationIdentity.icon, ApplicationIdentity.NAME).apply {
             isImageAutoSize = true
@@ -61,7 +50,7 @@ class IslandMenu(private val store: SettingsStore, private val report: (Throwabl
         IslandLog.warn("tray", "awt_fallback.installed", mapOf("independentIdentity" to false))
     }
     private fun showPopup(anchor: Point) {
-        popup?.show(
+        popup.show(
             commands.entries(),
             useDark = !SystemTheme.isLight(),
             anchor = anchor
@@ -71,8 +60,7 @@ class IslandMenu(private val store: SettingsStore, private val report: (Throwabl
     }
     fun about() = aboutDialog.show()
     override fun close() {
-        popup?.close()
-        linuxTray?.close(); linuxTray = null
+        popup.close()
         windowsTray?.close(); windowsTray = null
         aboutDialog.close()
         tray?.let { SystemTray.getSystemTray().remove(it) }; tray = null

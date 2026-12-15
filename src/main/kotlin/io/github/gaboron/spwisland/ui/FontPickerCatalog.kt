@@ -2,11 +2,9 @@
 package io.github.gaboron.spwisland.ui
 
 import io.github.gaboron.spwisland.core.LyricFontWeight
-import com.sun.jna.Platform
 import com.sun.jna.platform.win32.Advapi32Util
 import com.sun.jna.platform.win32.WinReg
 import java.awt.Font
-import java.awt.GraphicsEnvironment
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
@@ -57,19 +55,6 @@ private val otherMarkers = Regex(
 /** AWT names are also used by the existing lyric font resolver. */
 internal object FontPickerCatalog {
     fun load(): List<PickerFamily> {
-        if (Platform.isWindows()) return windowsFonts()
-        val locale = Locale.getDefault()
-        val installed = GraphicsEnvironment.getLocalGraphicsEnvironment().allFonts
-        val families = installed.groupBy { it.getFamily(Locale.ROOT) }
-        return listOf(PickerFamily("", "内置 MiSans", bundledFaces, "插件内置字体", true)) +
-            families.map { (name, fonts) ->
-            PickerFamily(name, fonts.first().getFamily(locale), fonts.map { font ->
-                PickerFace(font.getFontName(locale), weightOf(font), font.isItalic)
-            }.distinctBy { it.name })
-        }.sortedBy { it.name.lowercase(locale) }
-    }
-
-    private fun windowsFonts(): List<PickerFamily> {
         val entries = listOf(
             WinReg.HKEY_LOCAL_MACHINE to "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts",
             WinReg.HKEY_CURRENT_USER to "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts"
@@ -102,7 +87,6 @@ internal object FontPickerCatalog {
 
     /** Add local names after the fast registry list is already visible. */
     fun localize(families: List<PickerFamily>): List<PickerFamily> {
-        if (!Platform.isWindows()) return families
         val locale = Locale.getDefault()
         return families.map { family ->
             if (family.name.isEmpty() || !localizedCandidates.containsMatchIn(family.name)) return@map family
@@ -155,22 +139,6 @@ internal object FontPickerCatalog {
             "extra bold" in text || "extrabold" in text || "ultrabold" in text -> LyricFontWeight(800)
             "black" in text || "heavy" in text -> LyricFontWeight.BLACK
             "bold" in text -> LyricFontWeight.BOLD
-            else -> LyricFontWeight.REGULAR
-        }
-    }
-
-    private fun weightOf(font: Font): LyricFontWeight {
-        val name = font.getFontName(Locale.ROOT).lowercase(Locale.ROOT)
-        return when {
-            "thin" in name || "hairline" in name -> LyricFontWeight.THIN
-            "extra light" in name || "extralight" in name || "ultralight" in name -> LyricFontWeight(200)
-            "semi light" in name || "semilight" in name || "demilight" in name -> LyricFontWeight.DEMI_LIGHT
-            "light" in name -> LyricFontWeight.LIGHT
-            "semi bold" in name || "semibold" in name || "demibold" in name -> LyricFontWeight(600)
-            "medium" in name -> LyricFontWeight.MEDIUM
-            "extra bold" in name || "extrabold" in name || "ultrabold" in name -> LyricFontWeight(800)
-            "black" in name || "heavy" in name -> LyricFontWeight.BLACK
-            "bold" in name -> LyricFontWeight.BOLD
             else -> LyricFontWeight.REGULAR
         }
     }

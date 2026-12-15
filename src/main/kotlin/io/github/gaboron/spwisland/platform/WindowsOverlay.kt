@@ -2,7 +2,6 @@
 package io.github.gaboron.spwisland.platform
 
 import com.sun.jna.Native
-import com.sun.jna.Platform
 import com.sun.jna.Pointer
 import com.sun.jna.platform.win32.User32
 import com.sun.jna.platform.win32.WinDef.HWND
@@ -25,11 +24,9 @@ class WindowsOverlay {
         // The Int overload zero-extends -1 on x64, producing an invalid HWND instead of HWND_TOPMOST.
         private val HWND_TOPMOST = HWND(Pointer.createConstant(-1L))
     }
-    private val user32 = if (Platform.isWindows()) User32.INSTANCE else null
+    private val user32 = User32.INSTANCE
     private var lastTopmostPeer: HWND? = null
     private var peerGeneration = 0L
-    val supportsClickThrough: Boolean get() = user32 != null
-    val supportsStableTranslucentCanvas: Boolean get() = user32 != null
     private fun handle(window: Window) = HWND(Native.getWindowPointer(window))
     private fun existingHandle(window: Window, api: User32): HWND? {
         val pointer = Native.getWindowPointer(window) ?: return null
@@ -39,7 +36,7 @@ class WindowsOverlay {
     }
 
     fun reinforceTopmost(window: Window): Boolean {
-        val api = user32 ?: return true
+        val api = user32
         if (!window.isDisplayable || !window.isVisible) return false
         val hwnd = existingHandle(window, api) ?: run {
             IslandLog.state("window", "topmost", "peer_missing")
@@ -99,7 +96,7 @@ class WindowsOverlay {
     }
 
     fun clickThrough(window: Window, enabled: Boolean) {
-        val api = user32 ?: return
+        val api = user32
         if (!window.isDisplayable) return
         val hwnd = handle(window)
         val old = api.GetWindowLong(hwnd, -20) // GWL_EXSTYLE
@@ -114,7 +111,7 @@ class WindowsOverlay {
     }
 
     fun foregroundIsFullscreen(window: Window): Boolean {
-        val api = user32 ?: return false
+        val api = user32
         if (!window.isDisplayable) return false
         val foreground = api.GetForegroundWindow() ?: return false
         if (foreground == handle(window)) return false

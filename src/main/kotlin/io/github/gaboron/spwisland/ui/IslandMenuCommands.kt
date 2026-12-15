@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.ui
 
-import com.sun.jna.Platform
 import io.github.gaboron.spwisland.core.SettingsStore
 import io.github.gaboron.spwisland.diagnostics.IslandLog
 
@@ -18,10 +17,8 @@ internal class IslandMenuCommands(
             add(toggle(SCROLL_VOLUME, "滚轮调节音量", value.scrollVolume))
             add(separator())
             add(toggle(ENABLED, "显示词岛", value.enabled))
-            if (Platform.isWindows() || Platform.isLinux()) {
-                add(toggle(CLICK_THROUGH, "鼠标穿透", value.clickThrough || value.autoHideOnHover))
-                add(toggle(AUTO_HIDE, "悬停隐藏", value.autoHideOnHover))
-            }
+            add(toggle(CLICK_THROUGH, "鼠标穿透", value.clickThrough || value.autoHideOnHover))
+            add(toggle(AUTO_HIDE, "悬停隐藏", value.autoHideOnHover))
             add(toggle(LOW_PERFORMANCE, "低性能模式", value.lowPerformance))
             add(separator())
             add(action(RECOVER, "找回词岛"))

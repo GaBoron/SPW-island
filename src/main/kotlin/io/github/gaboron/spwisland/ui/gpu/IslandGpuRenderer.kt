@@ -3,7 +3,6 @@ package io.github.gaboron.spwisland.ui.gpu
 
 import io.github.gaboron.spwisland.diagnostics.IslandLog
 
-import com.sun.jna.Platform
 import io.github.gaboron.spwisland.platform.AwtGraphicsDiagnostics
 import io.github.gaboron.spwisland.platform.SkikoRuntime
 import io.github.gaboron.spwisland.platform.WindowsGpuInput
@@ -29,7 +28,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
     private var backdrop: WindowsDesktopBackdrop? = null
     private var inputSuppressed = false
     private var textureImport: WindowsGpuTextureImport? = null
-    private val requiredRenderApi = if (Platform.isWindows()) GraphicsApi.DIRECT3D else GraphicsApi.OPENGL
+    private val requiredRenderApi = GraphicsApi.DIRECT3D
     private val requestedMode = System.getProperty("spw.island.renderer", "auto")
     private var failed = requestedMode == "software"
     @Volatile var frames = 0L
@@ -68,7 +67,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                 frameBuffering = FrameBuffering.DOUBLE,
                 renderApi = requiredRenderApi)
             layer = created
-            val gpu = if (Platform.isWindows()) WindowsGpuTextureImport(created).also { textureImport = it } else null
+            val gpu = WindowsGpuTextureImport(created).also { textureImport = it }
             created.transparency = true
             created.isFocusable = false
             created.renderDelegate = SkikoRenderDelegate { canvas, _, _, _ ->
@@ -86,12 +85,12 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                                     val frame = surface.island.gpuFrame()
                                     painter.paint(canvas, frame, surface.hoverFrame(), scale.scaleY,
                                         backdrop?.sample(surface.island.x, surface.island.y,
-                                            scale.scaleX.toFloat(), scale.scaleY.toFloat()), gpu?.context)
+                                            scale.scaleX.toFloat(), scale.scaleY.toFloat()), gpu.context)
                                 }
                                 frames++
                             }
                         }
-                        if (gpu != null) gpu.locked(paint) else paint()
+                        gpu.locked(paint)
                         surface.frameProduced(started, created.renderApi.name)
                     } catch (error: Throwable) {
                         IslandLog.failure("IslandGpuRenderer", "caught.error", error);
@@ -111,7 +110,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
             // Adding the native peer may silently select a different backend.
             checkRenderApi(created)
             resize()
-            if (Platform.isWindows()) nativeInput = WindowsGpuInput(owner)
+            nativeInput = WindowsGpuInput(owner)
             input = IslandGpuInput(nativeInput?.component ?: created.canvas, surface, ::draw)
         } catch (error: Throwable) {
             IslandLog.failure("IslandGpuRenderer", "caught.error", error); fallback(error) }
@@ -147,7 +146,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                     inputSuppressed || settings.clickThrough || settings.autoHideOnHover ||
                         !surface.hoverPose.fullyShown, surface::inputRegion)
                 // The native session keeps publishing its last crop until explicitly closed.
-                if (!surface.hoverPose.fullyHidden && !inputSuppressed && Platform.isWindows() &&
+                if (!surface.hoverPose.fullyHidden && !inputSuppressed &&
                     settings.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS &&
                     settings.performance.renderLiquidGlass && owner.isVisible && scene?.glassFailure == null) {
                     val source = backdrop ?: WindowsDesktopBackdrop(report, textureImport,

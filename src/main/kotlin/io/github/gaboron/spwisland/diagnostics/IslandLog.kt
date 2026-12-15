@@ -108,7 +108,6 @@ internal object IslandLog {
     fun environment(): Map<String, Any?> = mapOf(
         "os" to System.getProperty("os.name"), "osVersion" to System.getProperty("os.version"),
         "arch" to System.getProperty("os.arch"), "java" to System.getProperty("java.version"),
-        "desktop" to System.getenv("XDG_CURRENT_DESKTOP"), "sessionType" to System.getenv("XDG_SESSION_TYPE"),
         "processors" to Runtime.getRuntime().availableProcessors(), "maxMemoryMiB" to Runtime.getRuntime().maxMemory() / 1_048_576) + runContext
 }
 

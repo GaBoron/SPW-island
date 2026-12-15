@@ -4,47 +4,11 @@
 
 ## 平台
 
-需要 SPW 1.19.0+（Workshop API dev23）和 Java 25+ 的宿主运行环境。
-
-| 平台 | 状态 |
-| --- | --- |
-| Windows 10 / 11 x64 | 主要支持平台 |
-| Linux x64 | 保留既有兼容性，已停止维护 |
-| macOS、移动平台 | 不支持 |
-
-## 功能对照
-
-| 功能 | Windows | Linux |
-| --- | :---: | :---: |
-| 基本歌词显示 | ✅ | ✅ |
-| 翻译 | ✅ | ✅ |
-| 逐字高亮与 AMLL 动效 | ✅ | ✅ |
-| 普通 LRC 强制逐字显示 | ✅ | ✅ |
-| 实验性多行歌词 | ✅ | ✅ |
-| 本地专辑封面 | ✅ | ✅ |
-| 歌词 / 背景封面取色 | ✅ | ✅ |
-| 背景播放进度 | ✅ | ✅ |
-| 实验性液态玻璃背景 | ✅*（Windows 11 SDR） | GNOME 50 / Arch KDE Wayland* |
-| 悬停展开播放控制 | ✅ | ✅ |
-| 可用时拖动进度条 | ✅ | ✅ |
-| 九宫格拖动与吸附 | ✅ | ✅ |
-| 托盘快捷设置 | ✅ | ✅* |
-| 词岛区域右键菜单 | ✅ | ❌ |
-| SPW 进程实时频谱 | ✅* | ✅* |
-| 频谱封面取色 | ✅* | ✅ |
-| 鼠标穿透 | ✅ | ✅ |
-| 悬停自动隐藏 | ✅ | ✅*（X11 / KDE / GNOME Wayland） |
-| 前台全屏自动隐藏 | ✅ | ❌ |
-| SPW 播放页前台自动隐藏 | ✅ | ✅ |
-| Windows 置顶状态恢复 | ✅ | ❌ |
-
-`*` 表示有桌面或音频环境限制，见下文。
+需要 Windows 10 / 11 x64、SPW 1.19.0+（Workshop API dev23）和 Java 25+ 的宿主运行环境。
 
 ## 液态玻璃
 
-- **Windows**：Windows 11 SDR 和 GPU 绘制；作用于词岛、右键菜单和关于页。部分录屏工具可能无法录到玻璃窗口。
-- **GNOME Shell 50**：仅词岛主体，需[安装配套支持](installation.md#linux)。
-- **KDE Plasma**：Arch Linux、KWin 6.6–6.8 Wayland 和 OpenGL 合成；仅词岛主体，需[安装配套支持](installation.md#linux)。
+需要 Windows 11 SDR 和 GPU 绘制，作用于词岛、右键菜单和关于页。部分录屏工具可能无法录到玻璃窗口。
 
 不满足条件、开启低性能模式或后景不可用时使用经典背景。
 
@@ -60,19 +24,6 @@
 
 频谱仅针对 SPW 及其子进程的播放音频，不采集麦克风或系统混音，也不保存录音。低性能模式或无法捕获时使用模拟频谱。
 
-- **Windows**：需要 Windows build 20348+、.NET Framework 4.x 和共享模式音频输出；独占模式或 ASIO 等输出方式可能无法捕获。
-- **Linux**：需要 PipeWire 和 `pw-record` / `pw-dump`；绕过 PipeWire 的播放流可能无法捕获。
+需要 Windows build 20348+、.NET Framework 4.x 和共享模式音频输出。独占模式或 ASIO 等输出方式可能无法捕获。
 
 可在“关于与状态”中查看当前频谱来源。
-
-## Linux 支持
-
-> [!important]
->
-> 通用插件包包含 Linux x64 组件。Linux 兼容性维护已停止，后续可用性取决于宿主和桌面环境。
-
-需要 Linux x64、`/usr/bin/python3` 和 X11 / XWayland；OpenGL 环境不可用时可能回退到兼容绘制。
-
-悬停隐藏支持 X11、KDE Wayland 和安装配套扩展的 GNOME Wayland 45–50；其他 Wayland 桌面暂不支持该功能。Linux 暂不支持词岛区域右键菜单、前台全屏自动隐藏和 Windows 置顶状态恢复。
-
-不同桌面下托盘、窗口位置或缩放可能有差异。安装方式见 [安装与更新](installation.md)，遇到问题请查看 [故障排查](troubleshooting.md)。

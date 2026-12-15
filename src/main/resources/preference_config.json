@@ -26,7 +26,7 @@
         {
           "type": "switch",
           "key": "hide_fullscreen",
-          "title": "全屏时隐藏（Windows）",
+          "title": "全屏时隐藏",
           "default_value": true
         },
         {
@@ -47,7 +47,7 @@
           "key": "auto_hide_on_hover",
           "title": "鼠标经过时自动隐藏",
           "default_value": false,
-          "summary": "移入隐藏、移开恢复，并开启鼠标穿透。GNOME Wayland 需安装配套支持。"
+          "summary": "移入隐藏、移开恢复，并开启鼠标穿透。"
         },
         {
           "type": "switch",
@@ -126,41 +126,9 @@
         },
         {
           "type": "button",
-          "title": "歌词字体（Windows）",
+          "title": "歌词字体",
           "arrow_type": "arrow",
           "on_click": "io.github.gaboron.spwisland.host.IslandPlugin.chooseFont"
-        },
-        {
-          "type": "edittext",
-          "key": "font_family",
-          "title": "歌词字体（Linux）",
-          "default_value": "",
-          "summary": "留空使用内置 MiSans。"
-        },
-        {
-          "type": "list",
-          "key": "font_weight",
-          "title": "歌词字重（Linux）",
-          "entries": [
-            "极细 100",
-            "细体 300",
-            "次细 350",
-            "常规 400",
-            "中等 500",
-            "粗体 700",
-            "极粗 900"
-          ],
-          "entry_values": [
-            "100",
-            "300",
-            "350",
-            "400",
-            "500",
-            "700",
-            "900"
-          ],
-          "default_value": "400",
-          "summary": "缺少指定字重时使用最接近的可用字重。"
         }
       ]
     },
@@ -225,14 +193,7 @@
             "liquid_glass"
           ],
           "default_value": "classic",
-          "summary": "Windows 需 Windows 11 SDR；Linux 需安装下方支持。低性能模式下不可用。"
-        },
-        {
-          "type": "button",
-          "title": "安装 / 修复 Linux 液态玻璃支持",
-          "summary": "GNOME 50；Arch KDE（KWin 6.6–6.8 Wayland）。GNOME 安装会启用用户扩展，完成后重新登录。",
-          "arrow_type": "none",
-          "on_click": "io.github.gaboron.spwisland.host.IslandPlugin.installGnomeGlass"
+          "summary": "需要 Windows 11 SDR。低性能模式下不可用。"
         },
         {
           "type": "seekbar",
@@ -316,13 +277,6 @@
           "summary": "导出日志和运行环境，不会自动上传；分享前请检查个人信息。",
           "arrow_type": "none",
           "on_click": "io.github.gaboron.spwisland.host.IslandPlugin.exportDiagnostics"
-        },
-        {
-          "type": "button",
-          "title": "安装 GNOME 悬停隐藏支持（Linux）",
-          "summary": "适用于 GNOME Wayland 45–50。会启用用户扩展；安装或更新后需重新登录。",
-          "arrow_type": "none",
-          "on_click": "io.github.gaboron.spwisland.host.IslandPlugin.installGnomePointer"
         },
         {
           "type": "button",

@@ -2,7 +2,6 @@
 package io.github.gaboron.spwisland.ui
 
 import io.github.gaboron.spwisland.core.LyricFontWeight
-import com.sun.jna.Platform
 import com.sun.jna.platform.win32.Advapi32Util
 import com.sun.jna.platform.win32.WinReg
 import java.awt.Font
@@ -108,7 +107,6 @@ internal object SystemUiFont {
     }
 
     private fun requestedFontFile(requested: String): Path? {
-        if (!Platform.isWindows()) return null
         return windowsFontFiles[requested]
             ?: strippedCandidates(requested).firstNotNullOfOrNull { windowsFontFiles[it] }
     }
@@ -126,7 +124,7 @@ internal object SystemUiFont {
     private val fontFiles = ConcurrentHashMap<Path, List<Font>>()
 
     private val windowsFontFiles: Map<String, Path> by lazy {
-        if (!Platform.isWindows()) emptyMap() else windowsRegistryFontFiles()
+        windowsRegistryFontFiles()
     }
 
     private fun windowsRegistryFontFiles(): Map<String, Path> = buildMap {

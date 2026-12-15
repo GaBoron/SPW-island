@@ -2,7 +2,7 @@
 
 Copyright © 2026 GaBoron
 
-本文件列明完整 `.spmod` 的第三方来源、署名与许可。GNOME 和 KWin 配套包也附有本文件，以及其源码适用的 GPL-3.0 和 Backdrop 原始许可。下列其他许可文件和源码归档位于完整插件包中。
+本文件列明 `.spmod` 的第三方来源、署名与许可。许可文件和源码归档随插件分发。
 
 ## 改编来源
 
@@ -23,15 +23,6 @@ Copyright 归 Apple Music-like Lyrics 各贡献者所有，包括 Steve-xmh。Ga
 Copyright 2025 Kyant。改编自提交 `65ab177e90e5c1d8c62e70cf7755841982da65f6` 的 Backdrop，源许可为 [Apache-2.0（Backdrop 原文）](licenses/AndroidLiquidGlass-LICENSE.txt)。原始实现位于 `backdrop/src/commonMain/kotlin/com/kyant/backdrop/` 下的 `internal/Shaders.kt`、`effects/ColorFilter.kt`、`highlight/HighlightModifier.kt` 与 `highlight/HighlightStyle.kt`，并参考了 `catalog/components/LiquidButton.kt`。[Backdrop 源码](https://github.com/Kyant0/AndroidLiquidGlass/tree/65ab177e90e5c1d8c62e70cf7755841982da65f6)
 
 - 2026-10-15 将折射、七采样色散与高光算法移植到 Windows 的 `IslandGlassShaders.kt`、`IslandGlassImage.kt` 和 `IslandGlassHighlight.kt`。改用桌面裁片与词岛动态轮廓，调整了滤镜合成、光照与色散范围。Backdrop 的 Compose 组件未随改编引入。
-- 2026-10-29 将折射、色散与方向光照适配到 GNOME 的 Cogl 着色器 `gnome-glass/glass.glsl`。
-- 2026-10-31 将同一光学实现适配到 KWin 着色器 `native/kwin-glass/shaders/glass.frag`。
-
-### KWin 合成器接入
-
-2026-10-31 将上游的帧缓冲分配、重绘、GPU 拷贝及窗口透明度处理改编到 `native/kwin-glass/`，用于绑定特定 SPW 进程及窗口的配套模块。原始实现采用 GPL-2.0-or-later，改编模块及其完整源码以 [GPL-3.0-only](LICENSE) 分发。
-
-- KDE KWin 的 `src/plugins/blur/blur.cpp` 和 `src/effect/offscreeneffect.cpp`，Plasma/6.8 提交 `53ac56a5caf16f090360c80eea6d8b8424b8de52`。Copyright 2010 Fredrik Höglund、2011 Philipp Knechtges、2018 Alex Nemeth、2021 Vlad Zahorodnii 及 KDE 各贡献者。[KDE KWin 源码](https://invent.kde.org/plasma/kwin/-/tree/53ac56a5caf16f090360c80eea6d8b8424b8de52)
-- 4v3ngR/kwin-effects-glass 的 `src/blur.cpp`，提交 `1edd1cdb382dacf0c8b9cb4bd28011c8de95eb58`。[kwin-effects-glass 源码](https://github.com/4v3ngR/kwin-effects-glass/blob/1edd1cdb382dacf0c8b9cb4bd28011c8de95eb58/src/blur.cpp)
 
 ### SPW Lyrics 宿主状态识别
 
@@ -52,13 +43,13 @@ Copyright © 2026 GaBoron。`HostPlayerTarget.java` 改编了 SPW Lyrics 的界�
 | [Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) 与 [AndroidX](https://github.com/androidx/androidx) | 字体选择界面及其运行库，包括 Compose Runtime、Lifecycle、SavedState、NavigationEvent、Collection、Arch Core 与 Annotation | [Apache-2.0](licenses/Apache-2.0.txt)。保留各 JAR 内的许可文件 |
 | [Kotlin](https://github.com/JetBrains/kotlin)、[Coroutines](https://github.com/Kotlin/kotlinx.coroutines)、[Serialization](https://github.com/Kotlin/kotlinx.serialization) 与 [AtomicFU](https://github.com/Kotlin/kotlinx-atomicfu) | JVM 标准库、协程、序列化与原子操作 | [Apache-2.0](licenses/Apache-2.0.txt) |
 | [JBR API](https://github.com/JetBrains/JetBrainsRuntimeApi)、[JetBrains Annotations](https://github.com/JetBrains/java-annotations) 与 [JSpecify](https://github.com/jspecify/jspecify) | 桌面运行库的 API 与注解依赖 | [Apache-2.0](licenses/Apache-2.0.txt) |
-| [Skiko](https://github.com/JetBrains/skiko/tree/v0.150.1) | Windows 和 Linux 绘制接口及原生运行库 | [Apache-2.0](licenses/Apache-2.0.txt)、[Skiko NOTICE](licenses/Skiko-NOTICE.txt) |
+| [Skiko](https://github.com/JetBrains/skiko/tree/v0.150.1) | Windows 绘制接口及原生运行库 | [Apache-2.0](licenses/Apache-2.0.txt)、[Skiko NOTICE](licenses/Skiko-NOTICE.txt) |
 | [Skia](https://github.com/JetBrains/skia/tree/m150-1f14f1166a) | Skiko 原生运行库使用的绘制引擎 | [BSD-3-Clause](licenses/Skia-LICENSE.txt) 与下列原生依赖声明 |
-| [MiSans VF](https://hyperos.mi.com/font/download)，小米 | Windows 和 Linux 的默认歌词与界面字体 | [MiSans 字体许可](licenses/MiSans-License.pdf)。保留字体署名及协议，单独分发字体受该协议限制 |
+| [MiSans VF](https://hyperos.mi.com/font/download)，小米 | Windows 的默认歌词与界面字体 | [MiSans 字体许可](licenses/MiSans-License.pdf)。保留字体署名及协议，单独分发字体受该协议限制 |
 
 Skiko 原生运行库的许可材料见 [licenses/skia/](licenses/skia/)，涵盖 ICU（包括 Windows 的 `icudtl.dat`）、HarfBuzz、FreeType、D3D12 Memory Allocator、Wuffs、libpng、libjpeg-turbo、libwebp、zlib 与 Expat。[Skiko 链接配置](https://github.com/JetBrains/skiko/blob/v0.150.1/skiko/build.gradle.kts)、[Skia 依赖修订](https://github.com/JetBrains/skia/blob/m150-1f14f1166a/DEPS)
 
-This software is based in part on the work of the Independent JPEG Group. The Linux rendering library is based in part on the work of the FreeType Team.
+This software is based in part on the work of the Independent JPEG Group.
 
 ## 宿主与系统依赖
 
@@ -70,7 +61,7 @@ SPW 提供 Workshop API、PF4J 和 JNA。表中版本为插件使用的编译依
 | [PF4J](https://github.com/pf4j/pf4j)，Decebal Suiu | 3.12.0 | [Apache-2.0](licenses/Apache-2.0.txt) |
 | [JNA / JNA Platform](https://github.com/java-native-access/jna/tree/5.17.0) | 5.17.0 | [双许可声明](licenses/JNA-LICENSE.txt)、[第三方声明](licenses/JNA-THIRD-PARTY.txt)、[libffi 许可](licenses/JNA-libffi-LICENSE.txt) |
 
-Java 与各平台的系统组件由宿主或操作系统提供。GNOME 扩展使用桌面环境的 Shell 和 Mutter API。KWin 配套模块在目标系统上使用本机 KWin、Qt 与 libepoxy 构建。Windows 桌面采集 DLL 使用 MSVC 静态链接 C/C++ 运行库。
+Java 与系统组件由宿主或操作系统提供。Windows 桌面采集 DLL 使用 MSVC 静态链接 C/C++ 运行库。
 
 ## 分发
 

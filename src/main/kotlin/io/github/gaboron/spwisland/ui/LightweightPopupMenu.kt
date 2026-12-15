@@ -2,7 +2,6 @@
 package io.github.gaboron.spwisland.ui
 
 import com.sun.jna.Native
-import com.sun.jna.Platform
 import com.sun.jna.platform.win32.User32
 import com.sun.jna.platform.win32.WinDef.HWND
 import io.github.gaboron.spwisland.platform.GlobalMenuDismisser
@@ -11,7 +10,6 @@ import io.github.gaboron.spwisland.core.IslandBackgroundStyle
 import java.awt.*
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
-import java.awt.geom.RoundRectangle2D
 import javax.swing.*
 import javax.swing.border.EmptyBorder
 
@@ -38,14 +36,13 @@ internal class LightweightPopupMenu(private val owner: Window, private val repor
     private val window = object : JWindow(owner) {
         override fun update(graphics: Graphics) = paint(graphics)
         override fun paint(graphics: Graphics) {
-            if (Platform.isWindows() && !surface.gpuDrawing)
+            if (!surface.gpuDrawing)
                 alphaFrame.paint(graphics, width, height) { super.paint(it) }
             else super.paint(graphics)
         }
     }.apply {
-        // POPUP windows are not reliably focusable on Linux, preventing outside-click dismissal.
-        type = if (Platform.isWindows()) Window.Type.POPUP else Window.Type.UTILITY
-        background = if (Platform.isWindows()) Color(0, 0, 0, 0) else Color(0x20, 0x20, 0x20)
+        type = Window.Type.POPUP
+        background = Color(0, 0, 0, 0)
         isAlwaysOnTop = true
         focusableWindowState = true
         rootPane.isOpaque = false
@@ -92,7 +89,6 @@ internal class LightweightPopupMenu(private val owner: Window, private val repor
         scroll.preferredSize = Dimension(content.width + scrollbarWidth, minOf(content.height, availableHeight))
         scroll.verticalScrollBar.value = 0
         window.pack()
-        applyWindowShape()
         surface.invalidateGpuContent()
         val x = anchor.x.coerceIn(work.x, (work.x + work.width - window.width).coerceAtLeast(work.x))
         val below = anchor.y + window.height
@@ -106,7 +102,7 @@ internal class LightweightPopupMenu(private val owner: Window, private val repor
             window.isVisible = true
             window.toFront()
             if (!gpuDrawing) {
-                if (Platform.isWindows()) runCatching {
+                runCatching {
                     User32.INSTANCE.SetForegroundWindow(HWND(Native.getWindowPointer(window)))
                 }.onFailure(report)
                 window.requestFocus()
@@ -128,7 +124,6 @@ internal class LightweightPopupMenu(private val owner: Window, private val repor
             rebuild(entries, palette(useDark))
             scroll.preferredSize = null
             window.pack()
-            applyWindowShape()
         } else {
             entries.filter { it.kind == PopupMenuKind.TOGGLE }.forEach {
                 toggleMarks[it.id]?.text = if (it.selected) "✓" else ""
@@ -233,7 +228,7 @@ internal class LightweightPopupMenu(private val owner: Window, private val repor
     }
 
     private fun usesGlass() = settings().let {
-        Platform.isWindows() && it.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS && !it.lowPerformance
+        it.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS && !it.lowPerformance
     }
 
     private fun palette(useDark: Boolean) = if (useDark) Palette(
@@ -243,15 +238,6 @@ internal class LightweightPopupMenu(private val owner: Window, private val repor
         Color(0xF3, 0xF3, 0xF3), Color(0x1B, 0x1B, 0x1B), if (usesGlass()) Color(0x44, 0x44, 0x44) else Color(0x5D, 0x5D, 0x5D),
         Color(0x00, 0x67, 0xC0), Color(0xE9, 0xE9, 0xE9, 138), Color(0x45, 0x45, 0x45, 28)
     )
-
-    private fun applyWindowShape() {
-        if (Platform.isWindows()) return
-        window.background = surface.colors.background
-        runCatching {
-            window.shape = RoundRectangle2D.Double(
-                0.0, 0.0, window.width.toDouble(), window.height.toDouble(), 32.0, 32.0)
-        }
-    }
 
     override fun close() {
         dismisser.close()

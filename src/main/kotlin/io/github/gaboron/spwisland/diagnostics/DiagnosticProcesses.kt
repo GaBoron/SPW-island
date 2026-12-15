@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.diagnostics
 
-/** stderr is drained independently of protocol stdout, including Python/JNI and native failures. */
+/** stderr is drained independently of protocol stdout, including JNI and native failures. */
 internal object DiagnosticProcesses {
     fun start(builder: ProcessBuilder, module: String): Process {
         builder.environment()["SPW_ISLAND_LOG_SESSION"] = IslandLog.session

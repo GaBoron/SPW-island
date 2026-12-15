@@ -9,7 +9,6 @@ import java.nio.file.NoSuchFileException
 import java.nio.file.attribute.BasicFileAttributes
 import java.time.Instant
 import java.time.temporal.ChronoUnit
-import java.util.concurrent.TimeUnit
 
 /** Own files only, ten-day retention and a 64 MiB active-log budget. Cleanup always uses Trash. */
 internal class DiagnosticStorage(private val directory: Path) {
@@ -66,26 +65,16 @@ internal class DiagnosticStorage(private val directory: Path) {
     private fun recycle(path: Path): Boolean {
         if (!ownFile(path)) return false
         return try {
-            if (System.getProperty("os.name").startsWith("Windows")) {
-                Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.MOVE_TO_TRASH) &&
-                    Desktop.getDesktop().moveToTrash(path.toFile())
-            } else {
-                val process = ProcessBuilder("/usr/bin/gio", "trash", "--", path.toAbsolutePath().toString())
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
-                if (process.waitFor(3, TimeUnit.SECONDS)) process.exitValue() == 0
-                else { process.destroy(); false }
-            }
+            Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.MOVE_TO_TRASH) &&
+                Desktop.getDesktop().moveToTrash(path.toFile())
         } catch (error: Exception) { IslandLog.failure("diagnostics", "retention.recycle_failed", error); false }
     }
 
     companion object {
         const val MAX_BYTES = 64L * 1_048_576
         fun defaultDirectory(): Path {
-            val windows = System.getProperty("os.name").startsWith("Windows")
-            val root = if (windows) System.getenv("LOCALAPPDATA")?.let(Path::of)
+            val root = System.getenv("LOCALAPPDATA")?.let(Path::of)
                 ?: Path.of(System.getProperty("user.home"), "AppData", "Local")
-            else System.getenv("XDG_STATE_HOME")?.takeIf { Path.of(it).isAbsolute }?.let(Path::of)
-                ?: Path.of(System.getProperty("user.home"), ".local", "state")
             return root.resolve("spw-island").resolve("logs").toAbsolutePath().normalize()
         }
     }

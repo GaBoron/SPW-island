@@ -4,7 +4,6 @@ package io.github.gaboron.spwisland.host
 
 import com.xuncorp.spw.workshop.api.config.ConfigManager
 import com.xuncorp.spw.workshop.api.config.ConfigHelper
-import com.sun.jna.Platform
 import io.github.gaboron.spwisland.core.*
 import java.util.function.Consumer
 import java.nio.file.Files
@@ -48,7 +47,7 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
         forceKaraoke = config.get("force_karaoke", false),
         experimentalMultiLine = config.get("experimental_multi_line", false),
         hidePaused = config.get("hide_paused", accepted?.hidePaused ?: false),
-        hideFullscreen = Platform.isWindows() && config.get("hide_fullscreen", accepted?.hideFullscreen ?: true),
+        hideFullscreen = config.get("hide_fullscreen", accepted?.hideFullscreen ?: true),
         hideSpwPlayerForeground = config.get("hide_spw_player_foreground", accepted?.hideSpwPlayerForeground ?: false),
         clickThrough = config.get("click_through", accepted?.clickThrough ?: false),
         autoHideOnHover = config.get("auto_hide_on_hover", accepted?.autoHideOnHover ?: false),
@@ -91,8 +90,7 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
             if (fingerprint?.contentEquals(bytes) == true) return true
             // Failed/partial writes must not replace the last usable snapshot with defaults.
             val retainedPosition = accepted?.positionState()
-            // Linux exposes font keys in SPW's form; those edits must be accepted too.
-            val retainedFont = if (Platform.isWindows()) accepted?.fontState() else null
+            val retainedFont = accepted?.fontState()
             if (!config.reload(bytes)) return false
             val value = decodePreservingPluginSettings(retainedPosition, retainedFont)
             val positionRestored = restorePosition(retainedPosition)
@@ -224,7 +222,7 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
         synchronized(lock) {
             if (closed) return
             val retainedPosition = if (replacesPosition) null else accepted?.positionState()
-            val retainedFont = if (replacesFont || !Platform.isWindows()) null else accepted?.fontState()
+            val retainedFont = if (replacesFont) null else accepted?.fontState()
             // Brief truncation and concurrent edits are normal for SPW's form. Retry a complete
             // read/merge/save, rather than saving defaults or reporting a transient race as failure.
             var saved = false

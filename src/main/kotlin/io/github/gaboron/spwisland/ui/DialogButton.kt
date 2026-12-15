@@ -15,7 +15,6 @@ internal data class DialogButtonColors(val fill: Color, val hover: Color, val pr
 /** One shape for painting and hit testing; no second background painted by the system LAF. */
 internal class DialogButton(text: String, private val colors: DialogButtonColors,
                             size: Dimension, private val closeIcon: Boolean = false) : JButton(text) {
-    // GTK/Synth default-button styling can replace fonts, borders and animate the background.
     override fun updateUI() {
         setUI(BasicButtonUI())
         isOpaque = false

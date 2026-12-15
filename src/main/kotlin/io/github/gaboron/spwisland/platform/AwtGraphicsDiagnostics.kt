@@ -13,7 +13,6 @@ internal object AwtGraphicsDiagnostics {
         return mapOf(
             "available" to true,
             "configurationClass" to configuration.javaClass.name,
-            // X11GraphicsConfig includes the visual ID here without access to JDK internals.
             "configuration" to configuration.toString(),
             "translucencyCapable" to configuration.isTranslucencyCapable,
             "defaultColorModel" to colorModel(configuration.colorModel),

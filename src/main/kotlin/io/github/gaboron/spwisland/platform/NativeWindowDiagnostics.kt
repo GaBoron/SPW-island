@@ -2,7 +2,6 @@
 package io.github.gaboron.spwisland.platform
 
 import com.sun.jna.Native
-import com.sun.jna.Platform
 import com.sun.jna.platform.win32.User32
 import com.sun.jna.platform.win32.WinDef.HWND
 import com.sun.jna.platform.win32.WinDef.DWORD
@@ -15,7 +14,6 @@ import java.awt.Window
 /** OS state describes the native window, not the compositor's final pixels. */
 internal object NativeWindowDiagnostics {
     fun read(window: Window): Map<String, Any?> {
-        if (!Platform.isWindows()) return mapOf("nativeVisibility" to "unknown", "compositorVisibility" to "unknown")
         val hwnd = HWND(Native.getWindowPointer(window))
         val user = User32.INSTANCE
         val exists = user.IsWindow(hwnd)

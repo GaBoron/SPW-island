@@ -5,13 +5,9 @@ import io.github.gaboron.spwisland.diagnostics.IslandLog
 import io.github.gaboron.spwisland.diagnostics.DiagnosticExecutors
 import io.github.gaboron.spwisland.diagnostics.DiagnosticLatency
 
-import com.sun.jna.Platform
 import io.github.gaboron.spwisland.core.*
 import io.github.gaboron.spwisland.platform.WindowsOverlay
 import io.github.gaboron.spwisland.platform.WindowsSystemUi
-import io.github.gaboron.spwisland.platform.X11InputRegion
-import io.github.gaboron.spwisland.platform.LinuxGlobalPointer
-import io.github.gaboron.spwisland.platform.LinuxCompositorGlass
 import java.awt.*
 import java.awt.event.*
 import javax.swing.*
@@ -23,10 +19,7 @@ import io.github.gaboron.spwisland.ui.gpu.IslandGpuRenderer
 
 private fun overlayGraphicsConfiguration(): GraphicsConfiguration {
     val device = GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice
-    return if (Platform.isLinux()) {
-        device.configurations.firstOrNull(GraphicsConfiguration::isTranslucencyCapable)
-            ?: device.defaultConfiguration
-    } else device.defaultConfiguration
+    return device.defaultConfiguration
 }
 
 /** Owns only window lifecycle, placement and presentation animation. Must live on the EDT. */
@@ -44,15 +37,13 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
     // A persistent overlay is a frame, not an AWT popup (SunAwtWindow).
     // Give it a distinct native role from tray menus and tooltips.
     private val constructedAtNs = System.nanoTime()
-    private val window = BufferedIslandWindow(overlayGraphicsConfiguration()).apply {
+    private val window = JFrame(overlayGraphicsConfiguration()).apply {
         isUndecorated = true
         defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
         name = ApplicationIdentity.NAME
         title = ApplicationIdentity.NAME
         iconImage = ApplicationIdentity.icon
-        // GNOME/Mutter can throttle an application's utility surfaces together with its
-        // obscured main window. Keep the Linux overlay an independent normal top-level.
-        type = if (Platform.isLinux()) Window.Type.NORMAL else Window.Type.UTILITY
+        type = Window.Type.UTILITY
         isAlwaysOnTop = true
         focusableWindowState = false; isAutoRequestFocus = false
         background = Color(0, 0, 0, 0)
@@ -67,19 +58,12 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
     private val spectrumCapture = setSpectrumEnabled?.let(::WindowSpectrumCapture)
     private val expandedMotion = IslandExpandedMotion()
     private val native = WindowsOverlay()
-    private val inputRegion = if (Platform.isLinux() && Toolkit.getDefaultToolkit().javaClass.name.contains("XToolkit"))
-        IslandLog.attempt("IslandWindow", "overlayGraphicsConfiguration.attempt1") { X11InputRegion() }.onFailure(report).getOrNull() else null
-    private val pointerPresence = if (Platform.isLinux()) IslandPointerPresence(window) else null
-    private val globalPointer = if (Platform.isLinux()) LinuxGlobalPointer() else null
-    private val compositorGlass = if (Platform.isLinux()) LinuxCompositorGlass() else null
-    private val stableTranslucentCanvas = Platform.isWindows() || window.graphicsConfiguration.isTranslucencyCapable
     private val menu = IslandMenu(store, report, window) {
         IslandRuntimeStatus.describe(store.read(), timeline.snapshot(), window.isVisible,
-            surface.hoverPose.reveal < .01, fullscreen, inputRegion != null || native.supportsClickThrough && nativeAvailable,
-            if (globalPointer != null) globalPointer.location() != null else
-                IslandLog.attempt("IslandWindow", "overlayGraphicsConfiguration.attempt2") { MouseInfo.getPointerInfo() != null }.getOrDefault(false),
-            globalPointer?.status.orEmpty(), spectrumFallback(), spectrumStatus(),
-            renderer.active, renderer.fallbackRendering, compositorGlass?.status ?: renderer.glassStatus)
+            surface.hoverPose.reveal < .01, fullscreen, nativeAvailable,
+            IslandLog.attempt("IslandWindow", "overlayGraphicsConfiguration.attempt2") { MouseInfo.getPointerInfo() != null }.getOrDefault(false),
+            spectrumFallback(), spectrumStatus(),
+            renderer.active, renderer.fallbackRendering, renderer.glassStatus)
     }
     private var settings = store.read()
     private var nativeAvailable = true
@@ -100,15 +84,13 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
     private var controlsWidth = 0.0
     private var hoverActive = false
     private var frameFailed = false
-    private val systemUi = if (Platform.isWindows()) {
-        IslandLog.attempt("IslandWindow", "system_ui.initialize_failed") {
-            WindowsSystemUi {
-                SwingUtilities.invokeLater {
-                    IslandLog.guard("IslandWindow", "system_ui.changed") { if (!closed && active()) tick() }
-                }
+    private val systemUi = IslandLog.attempt("IslandWindow", "system_ui.initialize_failed") {
+        WindowsSystemUi {
+            SwingUtilities.invokeLater {
+                IslandLog.guard("IslandWindow", "system_ui.changed") { if (!closed && active()) tick() }
             }
-        }.onFailure(report).getOrNull()
-    } else null
+        }
+    }.onFailure(report).getOrNull()
 
     private var canvasWidth = 0
     private var canvasHeight = 0
@@ -143,7 +125,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         panel.addMouseListener(object : MouseAdapter() {
             override fun mousePressed(e: MouseEvent) {
                 IslandLog.guard("IslandWindow", "mousePressed.callback_failed") {
-                    if (!Platform.isLinux() && e.isPopupTrigger) menu.popup(panel, e.x, e.y)
+                    if (e.isPopupTrigger) menu.popup(panel, e.x, e.y)
                     if (panel.hoverSettled && SwingUtilities.isLeftMouseButton(e) && !settings.clickThrough && !settings.autoHideOnHover) {
                         press = e.locationOnScreen
                         dragOrigin = Point(window.x + panel.x, window.y + panel.y)
@@ -154,7 +136,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             }
             override fun mouseReleased(e: MouseEvent) {
                 IslandLog.guard("IslandWindow", "mouseReleased.callback_failed") {
-                    if (!Platform.isLinux() && e.isPopupTrigger) menu.popup(panel, e.x, e.y)
+                    if (e.isPopupTrigger) menu.popup(panel, e.x, e.y)
                     if (dragging && panel.hoverSettled) {
                         val topLeft = dragTopLeft ?: Point(window.x + panel.x, window.y + panel.y)
                         val current = Rectangle(topLeft.x, topLeft.y, panel.width, panel.height)
@@ -203,7 +185,6 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         // Allocate a native peer while hidden, so full-screen checks also work before first show.
         IslandLog.timed("window.peer.create") { window.addNotify() }
         IslandLog.timed("window.renderer.install") { if (settings.enabled) renderer.install() }
-        window.gpuRendering = renderer.active
         try { IslandLog.timed("window.tray.install") { if (active()) menu.installTray() } } catch (error: Exception) {
             IslandLog.failure("IslandWindow", "caught.error", error); report(error) }
         IslandLog.timed("window.first_tick") { tick() }
@@ -234,14 +215,12 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         val now = System.nanoTime()
         frameClock.frameStarted(now)
         val controlsBlocked = menu.aboutVisible
-        pointerPresence?.setSuppressed(controlsBlocked)
         val dt = ((now - lastFrame) / 1_000_000_000.0).coerceIn(0.0, .1)
         lastFrame = now
         val performance = settings.performance
         systemUi?.update(settings.enabled, performance)
         diagnostics.tick(performance)
-        val clickThrough = (settings.clickThrough || settings.autoHideOnHover) &&
-            (native.supportsClickThrough || inputRegion != null)
+        val clickThrough = settings.clickThrough || settings.autoHideOnHover
         val snap = timeline.snapshot()
         val systemHidden = systemUi?.hiddenReason
         val playerHidden = settings.hideSpwPlayerForeground && hostPlayerForeground()
@@ -263,19 +242,16 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         }
         renderer.suppressInput(!showContent)
         val hoverEnabled = clickThrough && settings.autoHideOnHover
-        globalPointer?.setEnabled(hoverEnabled && visible && showContent)
         if (!visible) {
             surface.pauseFrameDiagnostics()
-            compositorGlass?.deactivate()
-            panel.compositorGlass = false
             panel.expanded = false
             panel.hoverSettled = false
             panel.cancelInteractions()
             // Avoid changing the native bounds or painting while the transparent peer is hidden.
             if (window.isVisible) window.isVisible = false
             if (!settings.enabled && !buffersReleased) {
-                panel.releaseBuffers(); window.releaseFrame()
-                renderer.release(); window.gpuRendering = false
+                panel.releaseBuffers()
+                renderer.release()
                 canvasWidth = 0; canvasHeight = 0
                 buffersReleased = true
             }
@@ -284,7 +260,6 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             // Scene suppression shares the same reversible motion as pause and hover hiding.
             hoverVisibility.update(false, null, Rectangle(), dt, true, settings.notch, show = showContent)
             hoverActive = false
-            pointerPresence?.reset()
             nextTopmostCheck = 0
             frameInterval = 200_000_000L
             sampleWindow(snap, when {
@@ -296,9 +271,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             })
             return
         }
-        val mouse = if (globalPointer != null) {
-            if (hoverEnabled) globalPointer.location() else null
-        } else IslandLog.attempt("IslandWindow", "tick.attempt3") { MouseInfo.getPointerInfo()?.location }.getOrNull()
+        val mouse = IslandLog.attempt("IslandWindow", "tick.attempt3") { MouseInfo.getPointerInfo()?.location }.getOrNull()
         // The collapse already submitted a transparent frame. Keep the peer, buffers and
         // global pointer alive without preparing another scene until the pointer leaves.
         if (!frameFailed && window.isVisible && settings == panel.settings &&
@@ -312,7 +285,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         val waking = hoverVisibility.hoverHidden
         buffersReleased = false
         panel.settings = settings; panel.snapshot = snap
-        renderer.install(); window.gpuRendering = renderer.active
+        renderer.install()
         val levels = if (!snap.playing || !settings.sideContent.showsSpectrum) FloatArray(4)
             else when (performance.spectrumMode) {
                 SpectrumMode.LIVE -> if (spectrumFallback()) SyntheticSpectrum.levels(snap.positionMs) else spectrum()
@@ -335,8 +308,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             window.x + panel.x - HOVER_MARGIN, window.y + panel.y - HOVER_MARGIN,
             panel.width + HOVER_MARGIN * 2, panel.height + HOVER_MARGIN * 2).contains(mouse)
         hoverActive = when {
-            !showContent || controlsBlocked || !window.isVisible || clickThrough -> { pointerPresence?.reset(); false }
-            pointerPresence != null -> pointerPresence.active(now)
+            !showContent || controlsBlocked || !window.isVisible || clickThrough -> false
             hoverActive -> hoverRetention
             else -> overIsland
         }
@@ -395,9 +367,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         surface.renderCapacity.setSize(canvasWidth, canvasHeight)
         val preferredCanvas = IslandPlacement.bounds(screen, IslandPlacement.anchorPoint(presentationBounds, placementAnchor),
             canvasWidth, canvasHeight, placementAnchor)
-        val bounds = if (stableTranslucentCanvas) {
-            IslandPlacement.stableCanvasBounds(screen, presentationBounds, preferredCanvas, window.bounds)
-        } else presentationBounds
+        val bounds = IslandPlacement.stableCanvasBounds(screen, presentationBounds, preferredCanvas, window.bounds)
         val resized = window.width != bounds.width || window.height != bounds.height
         if (window.bounds != bounds) window.bounds = bounds
         if (resized) window.validate()
@@ -412,25 +382,9 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             hoverEnabled, mouse, hoverRegion, dt,
             !performance.animateLayout, settings.notch, show = showContent)
         panel.hoverSettled = surface.hoverPose.fullyShown
-        compositorGlass?.let { glass ->
-            if (!surface.hoverPose.fullyHidden && glass.supported && performance.renderLiquidGlass &&
-                settings.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS) {
-                val frame = surface.hoverFrame()
-                val shape = java.awt.geom.AffineTransform.getTranslateInstance(panel.x.toDouble(), panel.y.toDouble())
-                    .createTransformedShape(frame.shape)
-                glass.update(window, settings, shape, listOf(panel.bounds, frame.maskKey), frame.opacity)
-            } else glass.deactivate()
-            panel.compositorGlass = glass.active
-        }
         panel.updateProgressTransition(dt)
         panel.doLayout()
         val inputClickThrough = !showContent || clickThrough || !surface.hoverPose.fullyShown
-        inputRegion?.let { input ->
-            val scale = window.graphicsConfiguration.defaultTransform
-            val shape = if (inputClickThrough) Rectangle() else scale.createTransformedShape(surface.inputRegion())
-            input.update(window, shape, listOf(panel.bounds, settings.notch, settings.cornerRoundness,
-                placementAnchor, scale.scaleX, scale.scaleY, inputClickThrough))
-        }
         if (!window.isVisible) {
             window.isVisible = true
             nextTopmostCheck = 0
@@ -454,13 +408,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
                 IslandLog.failure("IslandWindow", "caught.error", error); nativeAvailable = false; report(error) }
         }
         if (renderer.active) renderer.draw()
-        else if (Platform.isLinux()) {
-            // The isolated Linux JVM uses XRender, and publishes one complete buffered frame.
-            // Never clear the on-screen drawable or reshape it during layout animation.
-            window.graphics?.let { graphics ->
-                try { window.paint(graphics) } finally { graphics.dispose() }
-            }
-        } else surface.repaint()
+        else surface.repaint()
         sampleWindow(snap, when {
             systemHidden != null -> systemHidden
             playerHidden -> "host_player_foreground"
@@ -481,12 +429,12 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
     }
 
     private fun displayFrameInterval(device: GraphicsDevice, profile: PerformanceProfile): Long =
-        frameClock.interval(device, profile, liquidGlass = Platform.isWindows() && renderer.active &&
+        frameClock.interval(device, profile, liquidGlass = renderer.active &&
             settings.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS)
 
     private fun sampleWindow(snapshot: PlaybackSnapshot, reason: String, pointerValid: Boolean? = null) {
         diagnostics.sample(window, reason, settings.performance, presentedFrames, renderer.cropRequests,
-            renderer::diagnosticState, nativeAvailable && native.supportsClickThrough || inputRegion != null,
+            renderer::diagnosticState, nativeAvailable,
             topmostAvailable, pointerValid, details = { diagnosticState(snapshot) })
     }
 
@@ -580,11 +528,6 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         release("renderer") { renderer.close() }
         release("panel") { panel.close() }
         release("menu") { menu.close() }
-        release("glass") { compositorGlass?.close() }
-        release("pointerPresence") { pointerPresence?.close() }
-        release("globalPointer") { globalPointer?.close() }
-        release("inputRegion") { inputRegion?.close() }
-        release("frame") { window.releaseFrame() }
         release("peer") { window.dispose() }
     }
 }

@@ -4,13 +4,11 @@ package io.github.gaboron.spwisland.ui
 import io.github.gaboron.spwisland.platform.SystemTheme
 import io.github.gaboron.spwisland.core.IslandBackgroundStyle
 import io.github.gaboron.spwisland.core.IslandSettings
-import com.sun.jna.Platform
 import java.awt.*
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
-import java.awt.geom.RoundRectangle2D
 import javax.swing.*
 import javax.swing.border.EmptyBorder
 import javax.swing.plaf.basic.BasicScrollBarUI
@@ -251,8 +249,6 @@ internal class AboutDialog(private val owner: Window, private val report: (Throw
         val height = dialog.height.coerceAtMost((work.height - 32).coerceAtLeast(1))
         dialog.setSize(width, height)
         dialog.validate()
-        if (!Platform.isWindows())
-            dialog.shape = RoundRectangle2D.Double(0.0, 0.0, width.toDouble(), height.toDouble(), 26.0, 26.0)
         dialog.setLocation(work.x + (work.width - width) / 2, work.y + (work.height - height) / 2)
     }
 
@@ -277,7 +273,7 @@ internal class AboutDialog(private val owner: Window, private val report: (Throw
     }
 
     private fun usesGlass(): Boolean = settings().let {
-        Platform.isWindows() && it.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS && !it.lowPerformance
+        it.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS && !it.lowPerformance
     }
 
     private fun palette(useDark: Boolean, glass: Boolean): Palette {

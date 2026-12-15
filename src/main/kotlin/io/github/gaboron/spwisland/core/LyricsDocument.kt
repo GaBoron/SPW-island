@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.core
 
-/** Playback snapshots keep the document's start/end order, including across Linux IPC. */
+/** Playback snapshots keep the document's start/end order. */
 internal fun List<LyricLine>.firstStartingAfter(position: Long): Int {
     var low = 0
     var high = size

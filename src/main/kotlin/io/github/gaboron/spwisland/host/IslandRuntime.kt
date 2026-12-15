@@ -4,23 +4,14 @@ package io.github.gaboron.spwisland.host
 
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import io.github.gaboron.spwisland.core.PlaybackTimeline
-import io.github.gaboron.spwisland.core.SpectrumMode
-import io.github.gaboron.spwisland.core.IslandBackgroundStyle
 import io.github.gaboron.spwisland.core.performance
 import io.github.gaboron.spwisland.core.PerformanceProfile
 import io.github.gaboron.spwisland.diagnostics.DiagnosticLatency
 import io.github.gaboron.spwisland.ui.*
 import io.github.gaboron.spwisland.platform.ProcessSpectrum
-import io.github.gaboron.spwisland.platform.LinuxProcessSpectrum
-import io.github.gaboron.spwisland.platform.SpectrumSource
 import io.github.gaboron.spwisland.ui.ComposeFontPickerWindow
-import com.sun.jna.Platform
-import io.github.gaboron.spwisland.remote.LinuxIslandProcess
-import io.github.gaboron.spwisland.remote.LinuxUiLifecycle
 import javax.swing.SwingUtilities
 import io.github.gaboron.spwisland.diagnostics.IslandLog
-import io.github.gaboron.spwisland.platform.LinuxHelper
-import java.util.concurrent.atomic.AtomicBoolean
 
 class IslandRuntime : AutoCloseable {
     val timeline = PlaybackTimeline()
@@ -68,35 +59,27 @@ class IslandRuntime : AutoCloseable {
         IslandLog.event("playback", "lyrics.document_changed", mapOf("lines" to lines.size))
         timeline.lyricsChanged(lines)
     }
-    private val ui: IslandUiLifecycle? = if (Platform.isLinux()) null else IslandUiLifecycle(::createWindow, ::report)
-    private val linuxWindow = if (Platform.isLinux()) LinuxUiLifecycle({
-        LinuxIslandProcess(external, settings, playbackActions(), ::report, spectrum,
-            hostPlayerForeground = { playerVisibility?.hidden == true })
-    }, ::report) else null
-    private val spectrum: SpectrumSource = if (Platform.isLinux()) LinuxProcessSpectrum()
-        else ProcessSpectrum(::notifySpectrumFallback)
+    private val ui = IslandUiLifecycle(::createWindow, ::report)
+    private val spectrum = ProcessSpectrum(::notifySpectrumFallback)
     @Volatile private var closed = false
     @Volatile private var playerVisibility: HostPlayerVisibility? = null
-    private val desktopSetupRunning = AtomicBoolean()
-    private val glassRefreshStarted = AtomicBoolean()
-    @Volatile private var desktopSetupThread: Thread? = null
     private val settings = IslandLog.timed("runtime.settings.construct") {
         HostSettings(WorkshopApi.manager.createConfigManager()) {
             applyRuntimeSettings()
-            if (!closed) ui?.reload()
+            if (!closed) ui.reload()
         }
     }
-    private val fontPicker = if (Platform.isWindows()) ComposeFontPickerWindow({ selection ->
+    private val fontPicker = ComposeFontPickerWindow({ selection ->
         safely {
             settings.setFont(selection.family, selection.weight)
         }
-    }, ::report) else null
+    }, ::report)
     private val shortcut = IslandShortcut { safely { settings.set("enabled", !settings.read().enabled) } }
     private val volume = HostVolumeControl(::report)
     private val playbackMode = HostPlaybackMode({ settings.read() }, { external.current == null },
         timeline::playbackModeChanged, ::report)
     fun start() {
-        playerVisibility = HostPlayerVisibility({ settings.read() }) { if (!closed) ui?.reload() }
+        playerVisibility = HostPlayerVisibility({ settings.read() }) { if (!closed) ui.reload() }
             .also { it.refresh() }
         IslandLog.timed("runtime.settings.apply") { applyRuntimeSettings() }
         IslandLog.timed("runtime.shortcut.register") { shortcut.start() }
@@ -104,9 +87,7 @@ class IslandRuntime : AutoCloseable {
         external.start()
         playbackMode.refresh()
         IslandLog.timed("runtime.ui.enqueue") {
-            if (Platform.isLinux()) {
-                linuxWindow?.start()
-            } else ui?.start()
+            ui.start()
         }
     }
     private fun createWindow(): IslandWindow = IslandWindow(external, settings, playbackActions(), ::report,
@@ -161,32 +142,6 @@ class IslandRuntime : AutoCloseable {
         playbackMode.refresh()
         diagnosticProfile = current.performance
         IslandLog.cadence(current.performance.diagnosticSampleIntervalNs, current.performance.performanceReportIntervalNs)
-        // The in-process window owns capture demand. Linux sends levels to a separate UI JVM.
-        if (Platform.isLinux()) {
-            spectrum.setEnabled(current.enabled && current.performance.spectrumMode == SpectrumMode.LIVE &&
-                current.sideContent.showsSpectrum && external.snapshot().playing)
-        }
-        // Startup-only synchronization follows the same disabled/low-performance gate as rendering.
-        if (!closed && Platform.isLinux() && current.enabled && current.performance.renderLiquidGlass &&
-            current.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS &&
-            System.getenv("XDG_CURRENT_DESKTOP").orEmpty().split(':').any {
-                it.equals("GNOME", true) || it.equals("KDE", true) && System.getenv("XDG_SESSION_TYPE") == "wayland"
-            } &&
-            glassRefreshStarted.compareAndSet(false, true)) {
-            if (desktopSetupRunning.compareAndSet(false, true)) {
-                IslandLog.thread("SPW Island compositor renderer sync") {
-                    try {
-                        if (!closed) safely("compositor.renderer.sync") {
-                            val message = LinuxHelper.refreshCompositorGlass()
-                            if (!closed && message != null)
-                                WorkshopApi.ui.toast(message, WorkshopApi.Ui.ToastType.Warning)
-                        }
-                    } finally { desktopSetupThread = null; desktopSetupRunning.set(false) }
-                }.also { desktopSetupThread = it }.start()
-            } else {
-                glassRefreshStarted.set(false)
-            }
-        }
     }
     fun recover() = safely("window.recover") {
         settings.set("auto_hide_on_hover", false); settings.set("click_through", false)
@@ -195,48 +150,13 @@ class IslandRuntime : AutoCloseable {
         IslandLog.event("window", "recovery.settings_applied", mapOf(
             "source" to "spw_settings", "presentationVerified" to false))
     }
-    fun installGnomePointer() = installGnomeSupport("pointer")
-    fun installGnomeGlass() = installGnomeSupport("glass")
-
-    private fun installGnomeSupport(kind: String) {
-        if (closed) return
-        if (!Platform.isLinux()) {
-            WorkshopApi.ui.toast("此安装入口仅用于 Linux 桌面。", WorkshopApi.Ui.ToastType.Warning)
-            return
-        }
-        if (!desktopSetupRunning.compareAndSet(false, true)) {
-            WorkshopApi.ui.toast("桌面支持正在安装，请稍候。", WorkshopApi.Ui.ToastType.Warning)
-            return
-        }
-        IslandLog.thread("SPW Island desktop setup") {
-            try {
-                safely("desktop.install.$kind") {
-                    if (closed) return@safely
-                    val kdeSetup = kind == "glass" && System.getenv("XDG_CURRENT_DESKTOP").orEmpty()
-                        .split(':').any { it.equals("KDE", true) }
-                    val progress = when {
-                        kdeSetup -> "正在安装 KDE 液态玻璃支持，请稍候。"
-                        kind == "glass" -> "正在安装 GNOME 液态玻璃支持，请稍候。"
-                        else -> "正在安装 GNOME 悬停隐藏支持，请稍候。"
-                    }
-                    WorkshopApi.ui.toast(progress, WorkshopApi.Ui.ToastType.Warning)
-                    val message = if (kind == "glass") LinuxHelper.installCompositorGlass() else LinuxHelper.installGnomeSupport(kind)
-                    if (!closed) WorkshopApi.ui.toast(message, WorkshopApi.Ui.ToastType.Warning)
-                }
-            } finally {
-                desktopSetupThread = null
-                desktopSetupRunning.set(false)
-                if (!closed) applyRuntimeSettings()
-            }
-        }.also { desktopSetupThread = it }.start()
-    }
     fun resetSettings() = safely { settings.resetAll() }
     fun about() {
         if (closed) return
-        linuxWindow?.about() ?: ui?.about()
+        ui.about()
     }
     fun chooseFont() {
-        if (!closed) fontPicker?.show(settings.read())
+        if (!closed) fontPicker.show(settings.read())
     }
 
     fun openSource() = openProjectLink(ProjectLinks::openSource)
@@ -267,10 +187,9 @@ class IslandRuntime : AutoCloseable {
     override fun close() {
         if (closed) return
         closed = true
-        desktopSetupThread?.interrupt()
         positionLatency.close(); lineLatency.close()
-        ui?.close()
-        listOfNotNull(playbackMode, external, playerVisibility, shortcut, volume, linuxWindow, fontPicker, metadata, settings, spectrum).forEach { resource ->
+        ui.close()
+        listOfNotNull(playbackMode, external, playerVisibility, shortcut, volume, fontPicker, metadata, settings, spectrum).forEach { resource ->
             try { IslandLog.timed("runtime.close.${resource.javaClass.simpleName}") { resource.close() } } catch (error: Throwable) {
                 IslandLog.failure("IslandRuntime", "caught.error", error); report(error) }
         }
