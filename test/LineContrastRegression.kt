@@ -63,6 +63,14 @@ private fun checkGlassProgress() {
                         check(material(.2f, 0f) === initial)
                         val filled = material(.2f, 1f)
                         check(filled !== initial && material(.3f, 1f) !== filled)
+                        // During fade-out, 2% still uploads one alpha step. At 1.9% it rounds to zero.
+                        val fading = material(.3f, .020f)
+                        val lastVisible = material(.4f, .020f)
+                        check(lastVisible !== fading)
+                        val invisible = material(.4f, .019f)
+                        check(invisible !== lastVisible)
+                        check(material(.5f, .019f) === invisible && material(.6f, 0f) === invisible)
+                        check(material(.6f, .020f) !== invisible)
                         val tinted = material(.3f, 1f, 75)
                         check(material(.3f, 1f, 50) !== tinted)
                     }
