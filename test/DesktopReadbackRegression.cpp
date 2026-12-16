@@ -97,6 +97,26 @@ int main() try {
     require(submit(1), "initial submit");
     receive(1);
     auto first = frame.snapshot;
+    // A reservation is single-use. Hold its result across another reservation,
+    // a change of aspect ratio, and a reset before the next submit.
+    require(submit(110), "stable size");
+    receive(110);
+    capture.prepareNext();
+    require(submit(111), "prepared submit");
+    receive(111);
+    auto retained = frame.snapshot;
+    const RECT reshaped{0, 0, 512, 480};
+    require(submit(112, reshaped), "discard mismatched reservation");
+    receive(112);
+    verify(consumer.get(), frame.snapshot.get(), 512, 480, 112);
+    require(submit(113, reshaped), "repeat changed size");
+    receive(113);
+    capture.reset();
+    require(submit(114), "submit after reservation reset");
+    receive(114);
+    verify(consumer.get(), retained.get(), 961, 256, 111);
+    verify(consumer.get(), frame.snapshot.get(), 961, 256, 114);
+
     for (int n = 2; n <= 92; n += 3) {
         require(submit(n) && submit(n+1) && submit(n+2) && !submit(0), "slot capacity");
         receive(n+2);

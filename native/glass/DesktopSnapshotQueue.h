@@ -5,6 +5,7 @@
 #include <winrt/base.h>
 #include <algorithm>
 #include <cstdint>
+#include <utility>
 
 // Skiko does not expose a completion fence for its asynchronous image snapshot.
 // Give it a write-once resource. Only this queue reads the reusable shared texture.
@@ -20,6 +21,9 @@ class DesktopSnapshotQueue {
     // lease ends. A retained snapshot keeps its backing heap alive independently.
     winrt::com_ptr<ID3D12Heap> page;
     UINT64 offset = 0, capacity = 0;
+    D3D12_RESOURCE_DESC previous{};
+    winrt::com_ptr<ID3D12Resource> prepared;
+    bool stableSize = false;
     static D3D12_HEAP_PROPERTIES properties() {
         D3D12_HEAP_PROPERTIES props{};
         props.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -84,10 +88,20 @@ public:
     ID3D12Device* consumer() const { return device.get(); }
     ID3D12Fence* completion() const { return copied.get(); }
 
-    // After publishing the last frame in a batch, use the idle time before
-    // the next capture. Failure is retried by allocate() on actual demand.
+    // Only called after publishing the last completed frame in a batch.
     void prepareNext() noexcept {
-        if (!page && capacity) newPage();
+        // Only pre-create a placed resource for a stable crop. Committed
+        // allocations have no page budget and stay strictly demand-driven.
+        if (!capacity || prepared) return;
+        if (!page && FAILED(newPage())) return;
+        if (!stableSize) return;
+        try {
+            prepared = allocate(previous);
+        } catch (...) {
+            // No commands reference this reservation. Keep normal submission
+            // responsible for reporting a persistent allocation failure.
+            prepared = nullptr;
+        }
     }
 
     // Called only on reset or teardown on the worker. Never free an in-flight allocator.
@@ -101,12 +115,21 @@ public:
             FAILED(copied->SetEventOnCompletion(lastSignal, nullptr))) {
             while (copied->GetCompletedValue() < lastSignal) Sleep(1);
         }
+        prepared = nullptr;
+        previous = {};
+        stableSize = false;
         page = nullptr;
         capacity = 0;
     }
 
     void submit(Copy& copy, ID3D12Resource* source, uint64_t sequence) {
-        copy.snapshot = allocate(source->GetDesc());
+        // All sources are single-mip, single-sample BGRA textures from
+        // DesktopSharedTexture. A reservation has never been written or leased.
+        const auto desc = source->GetDesc();
+        stableSize = previous.Width == desc.Width && previous.Height == desc.Height;
+        previous = desc;
+        if (!stableSize) prepared = nullptr;
+        copy.snapshot = prepared ? std::move(prepared) : allocate(desc);
         constexpr auto type = D3D12_COMMAND_LIST_TYPE_COPY;
         if (!copy.allocator) {
             winrt::check_hresult(device->CreateCommandAllocator(type, IID_PPV_ARGS(copy.allocator.put())));
