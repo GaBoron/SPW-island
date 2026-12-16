@@ -55,11 +55,22 @@ internal object IslandGlassShaders {
         }
     """
 
-    // Separate the sharp refracted rim from the soft center; wavelengths follow the local normal.
-    const val LENS = """
+    const val DESKTOP_COORDINATES = """
+        uniform float2 deviceScale;
+        uniform float2 captureOffset;
+
+        float2 desktop(float2 coord) {
+            return coord * deviceScale + captureOffset;
+        }
+
         uniform shader content;
         uniform shader transitionContent;
         uniform shader edgeContent;
+    """
+
+    // Separate the sharp refracted rim from the soft center; wavelengths follow the local normal.
+    const val LENS = """
+        $DESKTOP_COORDINATES
         uniform float blurTransitionHeight;
         uniform float refractionHeight;
         uniform float refractionAmount;
@@ -71,14 +82,14 @@ internal object IslandGlassShaders {
             float band = max(refractionHeight, 0.0001);
             float transition = max(blurTransitionHeight, band);
             if (depth >= transition) {
-                return content.eval(coord);
+                return content.eval(desktop(coord));
             }
             float blurT = clamp(depth / transition, 0.0, 1.0);
             half centerBlend = half(smoothstep(0.25, 1.0, blurT));
             // Once both ramps have reached the undistorted middle layer, the normal
             // and all three dispersed edge samples have zero influence.
             if (depth >= band && blurT >= 0.6) {
-                return mix(transitionContent.eval(coord), content.eval(coord), centerBlend);
+                return mix(transitionContent.eval(desktop(coord)), content.eval(desktop(coord)), centerBlend);
             }
             float t = clamp(depth / band, 0.0, 1.0);
             float rim = 1.0 - t;
@@ -89,17 +100,17 @@ internal object IslandGlassShaders {
             // Separation depends on rim depth, never x*y or the signed displacement.
             // It stays present on both center axes and fades smoothly toward the interior.
             float2 dispersedCoord = grad * (0.5 * chromaticSpread * (1.0 - smoothstep(0.0, 1.0, t)));
-            half4 red = edgeContent.eval(refractedCoord - dispersedCoord);
-            half4 green = edgeContent.eval(refractedCoord);
-            half4 blue = edgeContent.eval(refractedCoord + dispersedCoord);
+            half4 red = edgeContent.eval(desktop(refractedCoord - dispersedCoord));
+            half4 green = edgeContent.eval(desktop(refractedCoord));
+            half4 blue = edgeContent.eval(desktop(refractedCoord + dispersedCoord));
             half4 color = half4(red.r, green.g, blue.b, green.a);
             // Overlapping blur ramps bridge the clear rim and soft center beyond the lens band.
             // All layers share the same refraction coordinates to avoid a double-image boundary.
             half middleBlend = half(smoothstep(0.0, 0.6, blurT));
-            half4 middle = transitionContent.eval(refractedCoord);
+            half4 middle = transitionContent.eval(desktop(refractedCoord));
             half4 rimColor = mix(color, middle, middleBlend);
             if (blurT <= 0.25) return rimColor;
-            return mix(rimColor, content.eval(refractedCoord), centerBlend);
+            return mix(rimColor, content.eval(desktop(refractedCoord)), centerBlend);
         }
     """
 
@@ -130,16 +141,6 @@ internal object IslandGlassShaders {
             float t = clamp(dot(coord - start, edge) / max(dot(edge, edge), 0.000001), 0.0, 1.0);
             half distance = half(clamp(length(coord - start - t * edge) / $DISTANCE_RANGE, 0.0, 1.0));
             return half4(distance, distance, distance, 1.0);
-        }
-    """
-
-    // Map logical coordinates to physical texels independently of the consuming canvas.
-    const val DESKTOP_COORDINATES = """
-        uniform shader image;
-        uniform float2 deviceScale;
-        uniform float2 captureOffset;
-        half4 main(float2 coord) {
-            return image.eval(coord * deviceScale + captureOffset);
         }
     """
 

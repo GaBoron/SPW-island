@@ -11,22 +11,15 @@ internal class IslandGlassImage : AutoCloseable {
     private var region: IRect? = null
     private val sampling = FilterMipmap(FilterMode.LINEAR, MipmapMode.NONE)
     private var source: WindowsDesktopBackdrop.Pixels? = null
-    private var scale = 0f to 0f
-    private var filterScale: Pair<Float, Float>? = null
+    private var scaleX = 0f
+    private var scaleY = 0f
+    private var offsetX = 0f
+    private var offsetY = 0f
     private val blurFilters = mutableMapOf<Float, ImageFilter>()
     private var image: Image? = null
     private var filtered: Shader? = null
     private var filteredTransition: Shader? = null
     private var filteredEdge: Shader? = null
-    private var effect: RuntimeEffect? = null
-    private var builder: RuntimeShaderBuilder? = null
-    private var mappingKey: Any? = null
-    var shader: Shader? = null
-        private set
-    var edgeShader: Shader? = null
-        private set
-    var transitionShader: Shader? = null
-        private set
     var generation = 0L
         private set
 
@@ -51,44 +44,34 @@ internal class IslandGlassImage : AutoCloseable {
                target: ((Int, Int) -> Surface?)? = null) {
         val pixels = sample.pixels
         val output = if (bounds != null && target != null) filterRegion(sample, bounds) else null
-        if (source !== pixels || scale != (sample.scaleX to sample.scaleY) || region != output) {
+        val nextX = sample.islandX - pixels.x - (output?.left ?: 0)
+        val nextY = sample.islandY - pixels.y - (output?.top ?: 0)
+        val dpiChanged = scaleX != sample.scaleX || scaleY != sample.scaleY
+        if (source !== pixels || dpiChanged || region != output) {
+            if (dpiChanged) releaseFilters()
             val surface = output?.let { target?.invoke(it.width, it.height) }
             surface.use { upload(sample, it, output) }
+            scaleX = sample.scaleX
+            scaleY = sample.scaleY
             region = output
-        }
-        val offsetX = sample.islandX - pixels.x - (output?.left ?: 0)
-        val offsetY = sample.islandY - pixels.y - (output?.top ?: 0)
-        val nextKey = listOf(pixels, sample.scaleX, sample.scaleY, offsetX, offsetY)
-        if (mappingKey == nextKey) return
-        val program = builder ?: run {
-            val compiled = RuntimeEffect.makeForShader(IslandGlassShaders.DESKTOP_COORDINATES)
-            effect = compiled
-            RuntimeShaderBuilder(compiled).also { builder = it }
-        }
-        program.child("image", checkNotNull(filtered))
-        program.uniform("deviceScale", sample.scaleX, sample.scaleY)
+        } else if (offsetX == nextX && offsetY == nextY) return
+        offsetX = nextX
+        offsetY = nextY
+        generation++
+    }
+
+    // Resolve logical-to-physical coordinates once in the lens program. All three
+    // sampled layers use the same crop, including when only the window moves.
+    fun bind(program: RuntimeShaderBuilder) {
+        program.child("content", checkNotNull(filtered))
+        program.child("transitionContent", checkNotNull(filteredTransition))
+        program.child("edgeContent", checkNotNull(filteredEdge))
+        program.uniform("deviceScale", scaleX, scaleY)
         program.uniform("captureOffset", offsetX, offsetY)
-        val next = program.makeShader()
-        val nextTransition = try {
-            program.child("image", checkNotNull(filteredTransition))
-            program.makeShader()
-        } catch (error: Throwable) { next.close(); throw error }
-        val nextEdge = try {
-            program.child("image", checkNotNull(filteredEdge))
-            program.makeShader()
-        } catch (error: Throwable) { nextTransition.close(); next.close(); throw error }
-        transitionShader?.close(); transitionShader = nextTransition
-        edgeShader?.close(); edgeShader = nextEdge
-        shader?.close(); shader = next; mappingKey = nextKey; generation++
     }
 
     private fun upload(sample: WindowsDesktopBackdrop.Sample, surface: Surface?, output: IRect?) {
         val pixels = sample.pixels
-        val nextScale = sample.scaleX to sample.scaleY
-        if (filterScale != nextScale) {
-            releaseFilters()
-            filterScale = nextScale
-        }
         val owned = if (pixels.texture == null) Image.makeRaster(ImageInfo(pixels.width, pixels.height,
             ColorType.BGRA_8888, ColorAlphaType.OPAQUE), checkNotNull(pixels.data), pixels.width * 4) else null
         val nextImage = pixels.texture ?: checkNotNull(owned)
@@ -105,8 +88,6 @@ internal class IslandGlassImage : AutoCloseable {
         filteredTransition = nextTransition
         filtered = nextShader; filteredEdge = nextEdge; image = owned
         source = pixels
-        scale = nextScale
-        mappingKey = null
     }
 
     private fun filter(image: Image, sample: WindowsDesktopBackdrop.Sample, surface: Surface?,
@@ -151,19 +132,14 @@ internal class IslandGlassImage : AutoCloseable {
     private fun releaseFilters() {
         blurFilters.values.forEach(ImageFilter::close)
         blurFilters.clear()
-        filterScale = null
     }
 
     override fun close() {
-        shader?.close(); shader = null
-        edgeShader?.close(); edgeShader = null
-        transitionShader?.close(); transitionShader = null
         filtered?.close(); filtered = null
         filteredTransition?.close(); filteredTransition = null
         filteredEdge?.close(); filteredEdge = null
         releaseFilters()
         image?.close(); image = null; source = null
-        builder?.close(); builder = null
-        effect?.close(); effect = null; mappingKey = null
+        region = null
     }
 }

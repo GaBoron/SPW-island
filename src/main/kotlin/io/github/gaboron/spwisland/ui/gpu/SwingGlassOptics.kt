@@ -41,9 +41,7 @@ internal class SwingGlassOptics : AutoCloseable {
             val halfW = bounds.width / 2f
             val halfH = bounds.height / 2f
             val radius = minOf(arc.toFloat() / 2f, halfW, halfH)
-            lens.child("content", checkNotNull(background.shader))
-            lens.child("transitionContent", checkNotNull(background.transitionShader))
-            lens.child("edgeContent", checkNotNull(background.edgeShader))
+            background.bind(lens)
             lens.uniform("center", cx, cy); lens.uniform("halfSize", halfW, halfH)
             lens.uniform("cornerRadius", radius)
             lens.uniform("refractionHeight", IslandGlassShaders.LENS_HEIGHT)

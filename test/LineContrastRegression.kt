@@ -126,10 +126,17 @@ private fun checkGlassFrames() {
     val bounds = Rect.makeWH(120f, 48f)
     Surface.makeRasterN32Premul(640, 384).use { desktop ->
         Surface.makeRasterN32Premul(120, 48).use { target ->
-            fun render(shader: Shader?): ByteArray {
-                Paint().use { paint ->
-                    paint.shader = checkNotNull(shader)
-                    target.canvas.drawPaint(paint)
+            fun render(image: IslandGlassImage, layer: String): ByteArray {
+                val probe = IslandGlassShaders.DESKTOP_COORDINATES +
+                    "half4 main(float2 coord) { return $layer.eval(desktop(coord)); }"
+                RuntimeEffect.makeForShader(probe).use { effect ->
+                    RuntimeShaderBuilder(effect).use { program ->
+                        image.bind(program)
+                        Paint().use { paint ->
+                            program.makeShader().use { paint.shader = it }
+                            target.canvas.drawPaint(paint)
+                        }
+                    }
                 }
                 return Bitmap().use { bitmap ->
                     check(bitmap.allocN32Pixels(target.width, target.height))
@@ -157,12 +164,18 @@ private fun checkGlassFrames() {
                         cached.update(sample, bounds) { _, _ -> error("Repeated filter pass") }
                         IslandGlassImage().use { full ->
                             full.update(sample)
-                            val center = render(cached.shader)
+                            val center = render(cached, "content")
                             check(!center.contentEquals(previous))
                             previous = center
-                            check(center.contentEquals(render(full.shader)))
-                            check(render(cached.transitionShader).contentEquals(render(full.transitionShader)))
-                            check(render(cached.edgeShader).contentEquals(render(full.edgeShader)))
+                            check(center.contentEquals(render(full, "content")))
+                            for (layer in listOf("transitionContent", "edgeContent")) {
+                                check(render(cached, layer).contentEquals(render(full, layer)))
+                            }
+                            val moved = sample.copy(islandX = sample.islandX + 1f)
+                            cached.update(moved, bounds) { _, _ -> error("Moved inside the same tile") }
+                            full.update(moved)
+                            val shifted = render(cached, "content")
+                            check(!center.contentEquals(shifted) && shifted.contentEquals(render(full, "content")))
                         }
                     }
                 }

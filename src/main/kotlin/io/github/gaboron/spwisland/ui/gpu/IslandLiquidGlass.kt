@@ -19,10 +19,13 @@ internal class IslandLiquidGlass : AutoCloseable {
     private var paint: Paint? = null
     private var materialEffect: RuntimeEffect? = null
     private var materialBuilder: RuntimeShaderBuilder? = null
-    private var materialKey: Any? = null
+    private data class MaterialKey(val opacity: Int, val progress: Float, val shade: Int, val tint: Int)
+    private var materialKey: MaterialKey? = null
     var materialShader: Shader? = null
         private set
-    private var shaderKey: Any? = null
+    private var contourGeneration = -1L
+    private var backgroundGeneration = -1L
+    private var lensSize = 0f
     private var direct: DirectContext? = null
     private var deviceScale = 1f
     var failure: String? = null
@@ -47,16 +50,13 @@ internal class IslandLiquidGlass : AutoCloseable {
             else background.update(sample, bounds) { w, h ->
                 Surface.makeRenderTarget(context, true, ImageInfo(w, h, ColorType.BGRA_8888, ColorAlphaType.PREMUL))
             }
-            val nextKey = listOf(contour.generation, background.generation, nominalSize)
+            val geometryChanged = contourGeneration != contour.generation || lensSize != nominalSize
             val target = paint ?: Paint().apply { isAntiAlias = true }.also { paint = it }
-            if (shaderKey != nextKey) {
+            if (geometryChanged) {
                 program.child("contour", checkNotNull(contour.shader))
                 program.child("coverage", checkNotNull(contour.coverage))
                 program.uniform("fieldScale", sample.scaleX, sample.scaleY)
                 program.uniform("fieldOrigin", contour.originX, contour.originY)
-                program.child("content", checkNotNull(background.shader))
-                program.child("transitionContent", checkNotNull(background.transitionShader))
-                program.child("edgeContent", checkNotNull(background.edgeShader))
                 // Shared optics scale down only while the existing shape collapses.
                 val collapseScale = (minOf(bounds.width, bounds.height) / nominalSize.coerceAtLeast(.001f))
                     .coerceIn(.0001f, 1f)
@@ -64,8 +64,19 @@ internal class IslandLiquidGlass : AutoCloseable {
                 program.uniform("blurTransitionHeight", IslandGlassShaders.BLUR_TRANSITION_HEIGHT * collapseScale)
                 program.uniform("refractionAmount", -IslandGlassShaders.LENS_AMOUNT * collapseScale)
                 program.uniform("chromaticSpread", IslandGlassShaders.CHROMATIC_SPREAD * collapseScale)
+                contourGeneration = contour.generation
+                lensSize = nominalSize
+            }
+            val imageChanged = backgroundGeneration != background.generation
+            if (imageChanged) {
+                background.bind(program)
+                backgroundGeneration = background.generation
+            }
+            if (geometryChanged || imageChanged) {
                 val next = program.makeShader()
-                shader?.close(); shader = next; shaderKey = nextKey
+                shader?.close()
+                shader = next
+                materialKey = null
             }
             direct = context
             deviceScale = sample.scaleY
@@ -80,7 +91,7 @@ internal class IslandLiquidGlass : AutoCloseable {
         // With no visible fill, playback time does not change any material pixel.
         val shade = (25.5f * progressOpacity).roundToInt().coerceIn(0, 255)
         val progressX = if (shade == 0) 0f else width * progress
-        val nextKey = listOf(shaderKey, opacity, progressX, shade, surfaceColor)
+        val nextKey = MaterialKey(opacity, progressX, shade, surfaceColor)
         if (materialKey == nextKey) return checkNotNull(materialShader)
         val program = materialBuilder ?: run {
             val compiled = RuntimeEffect.makeForShader(IslandGlassShaders.MATERIAL)
@@ -123,6 +134,8 @@ internal class IslandLiquidGlass : AutoCloseable {
         highlight?.close(); highlight = null
         contour.close(); background.close()
         builder?.close(); builder = null
-        effect?.close(); effect = null; shaderKey = null
+        effect?.close(); effect = null
+        contourGeneration = -1L
+        backgroundGeneration = -1L
     }
 }
