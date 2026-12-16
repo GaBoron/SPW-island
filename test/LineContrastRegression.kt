@@ -43,11 +43,50 @@ internal fun checkLineContrast() {
     checkGlassFrames()
     checkGlassProgress()
     checkGlassContour()
+    checkPackedDistance()
     println("Glass material, lyric contrast reuse, scrolling and shader lifetime checks passed")
 }
 
-// Reused paints must produce the same distance field as an independent first draw,
-// even when a different curve takes over the same segment index.
+// Cross several batches, leave the closing edge in a partial batch and
+// check distances to all four sides independently of the shader implementation.
+private fun checkPackedDistance() {
+    val shape = java.awt.geom.Path2D.Double().apply {
+        moveTo(20.0, 20.0)
+        for (i in 1..80) lineTo(20.0 + i, 20.0)
+        lineTo(100.0, 60.0)
+        lineTo(20.0, 60.0)
+        closePath()
+    }
+    IslandGpuResources().use { resources ->
+        IslandGlassContour().use { contour ->
+            contour.update(resources.path(shape), shape, shape, 1f, 1f)
+            Surface.makeRasterN32Premul(160, 120).use { surface ->
+                Paint().use { paint ->
+                    paint.shader = contour.shader
+                    surface.canvas.drawPaint(paint)
+                }
+                Bitmap().use { bitmap ->
+                    check(bitmap.allocN32Pixels(surface.width, surface.height))
+                    check(surface.readPixels(bitmap, 0, 0))
+                    fun checkPoint(x: Int, y: Int, distance: Double, inside: Boolean) {
+                        val color = bitmap.getColor(x - contour.originX.toInt(), y - contour.originY.toInt())
+                        val red = color ushr 16 and 255
+                        val green = color ushr 8 and 255
+                        check(kotlin.math.abs(red - distance * 255 / IslandGlassShaders.DISTANCE_RANGE) <= 1)
+                        check(green == if (inside) 255 else 0)
+                    }
+                    checkPoint(68, 24, 4.5, true)
+                    checkPoint(94, 40, 5.5, true)
+                    checkPoint(63, 56, 3.5, true)
+                    checkPoint(19, 40, .5, false)
+                    checkPoint(0, 0, kotlin.math.hypot(19.5, 19.5), false)
+                }
+            }
+        }
+    }
+}
+
+// Changing tessellation and DPI must not leak segments from a prior contour.
 private fun checkGlassContour() {
     IslandGpuResources().use { resources ->
         IslandGlassContour().use { cached ->

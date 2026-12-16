@@ -37,7 +37,6 @@ internal class IslandGlassHighlight : AutoCloseable {
                 RuntimeShaderBuilder(compiled).also { builder = it }
             }
             program.child("contour", checkNotNull(contour.shader))
-            program.child("coverage", checkNotNull(contour.coverage))
             program.uniform("fieldScale", contour.scaleX, contour.scaleY)
             program.uniform("fieldOrigin", contour.originX, contour.originY)
             program.uniform("color", 1f, 1f, 1f, 1f)

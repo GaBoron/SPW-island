@@ -45,7 +45,7 @@ internal class IslandLiquidGlass : AutoCloseable {
                 effect = compiled
                 RuntimeShaderBuilder(compiled).also { builder = it }
             }
-            contour.update(path, shape, geometry, sample.scaleX, sample.scaleY)
+            contour.update(path, shape, geometry, sample.scaleX, sample.scaleY, context)
             if (context == null) background.update(sample)
             else background.update(sample, bounds) { w, h ->
                 Surface.makeRenderTarget(context, true, ImageInfo(w, h, ColorType.BGRA_8888, ColorAlphaType.PREMUL))
@@ -54,7 +54,6 @@ internal class IslandLiquidGlass : AutoCloseable {
             val target = paint ?: Paint().apply { isAntiAlias = true }.also { paint = it }
             if (geometryChanged) {
                 program.child("contour", checkNotNull(contour.shader))
-                program.child("coverage", checkNotNull(contour.coverage))
                 program.uniform("fieldScale", sample.scaleX, sample.scaleY)
                 program.uniform("fieldOrigin", contour.originX, contour.originY)
                 // Shared optics scale down only while the existing shape collapses.

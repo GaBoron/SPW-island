@@ -33,17 +33,17 @@ internal object IslandGlassShaders {
     // Every blur layer follows the lens coordinates, so reserve the combined optical footprint.
     const val CAPTURE_PADDING = LENS_AMOUNT + CHROMATIC_SPREAD / 2f + CENTER_BLUR_SIGMA * 3f + 2f
 
-    // Geometry adapter only. Both textures come from the existing animated silhouette.
+    // Geometry adapter only. Both channels come from the existing animated silhouette.
     private const val SHAPE = """
         uniform shader contour;
-        uniform shader coverage;
         uniform float2 fieldScale;
         uniform float2 fieldOrigin;
 
         float sdIsland(float2 coord) {
             float2 position = coord * fieldScale - fieldOrigin;
-            float distance = float(contour.eval(position).r) * $DISTANCE_RANGE;
-            return coverage.eval(position).a >= 0.5 ? -distance : distance;
+            half4 field = contour.eval(position);
+            float distance = float(field.r) * $DISTANCE_RANGE;
+            return field.g >= 0.5 ? -distance : distance;
         }
 
         float2 gradSdIsland(float2 coord) {
@@ -132,15 +132,26 @@ internal object IslandGlassShaders {
         }
     """
 
-    // A local geometry adapter, independent of the optical and color programs.
+    // One bounded draw per group. Larger groups expand the sampled area and
+    // increase the size of the unrolled fragment program.
+    const val SEGMENTS_PER_BATCH = 24
     const val SEGMENT_DISTANCE = """
-        uniform float4 segment;
+        uniform float4 segments[$SEGMENTS_PER_BATCH];
+
+        float distanceSquared(float2 coord, float4 segment) {
+            float2 edge = segment.zw - segment.xy;
+            float2 delta = coord - segment.xy;
+            float t = clamp(dot(delta, edge) / max(dot(edge, edge), 0.000001), 0.0, 1.0);
+            float2 nearest = delta - t * edge;
+            return dot(nearest, nearest);
+        }
+
         half4 main(float2 coord) {
-            float2 start = segment.xy;
-            float2 edge = segment.zw - start;
-            float t = clamp(dot(coord - start, edge) / max(dot(edge, edge), 0.000001), 0.0, 1.0);
-            half distance = half(clamp(length(coord - start - t * edge) / $DISTANCE_RANGE, 0.0, 1.0));
-            return half4(distance, distance, distance, 1.0);
+            float best = distanceSquared(coord, segments[0]);
+            for (int i = 1; i < $SEGMENTS_PER_BATCH; ++i) {
+                best = min(best, distanceSquared(coord, segments[i]));
+            }
+            return half4(half(min(sqrt(best) / $DISTANCE_RANGE, 1.0)), 0.0, 0.0, 1.0);
         }
     """
 

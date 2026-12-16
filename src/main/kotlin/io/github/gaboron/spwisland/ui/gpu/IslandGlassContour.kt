@@ -9,17 +9,16 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
-/** Cached segment distances and original Path coverage, separate from the optical programs. */
+/** Red holds unsigned distance and green holds the original path coverage. */
 internal class IslandGlassContour : AutoCloseable {
-    private var key: Any? = null
+    private var geometryKey: Any? = null
+    private var device: DirectContext? = null
     private var effect: RuntimeEffect? = null
     private var builder: RuntimeShaderBuilder? = null
-    private val edges = ArrayList<Edge>()
-    private var edgeCount = 0
+    private val segments = FloatArray(IslandGlassShaders.SEGMENTS_PER_BATCH * 4)
+    private val sampling = FilterMipmap(FilterMode.LINEAR, MipmapMode.NONE)
 
     var shader: Shader? = null
-        private set
-    var coverage: Shader? = null
         private set
     var originX = 0f
         private set
@@ -32,127 +31,129 @@ internal class IslandGlassContour : AutoCloseable {
     var generation = 0L
         private set
 
-    fun update(path: Path, shape: Shape, geometry: Any, scaleX: Float, scaleY: Float) {
-        val nextKey = listOf(geometry, scaleX, scaleY)
-        if (key == nextKey) return
+    fun update(path: Path, shape: Shape, geometry: Any, scaleX: Float, scaleY: Float,
+               context: DirectContext? = null) {
+        if (geometryKey == geometry && this.scaleX == scaleX && this.scaleY == scaleY && device === context) return
         val bounds = path.bounds
         val margin = IslandGlassShaders.DISTANCE_RANGE + 2f
         val x = floor((bounds.left - margin) * scaleX)
         val y = floor((bounds.top - margin) * scaleY)
-        val width = (ceil((bounds.right + margin) * scaleX) - x).coerceAtLeast(1f)
-        val height = (ceil((bounds.bottom + margin) * scaleY) - y).coerceAtLeast(1f)
+        val width = (ceil((bounds.right + margin) * scaleX) - x).toInt().coerceAtLeast(1)
+        val height = (ceil((bounds.bottom + margin) * scaleY) - y).toInt().coerceAtLeast(1)
         val program = builder ?: run {
             val compiled = RuntimeEffect.makeForShader(IslandGlassShaders.SEGMENT_DISTANCE)
             effect = compiled
             RuntimeShaderBuilder(compiled).also { builder = it }
         }
-        val next = record(width, height, x, y, scaleX, scaleY) { canvas ->
-            // Opaque gray data: DARKEN is the minimum of all segment distances.
-            // No stacked antialiased strokes or clipping alter those distances.
+        val next = field(context, width, height) { canvas ->
+            canvas.clear(Color.RED)
+            canvas.translate(-x, -y)
+            canvas.scale(scaleX, scaleY)
             Paint().use { paint ->
-                paint.color = Color.WHITE
-                canvas.drawPaint(paint)
-                edgeCount = 0
-                val iterator = shape.getPathIterator(null, .03 / max(scaleX, scaleY))
-                val point = DoubleArray(6)
-                var startX = 0f; var startY = 0f
-                var previousX = 0f; var previousY = 0f
-                while (!iterator.isDone) {
-                    when (iterator.currentSegment(point)) {
-                        PathIterator.SEG_MOVETO -> {
-                            startX = point[0].toFloat(); startY = point[1].toFloat()
-                            previousX = startX; previousY = startY
-                        }
-                        PathIterator.SEG_LINETO -> {
-                            val endX = point[0].toFloat(); val endY = point[1].toFloat()
-                            segment(canvas, program, previousX, previousY, endX, endY)
-                            previousX = endX; previousY = endY
-                        }
-                        PathIterator.SEG_CLOSE -> {
-                            segment(canvas, program, previousX, previousY, startX, startY)
-                            previousX = startX; previousY = startY
-                        }
+                paint.isAntiAlias = false
+                paint.blendMode = BlendMode.DARKEN
+                distances(canvas, paint, program, shape.getPathIterator(null, .03 / max(scaleX, scaleY)))
+                // PLUS writes the sign mask without disturbing the red minimum.
+                paint.shader = null
+                paint.blendMode = BlendMode.PLUS
+                paint.color = Color.GREEN
+                paint.isAntiAlias = true
+                canvas.drawPath(path, paint)
+            }
+        }
+        shader?.close()
+        shader = next
+        geometryKey = geometry
+        device = context
+        originX = x
+        originY = y
+        this.scaleX = scaleX
+        this.scaleY = scaleY
+        generation++
+    }
+
+    private fun distances(canvas: Canvas, paint: Paint, program: RuntimeShaderBuilder, path: PathIterator) {
+        val point = DoubleArray(6)
+        var startX = 0f
+        var startY = 0f
+        var x = 0f
+        var y = 0f
+        var used = 0
+        while (!path.isDone) {
+            val type = path.currentSegment(point)
+            val nextX = if (type == PathIterator.SEG_CLOSE) startX else point[0].toFloat()
+            val nextY = if (type == PathIterator.SEG_CLOSE) startY else point[1].toFloat()
+            if (type == PathIterator.SEG_MOVETO) {
+                startX = nextX
+                startY = nextY
+            } else {
+                val dx = nextX - x
+                val dy = nextY - y
+                if (dx * dx + dy * dy >= .000001f) {
+                    segments[used++] = x
+                    segments[used++] = y
+                    segments[used++] = nextX
+                    segments[used++] = nextY
+                    if (used == segments.size) {
+                        drawBatch(canvas, paint, program, used)
+                        used = 0
                     }
-                    iterator.next()
-                }
-                trimEdges(edgeCount)
-            }
-        }
-        val nextCoverage = try {
-            record(width, height, x, y, scaleX, scaleY) { canvas ->
-                Paint().use { paint ->
-                    paint.color = Color.WHITE
-                    // This mask chooses the sign, not the final visible antialiasing.
-                    paint.isAntiAlias = true
-                    canvas.drawPath(path, paint)
                 }
             }
-        } catch (error: Throwable) { next.close(); throw error }
-        shader?.close(); coverage?.close()
-        shader = next; coverage = nextCoverage; key = nextKey; generation++
-        originX = x; originY = y; this.scaleX = scaleX; this.scaleY = scaleY
+            x = nextX
+            y = nextY
+            path.next()
+        }
+        if (used > 0) drawBatch(canvas, paint, program, used)
     }
 
-    // A width transition often leaves one side unchanged. Keep only the previous
-    // contour's slots and compare actual endpoints even when tessellation changes.
-    private class Edge : AutoCloseable {
-        private val paint = Paint().apply {
-            color = Color.WHITE
-            isAntiAlias = false
-            blendMode = BlendMode.DARKEN
+    private fun drawBatch(canvas: Canvas, paint: Paint, program: RuntimeShaderBuilder, used: Int) {
+        var left = segments[0]
+        var right = left
+        var top = segments[1]
+        var bottom = top
+        for (i in 2 until used step 2) {
+            left = min(left, segments[i])
+            right = max(right, segments[i])
+            top = min(top, segments[i + 1])
+            bottom = max(bottom, segments[i + 1])
         }
-        private var x1 = 0f
-        private var y1 = 0f
-        private var x2 = 0f
-        private var y2 = 0f
-        private var bounds: Rect? = null
+        // Repeating a real segment leaves the minimum unchanged, even after a
+        // longer previous frame. Zero padding would invent an edge at the origin.
+        for (i in used until segments.size) segments[i] = segments[i - 4]
+        program.uniform("segments", segments)
+        program.makeShader().use { paint.shader = it }
+        val pad = IslandGlassShaders.DISTANCE_RANGE + 1f
+        canvas.drawRect(Rect.makeLTRB(left - pad, top - pad, right + pad, bottom + pad), paint)
+    }
 
-        fun draw(canvas: Canvas, program: RuntimeShaderBuilder, x1: Float, y1: Float, x2: Float, y2: Float) {
-            if (bounds == null || this.x1 != x1 || this.y1 != y1 || this.x2 != x2 || this.y2 != y2) {
-                program.uniform("segment", x1, y1, x2, y2)
-                program.makeShader().use { paint.shader = it }
-                this.x1 = x1
-                this.y1 = y1
-                this.x2 = x2
-                this.y2 = y2
-                val range = IslandGlassShaders.DISTANCE_RANGE + 1f
-                bounds = Rect.makeLTRB(min(x1, x2) - range, min(y1, y2) - range,
-                    max(x1, x2) + range, max(y1, y2) + range)
+    private inline fun field(context: DirectContext?, width: Int, height: Int, draw: (Canvas) -> Unit): Shader {
+        if (context == null) {
+            return PictureRecorder().use { recorder ->
+                draw(recorder.beginRecording(Rect.makeWH(width.toFloat(), height.toFloat())))
+                recorder.finishRecordingAsPicture().use {
+                    it.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, FilterMode.LINEAR)
+                }
             }
-            canvas.drawRect(checkNotNull(bounds), paint)
         }
-
-        override fun close() = paint.close()
-    }
-
-    private fun trimEdges(size: Int) {
-        while (edges.size > size) edges.removeAt(edges.lastIndex).close()
-    }
-
-    private fun segment(canvas: Canvas, program: RuntimeShaderBuilder,
-                        x1: Float, y1: Float, x2: Float, y2: Float) {
-        if ((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1) < .000001f) return
-        if (edgeCount == edges.size) edges.add(Edge())
-        val edge = edges[edgeCount++]
-        edge.draw(canvas, program, x1, y1, x2, y2)
-    }
-
-    private inline fun record(width: Float, height: Float, x: Float, y: Float,
-                              scaleX: Float, scaleY: Float,
-                              draw: (Canvas) -> Unit): Shader = PictureRecorder().use { recorder ->
-        val canvas = recorder.beginRecording(Rect.makeWH(width, height))
-        canvas.translate(-x, -y); canvas.scale(scaleX, scaleY)
-        draw(canvas)
-        recorder.finishRecordingAsPicture().use { picture ->
-            picture.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, FilterMode.LINEAR)
+        // The lens, highlight and lyric contrast passes sample the same physical texels.
+        val info = ImageInfo(width, height, ColorType.RGBA_8888, ColorAlphaType.PREMUL)
+        return Surface.makeRenderTarget(context, true, info).use { target ->
+            draw(target.canvas)
+            target.makeImageSnapshot().use {
+                it.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, sampling)
+            }
         }
     }
 
     override fun close() {
-        trimEdges(0)
-        shader?.close(); shader = null
-        coverage?.close(); coverage = null
-        builder?.close(); builder = null
-        effect?.close(); effect = null; key = null
+        shader?.close()
+        shader = null
+        builder?.close()
+        builder = null
+        effect?.close()
+        effect = null
+        geometryKey = null
+        device = null
     }
 }
