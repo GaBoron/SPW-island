@@ -166,3 +166,12 @@ tasks.test {
     // Assertions execute above; there are no JUnit tests to discover.
     enabled = false
 }
+
+tasks.register<JavaExec>("glassBenchmark") {
+    group = "verification"
+    description = "Measure offline Direct3D glass frames and optionally write or compare reference PNGs"
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath + sourceSets["main"].compileClasspath
+    mainClass.set("io.github.gaboron.spwisland.ui.gpu.GlassBenchmark")
+    systemProperty("skiko.library.path", layout.buildDirectory.dir("resources/main/native/compose").get().asFile)
+}
