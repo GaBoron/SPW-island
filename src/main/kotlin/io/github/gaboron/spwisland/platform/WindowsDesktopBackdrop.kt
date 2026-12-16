@@ -28,7 +28,8 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
     data class Pixels(val serial: Long, val data: Data?, val texture: Image?, val x: Int, val y: Int,
                       val width: Int, val height: Int, val displayLeft: Int, val displayTop: Int,
                       val displayRight: Int, val displayBottom: Int)
-    data class Sample(val pixels: Pixels, val islandX: Float, val islandY: Float, val scaleX: Float, val scaleY: Float) {
+    data class Sample(val pixels: Pixels, val islandX: Float, val islandY: Float, val scaleX: Float, val scaleY: Float,
+                      val freshSourceNs: Long? = null) {
         /** Optical padding is logical; crop/display bounds and the tolerance are physical pixels. */
         fun covers(left: Float, top: Float, right: Float, bottom: Float, padding: Float): Boolean {
             val x1 = islandX + left * scaleX
@@ -137,6 +138,7 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
         return try {
             // A single native lock pairs the newest GPU texture with its crop and timestamps.
             var result = native.GlassSample(current, previousSerial ?: 0L, null, 0, metadata, gpuLease)
+            var sampledNs = System.nanoTime()
             for (attempt in 0 until 2) {
                 if (result != 2) break
                 val size = Math.multiplyExact(Math.multiplyExact(metadata[3].toInt(), metadata[4].toInt()), 4)
@@ -145,6 +147,7 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
                 try {
                     result = native.GlassSample(current, previousSerial ?: 0L, Pointer(next.writableData()),
                         size, metadata, gpuLease)
+                    sampledNs = System.nanoTime()
                     if (result == 1) {
                         replaceImage(next, null)
                     }
@@ -188,7 +191,10 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
                 val transport = if (it.texture != null) "GPU 共享纹理" else "CPU 中转"
                 status = GlassStatus(transport, gpuFallback.orEmpty(), gpuFallback != null,
                     updateRate, (metadata[7] + 500) / 1000)
-                Sample(it, metadata[5] + islandX * scaleX, metadata[6] + islandY * scaleY, scaleX, scaleY)
+                // Anchor the native QPC delta to the matching call before GPU import.
+                val sourceNs = if (it.serial != previousSerial && metadata[14] in 1..metadata[16])
+                    sampledNs - (metadata[16] - metadata[14]) * 100 else null
+                Sample(it, metadata[5] + islandX * scaleX, metadata[6] + islandY * scaleY, scaleX, scaleY, sourceNs)
             }
         } catch (error: Throwable) {
             IslandLog.failure("WindowsDesktopBackdrop", "caught.error", error); fail(error); null }

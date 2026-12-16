@@ -22,6 +22,7 @@ import java.awt.event.ComponentEvent
 internal class IslandGpuRenderer(private val owner: Window, private val surface: IslandSurface,
                                   private val report: (Throwable) -> Unit) : AutoCloseable {
     private var scene: IslandGpuScene? = null
+    private var presentation: GlassPresentationTiming? = null
     private var layer: SkiaLayer? = null
     private var input: IslandGpuInput? = null
     private var nativeInput: WindowsGpuInput? = null
@@ -41,6 +42,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
     fun diagnosticState(): Map<String, Any?> = mapOf(
         "requestedBackend" to requiredRenderApi,
         "requestedMode" to requestedMode,
+        "vsync" to layer?.properties?.isVsyncEnabled,
         "actualBackend" to (layer?.renderApi?.name ?: "Java2D"),
         "gpuActive" to active, "compatibilityMode" to failed,
         "layerDisplayable" to layer?.isDisplayable, "layerShowing" to layer?.isShowing,
@@ -63,15 +65,19 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
         try {
             SkikoRuntime.load()
             val painter = IslandGpuScene().also { scene = it }
-            val created = SkiaLayer(isVsyncEnabled = true, isVsyncFramelimitFallbackEnabled = true,
+            // The overlay already has a display clock and conflated capture wakes.
+            // Present(0) lets the compositor supersede queued frames on this flip chain.
+            val timing = GlassPresentationTiming().also { presentation = it }
+            val created = SkiaLayer(isVsyncEnabled = false, isVsyncFramelimitFallbackEnabled = true,
                 frameBuffering = FrameBuffering.DOUBLE,
-                renderApi = requiredRenderApi)
+                renderApi = requiredRenderApi, analytics = timing)
             layer = created
             val gpu = WindowsGpuTextureImport(created).also { textureImport = it }
             created.transparency = true
             created.isFocusable = false
             created.renderDelegate = SkikoRenderDelegate { canvas, _, _, _ ->
                 IslandLog.guard("IslandGpuRenderer", "SkikoRenderDelegate.callback_failed") {
+                    timing.sourceNs = null
                     val started = System.nanoTime()
                     try {
                         val paint = {
@@ -83,9 +89,11 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                                     canvas.scale(scale.scaleX.toFloat(), scale.scaleY.toFloat())
                                     canvas.translate(surface.island.x.toFloat(), surface.island.y.toFloat())
                                     val frame = surface.island.gpuFrame()
-                                    painter.paint(canvas, frame, surface.hoverFrame(), scale.scaleY,
-                                        backdrop?.sample(surface.island.x, surface.island.y,
-                                            scale.scaleX.toFloat(), scale.scaleY.toFloat()), gpu.context)
+                                    val sample = backdrop?.sample(surface.island.x, surface.island.y,
+                                        scale.scaleX.toFloat(), scale.scaleY.toFloat())
+                                    painter.paint(canvas, frame, surface.hoverFrame(), scale.scaleY, sample, gpu.context)
+                                    if (!painter.glassWaitingForCrop && painter.glassFailure == null)
+                                        timing.sourceNs = sample?.freshSourceNs
                                 }
                                 frames++
                             }
@@ -158,7 +166,10 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                                 surface.island.settings.performance.renderLiquidGlass) current.needRender()
                         } catch (error: Throwable) {
                             IslandLog.failure("IslandGpuRenderer", "caught.error", error); fallback(error) }
-                    }.also { backdrop = it }
+                    }.also {
+                        presentation?.resetInterval()
+                        backdrop = it
+                    }
                     // Capture the visible animated contour, not the much larger reserved backing canvas.
                     // 32 physical pixel tiles keep small layout changes from constantly resizing readback buffers.
                     val bounds = surface.hoverFrame().shape.bounds2D
@@ -205,6 +216,8 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
         layer = null; surface.gpuRedraw = null; surface.island.gpuDrawing = false
         previous?.let { if (it.isDisplayable && it.parent != null) surface.remove(it)
             else { if (it.parent != null) surface.remove(it); it.detach() } }
+        presentation?.close()
+        presentation = null
         textureImport = null
     }
 
