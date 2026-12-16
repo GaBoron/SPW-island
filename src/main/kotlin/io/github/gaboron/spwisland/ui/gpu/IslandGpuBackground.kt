@@ -16,7 +16,7 @@ internal class IslandGpuBackground(private val resources: IslandGpuResources) : 
         private set
 
     fun draw(canvas: Canvas, frame: IslandGpuFrame, shape: IslandHoverGeometry.Frame, palette: IslandPalette,
-             backdrop: WindowsDesktopBackdrop.Sample?): Boolean {
+             backdrop: WindowsDesktopBackdrop.Sample?, context: DirectContext?): Boolean {
         val path = resources.path(shape.shape)
         val duration = frame.snapshot.metadata.durationMs
         val progress = if (duration > 0) (frame.snapshot.positionMs.toDouble() / duration).coerceIn(0.0, 1.0) else 0.0
@@ -26,7 +26,7 @@ internal class IslandGpuBackground(private val resources: IslandGpuResources) : 
             frame.snapshot.status != PlaybackStatus.IDLE && frame.settings.performance.renderBackgroundProgress
         val liquid = attempted && glass.draw(canvas, path, shape.shape, shape.maskKey,
             (minOf(frame.width, frame.height) - 1f).coerceAtLeast(1f), checkNotNull(backdrop), frame.settings.opacity,
-            progress.toFloat(), if (fill) frame.progressOpacity.toFloat() else 0f, frame.width)
+            progress.toFloat(), if (fill) frame.progressOpacity.toFloat() else 0f, frame.width, context = context)
         waitingForCrop = attempted && !liquid && glass.failure == null
         drawMaterial(canvas, frame, shape, palette, path, progress, liquid, replace = attempted && !liquid)
         if (!liquid) canvas.drawPath(path, resources.stroke(0x13ffffff, 1f))

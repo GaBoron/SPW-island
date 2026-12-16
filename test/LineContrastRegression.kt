@@ -40,6 +40,7 @@ internal fun checkLineContrast() {
         }
     }
     check(created.all { it.isClosed })
+    checkGlassFrames()
     checkGlassProgress()
     checkGlassContour()
     println("Glass material, lyric contrast reuse, scrolling and shader lifetime checks passed")
@@ -115,6 +116,56 @@ private fun checkGlassProgress() {
                     }
                 }
                 recorder.finishRecordingAsPicture().close()
+            }
+        }
+    }
+}
+
+// Compare the bounded snapshot path with the full desktop picture on changing input.
+private fun checkGlassFrames() {
+    val bounds = Rect.makeWH(120f, 48f)
+    Surface.makeRasterN32Premul(640, 384).use { desktop ->
+        Surface.makeRasterN32Premul(120, 48).use { target ->
+            fun render(shader: Shader?): ByteArray {
+                Paint().use { paint ->
+                    paint.shader = checkNotNull(shader)
+                    target.canvas.drawPaint(paint)
+                }
+                return Bitmap().use { bitmap ->
+                    check(bitmap.allocN32Pixels(target.width, target.height))
+                    check(target.readPixels(bitmap, 0, 0))
+                    checkNotNull(bitmap.readPixels())
+                }
+            }
+            IslandGlassImage().use { cached ->
+                var previous: ByteArray? = null
+                repeat(6) { index ->
+                    desktop.canvas.clear(if (index % 2 == 0) Color.BLUE else Color.RED)
+                    Paint().use { paint ->
+                        paint.color = Color.WHITE
+                        desktop.canvas.drawCircle(252f + index * 9, 156f, 31f, paint)
+                    }
+                    desktop.makeImageSnapshot().use { image ->
+                        val pixels = WindowsDesktopBackdrop.Pixels(index + 1L, null, image,
+                            -640, 0, 640, 384, -640, 0, 0, 384)
+                        val scale = if (index < 3) 1f else 1.25f
+                        val sample = WindowsDesktopBackdrop.Sample(pixels, -448f + index * 4, 128f, scale, scale)
+                        cached.update(sample, bounds) { w, h ->
+                            check(w < image.width && h < image.height)
+                            Surface.makeRasterN32Premul(w, h)
+                        }
+                        cached.update(sample, bounds) { _, _ -> error("Repeated filter pass") }
+                        IslandGlassImage().use { full ->
+                            full.update(sample)
+                            val center = render(cached.shader)
+                            check(!center.contentEquals(previous))
+                            previous = center
+                            check(center.contentEquals(render(full.shader)))
+                            check(render(cached.transitionShader).contentEquals(render(full.transitionShader)))
+                            check(render(cached.edgeShader).contentEquals(render(full.edgeShader)))
+                        }
+                    }
+                }
             }
         }
     }

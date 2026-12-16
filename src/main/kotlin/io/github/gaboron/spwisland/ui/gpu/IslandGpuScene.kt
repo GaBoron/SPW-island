@@ -24,7 +24,7 @@ internal class IslandGpuScene : AutoCloseable {
             bounds.maxX.toFloat() + 1, bounds.maxY.toFloat() + 1), hover.opacity.toFloat()) {
             canvas.clipPath(resources.path(hover.shape), ClipMode.INTERSECT, true)
             val palette = IslandPalette.from(frame.settings, frame.snapshot.metadata.coverRgb)
-            val liquid = background.draw(canvas, frame, hover, palette, backdrop)
+            val liquid = background.draw(canvas, frame, hover, palette, backdrop, context)
             lyrics.adaptiveContrast.begin(if (liquid) background.materialShader else null,
                 canvas.localToDeviceAsMatrix33, context)
             resources.layer(canvas, Rect.makeXYWH(0f, hover.contentOffsetY.toFloat(), frame.width.toFloat(), frame.height.toFloat()),

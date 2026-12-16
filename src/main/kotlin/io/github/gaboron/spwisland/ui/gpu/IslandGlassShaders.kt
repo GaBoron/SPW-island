@@ -73,6 +73,13 @@ internal object IslandGlassShaders {
             if (depth >= transition) {
                 return content.eval(coord);
             }
+            float blurT = clamp(depth / transition, 0.0, 1.0);
+            half centerBlend = half(smoothstep(0.25, 1.0, blurT));
+            // Once both ramps have reached the undistorted middle layer, the normal
+            // and all three dispersed edge samples have zero influence.
+            if (depth >= band && blurT >= 0.6) {
+                return mix(transitionContent.eval(coord), content.eval(coord), centerBlend);
+            }
             float t = clamp(depth / band, 0.0, 1.0);
             float rim = 1.0 - t;
             // A finite slope at the outer rim avoids the circular profile's singular derivative.
@@ -88,12 +95,11 @@ internal object IslandGlassShaders {
             half4 color = half4(red.r, green.g, blue.b, green.a);
             // Overlapping blur ramps bridge the clear rim and soft center beyond the lens band.
             // All layers share the same refraction coordinates to avoid a double-image boundary.
-            float blurT = clamp(depth / transition, 0.0, 1.0);
             half middleBlend = half(smoothstep(0.0, 0.6, blurT));
-            half centerBlend = half(smoothstep(0.25, 1.0, blurT));
             half4 middle = transitionContent.eval(refractedCoord);
-            half4 center = content.eval(refractedCoord);
-            return mix(mix(color, middle, middleBlend), center, centerBlend);
+            half4 rimColor = mix(color, middle, middleBlend);
+            if (blurT <= 0.25) return rimColor;
+            return mix(rimColor, content.eval(refractedCoord), centerBlend);
         }
     """
 
@@ -127,7 +133,7 @@ internal object IslandGlassShaders {
         }
     """
 
-    // Explicit coordinates preserve the physical-size PictureShader cache tile.
+    // Map logical coordinates to physical texels independently of the consuming canvas.
     const val DESKTOP_COORDINATES = """
         uniform shader image;
         uniform float2 deviceScale;

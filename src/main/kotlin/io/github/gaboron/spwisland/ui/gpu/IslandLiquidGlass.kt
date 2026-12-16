@@ -29,7 +29,8 @@ internal class IslandLiquidGlass : AutoCloseable {
 
     fun draw(canvas: Canvas, path: Path, shape: Shape, geometry: Any, nominalSize: Float,
              sample: WindowsDesktopBackdrop.Sample, opacity: Int, progress: Float,
-             progressOpacity: Float, width: Int, surfaceColor: Int = 0xff000000.toInt()): Boolean {
+             progressOpacity: Float, width: Int, surfaceColor: Int = 0xff000000.toInt(),
+             context: DirectContext? = null): Boolean {
         if (failure != null) return false
         val bounds = path.bounds
         if (!sample.covers(bounds.left, bounds.top, bounds.right, bounds.bottom,
@@ -41,7 +42,10 @@ internal class IslandLiquidGlass : AutoCloseable {
                 RuntimeShaderBuilder(compiled).also { builder = it }
             }
             contour.update(path, shape, geometry, sample.scaleX, sample.scaleY)
-            background.update(sample)
+            if (context == null) background.update(sample)
+            else background.update(sample, bounds) { w, h ->
+                Surface.makeRenderTarget(context, true, ImageInfo(w, h, ColorType.BGRA_8888, ColorAlphaType.PREMUL))
+            }
             val nextKey = listOf(contour.generation, background.generation, nominalSize)
             val target = paint ?: Paint().apply { isAntiAlias = true }.also { paint = it }
             if (shaderKey != nextKey) {
