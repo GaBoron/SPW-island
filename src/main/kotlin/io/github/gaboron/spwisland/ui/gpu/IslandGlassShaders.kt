@@ -30,8 +30,10 @@ internal object IslandGlassShaders {
     const val LENS_AMOUNT = 52f
     const val CHROMATIC_SPREAD = 3.6f // Total distance between the red and blue samples.
     const val DISTANCE_RANGE = 32f
-    // Every blur layer follows the lens coordinates, so reserve the combined optical footprint.
-    const val CAPTURE_PADDING = LENS_AMOUNT + CHROMATIC_SPREAD / 2f + CENTER_BLUR_SIGMA * 3f + 2f
+    // Only the filter input needs the Gaussian footprint beyond the farthest
+    // refracted color sample. Keep a bilinear guard on the output at every DPI.
+    const val FILTER_OUTPUT_PADDING = LENS_AMOUNT + CHROMATIC_SPREAD / 2f + 2f
+    const val CAPTURE_PADDING = FILTER_OUTPUT_PADDING + CENTER_BLUR_SIGMA * 3f
 
     // Geometry adapter only. Both channels come from the existing animated silhouette.
     private const val SHAPE = """

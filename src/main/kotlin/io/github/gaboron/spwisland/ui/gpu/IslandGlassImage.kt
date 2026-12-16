@@ -29,7 +29,7 @@ internal class IslandGlassImage : AutoCloseable {
         val pixels = sample.pixels
         val x = sample.islandX - pixels.x
         val y = sample.islandY - pixels.y
-        val pad = IslandGlassShaders.CAPTURE_PADDING
+        val pad = IslandGlassShaders.FILTER_OUTPUT_PADDING
         fun start(value: Float) = maxOf(0, floor(value / 32).toInt() * 32)
         fun end(value: Float, limit: Int) = minOf(limit, ceil(value / 32).toInt() * 32)
         return IRect.makeLTRB(
