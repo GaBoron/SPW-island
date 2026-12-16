@@ -17,6 +17,8 @@ import kotlin.math.cos
  * Windows, JDK 25, Direct3D 12. Run gradlew glassBenchmark, optionally with
  * --args="record D:/temp/baseline" or --args="compare D:/temp/baseline".
  * Use an empty external directory and the same driver for both runs.
+ * Use --args="assess D:/temp/baseline" for non-identical algorithms. This reports
+ * RGB and temporal errors on visible pixels without weakening strict compare.
  * No desktop capture, window, music, Present or host. Source preparation and
  * pixel readback are outside the timed draw + synchronous GPU completion.
  */
@@ -28,7 +30,7 @@ object GlassBenchmark {
     }
 
     @JvmStatic fun main(args: Array<String>) {
-        require(args.isEmpty() || args.size == 2 && args[0] in setOf("record", "compare"))
+        require(args.isEmpty() || args.size == 2 && args[0] in setOf("record", "compare", "assess"))
         val directory = args.getOrNull(1)?.let(::File)
         val record = args.firstOrNull() == "record"
         if (record) require(checkNotNull(directory).mkdirs() || directory.list()?.isEmpty() == true)
@@ -36,7 +38,7 @@ object GlassBenchmark {
         DirectXOffscreenContext().use { device ->
             for (scene in Scene.entries) {
                 Run(device.directContext, scene).use { run ->
-                    if (directory != null) run.verify(directory, record)
+                    if (directory != null) run.verify(directory, args[0])
                     run.measure()
                 }
             }
@@ -106,7 +108,8 @@ object GlassBenchmark {
             context.flushAndSubmit(output, true)
         }
 
-        fun verify(directory: File, record: Boolean) {
+        fun verify(directory: File, mode: String) {
+            val difference = if (mode == "assess") GlassFrameDifference() else null
             var previous: ByteArray? = null
             repeat(cycle) { i ->
                 prepare(i)
@@ -122,9 +125,13 @@ object GlassBenchmark {
                 if (previous != null) check(previous.contentEquals(bytes) == (scene == Scene.STATIC))
                 previous = bytes
                 val file = File(directory, "$scene-$i.png")
-                if (record) file.writeBytes(bytes)
-                else check(bytes.contentEquals(file.readBytes())) { "Frame changed: $file" }
+                when {
+                    mode == "record" -> file.writeBytes(bytes)
+                    difference != null -> difference.add(file, bytes)
+                    else -> check(bytes.contentEquals(file.readBytes())) { "Frame changed: $file" }
+                }
             }
+            difference?.report(scene.name)
         }
 
         fun measure() {
