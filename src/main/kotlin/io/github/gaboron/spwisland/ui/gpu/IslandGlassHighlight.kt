@@ -3,6 +3,7 @@ package io.github.gaboron.spwisland.ui.gpu
 
 import org.jetbrains.skia.*
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.min
 
 /** Backdrop Highlight.Default: clipped blurred stroke in an independent PLUS layer. */
@@ -11,6 +12,10 @@ internal class IslandGlassHighlight : AutoCloseable {
     private var builder: RuntimeShaderBuilder? = null
     private var shader: Shader? = null
     private var key: Any? = null
+    private var cached: Image? = null
+    private var cachedContext: DirectContext? = null
+    private var cachedX = 0f
+    private var cachedY = 0f
     private val stroke = Paint().apply {
         isAntiAlias = true; mode = PaintMode.STROKE; strokeJoin = PaintStrokeJoin.ROUND
         color = Color.WHITE; setAlphaf(.5f)
@@ -20,10 +25,12 @@ internal class IslandGlassHighlight : AutoCloseable {
 
     init { stroke.maskFilter = blur }
 
-    fun draw(canvas: Canvas, path: Path, contour: IslandGlassContour, scale: Float) {
+    fun draw(canvas: Canvas, path: Path, contour: IslandGlassContour, scale: Float, context: DirectContext?) {
         val bounds = path.bounds
         val nextKey = contour.generation to scale
+        if (key == nextKey && context != null && drawCached(canvas, path, contour, context)) return
         if (key != nextKey) {
+            releaseImage()
             val program = builder ?: run {
                 val compiled = RuntimeEffect.makeForShader(IslandGlassShaders.HIGHLIGHT)
                 effect = compiled
@@ -51,7 +58,52 @@ internal class IslandGlassHighlight : AutoCloseable {
         } finally { canvas.restoreToCount(save) }
     }
 
+    // The highlight depends only on geometry. A moving contour uses the original
+    // layer; only a repeated contour pays for a retained GPU image.
+    private fun drawCached(canvas: Canvas, path: Path, contour: IslandGlassContour, context: DirectContext): Boolean {
+        val m = canvas.localToDeviceAsMatrix33.mat
+        if (m[0] != contour.scaleX || m[4] != contour.scaleY || m[1] != 0f || m[3] != 0f ||
+            m[6] != 0f || m[7] != 0f || m[8] != 1f) return false
+        val bounds = path.bounds
+        val left = floor((bounds.left - 1f) * m[0] + m[2])
+        val top = floor((bounds.top - 1f) * m[4] + m[5])
+        // Preserve fractional placement at non-integer DPI without resampling the image.
+        val x = m[2] - left
+        val y = m[5] - top
+        if (cachedContext !== context || x != cachedX || y != cachedY) {
+            val width = ceil((bounds.right + 1f) * m[0] + x).toInt()
+            val height = ceil((bounds.bottom + 1f) * m[4] + y).toInt()
+            val info = ImageInfo(width, height, ColorType.RGBA_8888, ColorAlphaType.PREMUL)
+            val next = Surface.makeRenderTarget(context, true, info).use { surface ->
+                val target = surface.canvas
+                target.clear(Color.TRANSPARENT)
+                target.translate(x, y)
+                target.scale(m[0], m[4])
+                target.clipPath(path, ClipMode.INTERSECT, true)
+                target.drawPath(path, stroke)
+                surface.makeImageSnapshot()
+            }
+            cached?.close()
+            cached = next
+            cachedContext = context
+            cachedX = x
+            cachedY = y
+        }
+        canvas.scoped {
+            canvas.resetMatrix()
+            canvas.drawImage(checkNotNull(cached), left, top, composite)
+        }
+        return true
+    }
+
+    private fun releaseImage() {
+        cached?.close()
+        cached = null
+        cachedContext = null
+    }
+
     override fun close() {
+        releaseImage()
         stroke.close(); composite.close(); blur.close()
         shader?.close(); shader = null
         builder?.close(); builder = null

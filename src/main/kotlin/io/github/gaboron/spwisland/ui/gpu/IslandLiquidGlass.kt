@@ -23,6 +23,7 @@ internal class IslandLiquidGlass : AutoCloseable {
     var materialShader: Shader? = null
         private set
     private var shaderKey: Any? = null
+    private var direct: DirectContext? = null
     private var deviceScale = 1f
     var failure: String? = null
         private set
@@ -66,6 +67,7 @@ internal class IslandLiquidGlass : AutoCloseable {
                 val next = program.makeShader()
                 shader?.close(); shader = next; shaderKey = nextKey
             }
+            direct = context
             deviceScale = sample.scaleY
             target.shader = material(opacity, progress, progressOpacity, width, surfaceColor)
             canvas.drawPath(path, target)
@@ -100,7 +102,7 @@ internal class IslandLiquidGlass : AutoCloseable {
         if (failure != null) return
         try {
             val renderer = highlight ?: IslandGlassHighlight().also { highlight = it }
-            renderer.draw(canvas, path, contour, deviceScale)
+            renderer.draw(canvas, path, contour, deviceScale, direct)
         } catch (error: Throwable) {
             IslandLog.failure("IslandLiquidGlass", "caught.error", error); disable(error) }
     }
@@ -112,6 +114,7 @@ internal class IslandLiquidGlass : AutoCloseable {
     }
 
     override fun close() {
+        direct = null
         paint?.close(); paint = null
         materialShader?.close(); materialShader = null
         materialBuilder?.close(); materialBuilder = null
