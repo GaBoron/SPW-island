@@ -43,7 +43,7 @@ SPW → host/ → core/ → ui/
 
 宿主 API 限于 `host/` 边界。SPW 回调应尽快返回；文件、音频和字形准备在有界后台任务中完成，Swing 操作回到所属 EDT。
 
-外部音源通过进程内 JMX 接入，可提供曲目、播放时钟、封面、歌词与受身份保护的控制。已进入 SPW 播放链路的来源也会通过播放回调和有界的媒体项核对自动识别。插件接入步骤、数据字段和生命周期见 [外部播放 API](https://github.com/GaBoron/SPW-Lyrics/blob/main/docs/external-playback-api.md)。
+外部音源通过进程内 JMX 接入，可提供曲目、播放时钟、封面、歌词与受身份保护的控制。已进入 SPW 播放链路的来源也会通过播放回调和有界的媒体项核对自动识别。音源可在快照发布 `playbackMode`（`sequential`、`repeatAll`、`repeatOne`、`shuffle`），并通过 `control(sessionId, trackRevision, uri, "mode", value)` 接收 0–3 的目标模式。未提供该字段时禁用外部模式切换。插件接入步骤、数据字段和生命周期见 [外部播放 API](https://github.com/GaBoron/SPW-Lyrics/blob/main/docs/external-playback-api.md)。
 
 `PerformanceProfile` 集中管理标准和低性能预算。渲染、采集和辅助进程须随隐藏、停用及关闭释放资源。诊断经 `IslandLog` 统一记录；日志清理保护活动文件，诊断导出不复制媒体、用户设置或宿主日志。
 

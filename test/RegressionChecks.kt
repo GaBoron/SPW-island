@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland
 
+import io.github.gaboron.spwisland.core.PlaybackMode
+import io.github.gaboron.spwisland.host.externalModes
 import io.github.gaboron.spwisland.core.PlaybackRateRegression
 import io.github.gaboron.spwisland.core.checkActiveLyrics
 import io.github.gaboron.spwisland.platform.checkDesktopCropRequests
@@ -11,6 +13,9 @@ import io.github.gaboron.spwisland.ui.gpu.checkLineContrast
 
 object RegressionChecks {
     @JvmStatic fun main(args: Array<String>) {
+        check(externalModes["unknown"] == null)
+        check(externalModes.keys.toList() == listOf("sequential", "repeatAll", "repeatOne", "shuffle"))
+        check(externalModes.values.toList() == PlaybackMode.entries)
         PlaybackRateRegression.main(args)
         checkActiveLyrics()
         checkDesktopCropRequests()

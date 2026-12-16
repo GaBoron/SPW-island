@@ -101,6 +101,7 @@ internal class ExternalPlaybackSession(
         if (previous?.identity != next.identity || previous.playing != next.playing) timeline.playingChanged(next.playing)
         timeline.positionChanged(next.currentPosition())
         timeline.externalPlaybackRate(next.playbackSpeed)
+        timeline.playbackModeChanged(next.playbackMode)
         val lyrics = client.lyrics(next)
         val revision = lyrics?.revision ?: -1L
         if (revision != lyricsRevision || next.durationMs != previous?.durationMs) {

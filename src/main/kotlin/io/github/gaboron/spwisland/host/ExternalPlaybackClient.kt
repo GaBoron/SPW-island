@@ -1,5 +1,6 @@
 package io.github.gaboron.spwisland.host
 
+import io.github.gaboron.spwisland.core.PlaybackMode
 import java.lang.management.ManagementFactory
 import java.net.HttpURLConnection
 import java.net.URI
@@ -23,6 +24,7 @@ internal class ExternalPlaybackClient {
         if (updated != 0L && System.nanoTime() - updated !in 0L..15_000_000_000L) return null
         ExternalPlayback(
             sourceName = name, activatedAtNanos = value.number("activatedAtNanos"),
+            playbackMode = externalModes[value.text("playbackMode")],
             provider = value.text("provider"), sessionId = value.text("sessionId"),
             revision = value.number("revision"), trackRevision = value.number("trackRevision"),
             uri = value.text("uri"), title = value.text("title"), artist = value.text("artist"),
@@ -85,12 +87,17 @@ internal class ExternalPlaybackClient {
     }
 }
 
+internal val externalModes = linkedMapOf(
+    "sequential" to PlaybackMode.SEQUENTIAL, "repeatAll" to PlaybackMode.REPEAT_ALL,
+    "repeatOne" to PlaybackMode.REPEAT_ONE, "shuffle" to PlaybackMode.SHUFFLE,
+)
+
 internal data class ExternalPlayback(
     val sourceName: ObjectName, val activatedAtNanos: Long,
     val provider: String, val sessionId: String, val revision: Long, val trackRevision: Long,
     val uri: String, val title: String, val artist: String, val album: String, val coverUrl: String,
     val durationMs: Long, val positionMs: Long, val sampledAtNanos: Long, val playing: Boolean,
-    val volumePercent: Int, val playbackSpeed: Double,
+    val volumePercent: Int, val playbackSpeed: Double, val playbackMode: PlaybackMode? = null,
 ) {
     val identity: String get() = listOf(sourceName.canonicalName, provider, sessionId, trackRevision.toString(), uri)
         .joinToString("") { "${it.length}:$it" }
