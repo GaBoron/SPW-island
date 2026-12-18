@@ -53,7 +53,9 @@ SPW → host/ → core/ → ui/
 
 ### 液态玻璃
 
-Windows 的 `WindowsDesktopBackdrop` 对接 `native/glass/` 中的原生桌面采样。GPU 路径按槽位复用同尺寸共享纹理。D3D12 复制队列等待 D3D11 写完，再复制到独立快照，完成后才能复用槽位。`WindowsGpuTextureImport` 只将快照交给 Skia。归还原生句柄时，Skia 可能仍在读取快照，因此每份快照只写一次。辅助窗口复用 `LiquidGlassSurface` 和 `SwingGlassMaterial`。
+Windows 的 `WindowsDesktopBackdrop` 对接 `native/glass/` 中的原生桌面采样。`DesktopDisplay` 按屏幕读取 HDR 状态和 SDR 白位。SDR 直接复制 BGRA8 裁片，HDR 采集线性 scRGB FP16，由 `DesktopToneMap` 在 D3D11 上将裁片映射到 sRGB 编码的 BGRA8。共享纹理、CPU 中转、玻璃材质和歌词对比度使用相同的颜色约定。
+
+GPU 路径按槽位复用同尺寸共享纹理。D3D12 复制队列等待 D3D11 写完，再复制到独立快照，完成后才能复用槽位。`WindowsGpuTextureImport` 只将快照交给 Skia。归还原生句柄时，Skia 可能仍在读取快照，因此每份快照只写一次。辅助窗口复用 `LiquidGlassSurface` 和 `SwingGlassMaterial`。
 
 ### 指针、托盘与音频
 

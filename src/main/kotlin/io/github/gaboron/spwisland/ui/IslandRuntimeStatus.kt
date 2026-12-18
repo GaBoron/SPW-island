@@ -57,6 +57,11 @@ internal object IslandRuntimeStatus {
             settings.lowPerformance -> "经典背景" to "低性能模式停用液态玻璃。"
             !settings.enabled -> "液态玻璃 · 待启用" to "显示词岛后开始桌面捕获。"
             fallback -> "经典背景" to "词岛液态玻璃需要 GPU 绘制。"
+            glass.hdrWhiteNits != null -> {
+                val mapping = if (glass.hdrWhiteNits == 0) "无法读取 SDR 白位，按 80 尼特映射。"
+                    else "HDR 后景已映射到 SDR，白位 ${glass.hdrWhiteNits} 尼特。"
+                "液态玻璃 · HDR · ${glass.summary}" to (mapping + glass.detail)
+            }
             else -> "液态玻璃 · ${glass.summary}" to glass.detail
         }
         val capturing = settings.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS &&

@@ -193,7 +193,7 @@
             "liquid_glass"
           ],
           "default_value": "classic",
-          "summary": "需要 Windows 11 SDR。低性能模式下不可用。"
+          "summary": "液态玻璃需要 Windows 11 和 GPU 绘制，支持 SDR 与 HDR。低性能模式下使用经典背景。"
         },
         {
           "type": "seekbar",

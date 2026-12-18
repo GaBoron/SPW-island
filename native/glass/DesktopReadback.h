@@ -12,11 +12,14 @@
 #include "DesktopSharedTexture.h"
 #include "DesktopSnapshotQueue.h"
 #include "DesktopCropChanges.h"
+#include "DesktopDisplay.h"
+#include "DesktopToneMap.h"
 
 // Only the capture worker touches the D3D context. Never wait for a just-submitted GPU copy.
 class DesktopReadback {
     struct Slot {
         winrt::com_ptr<ID3D11Texture2D> texture;
+        winrt::com_ptr<ID3D11RenderTargetView> hdrTarget;
         winrt::com_ptr<ID3D12Resource> shared;
         DesktopSnapshotQueue::Copy copy;
         DesktopCropChanges::Slot comparison;
@@ -35,6 +38,7 @@ class DesktopReadback {
     uint64_t lastSignal = 0;
     std::optional<DesktopSnapshotQueue> snapshots;
     std::optional<DesktopCropChanges> changes;
+    std::optional<DesktopToneMap> toneMap;
     HRESULT fenceFailure = S_OK;
 public:
     struct Frame {
@@ -73,6 +77,7 @@ public:
         if (changes) changes->reset();
         if (snapshots) snapshots->drain();
         for (auto& slot : slots) slot = {};
+        toneMap.reset();
     }
     bool shareWith(ID3D12Device* device) {
         if (!fence || !device || sequence != 0) return false;
@@ -108,7 +113,8 @@ public:
         return completedEvent;
     }
     bool submit(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* source,
-                RECT crop, POINT monitorOrigin, int64_t sourceTime, int64_t transportStart) {
+                RECT crop, POINT monitorOrigin, int64_t sourceTime, int64_t transportStart,
+                DesktopColor color = {}) {
         auto free = std::find_if(slots.begin(), slots.end(), [](auto const& slot) { return !slot.pending; });
         if (free == slots.end()) return false; // Skip intermediate work; retry with the newest frame.
         const UINT width = crop.right - crop.left, height = crop.bottom - crop.top;
@@ -119,6 +125,7 @@ public:
             if (!free->shared || description.Width != width || description.Height != height) {
                 auto shared = DesktopSharedTexture::create(device, snapshots->consumer(), width, height);
                 free->comparison.input = nullptr;
+                free->hdrTarget = nullptr;
                 free->texture = std::move(shared.texture);
                 free->shared = std::move(shared.resource);
             }
@@ -134,7 +141,15 @@ public:
         const D3D11_BOX box{ static_cast<UINT>(crop.left - monitorOrigin.x),
             static_cast<UINT>(crop.top - monitorOrigin.y), 0,
             static_cast<UINT>(crop.right - monitorOrigin.x), static_cast<UINT>(crop.bottom - monitorOrigin.y), 1 };
-        context->CopySubresourceRegion(free->texture.get(), 0, 0, 0, 0, source, 0, &box);
+        if (color.hdr) {
+            if (!toneMap) toneMap.emplace(device);
+            if (snapshots && !free->hdrTarget)
+                winrt::check_hresult(device->CreateRenderTargetView(free->texture.get(), nullptr, free->hdrTarget.put()));
+            toneMap->draw(device, context, source, box, color.relativeExposure(),
+                free->hdrTarget.get(), free->texture.get());
+        } else {
+            context->CopySubresourceRegion(free->texture.get(), 0, 0, 0, 0, source, 0, &box);
+        }
         if (changes) changes->compare(device, context, free->texture.get(), crop, free->comparison);
         free->sequence = ++sequence;
         if (fence) {

@@ -18,7 +18,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.SwingUtilities
 
-/** Small SDR desktop crops only. WinRT, D3D11 and capture exclusion live on the DLL's worker. */
+/** The DLL delivers sRGB-encoded BGRA crops for both SDR and HDR desktops. */
 internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
                                       private val gpu: WindowsGpuTextureImport?,
                                       private val wakeRenderer: WindowsGpuTextureImport.BackdropWake? = null,
@@ -27,7 +27,7 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
                                       private val redraw: () -> Unit) : AutoCloseable {
     data class Pixels(val serial: Long, val data: Data?, val texture: Image?, val x: Int, val y: Int,
                       val width: Int, val height: Int, val displayLeft: Int, val displayTop: Int,
-                      val displayRight: Int, val displayBottom: Int)
+                      val displayRight: Int, val displayBottom: Int, val hdrWhiteNits: Int? = null)
     data class Sample(val pixels: Pixels, val islandX: Float, val islandY: Float, val scaleX: Float, val scaleY: Float,
                       val freshSourceNs: Long? = null) {
         /** Optical padding is logical; crop/display bounds and the tolerance are physical pixels. */
@@ -88,6 +88,7 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
     private val publicationLatency = DiagnosticLatency("capture.publish_to_sample") { captureContext() }
     private val sourceAge = DiagnosticLatency("capture.source_to_sample") { captureContext() }
     private fun captureContext() = mapOf("transport" to if (image?.texture != null) "gpu_shared" else "cpu",
+        "hdrWhiteNits" to image?.hdrWhiteNits,
         "cropWidth" to image?.width, "cropHeight" to image?.height,
         "redrawWake" to if (directWakeAvailable) "skiko" else "edt")
     var status = GlassStatus("等待桌面图像")
@@ -157,9 +158,9 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
                 val lease = checkNotNull(gpuLease.value)
                 try {
                     if (gpuFallback != null) return null
-                    checkNotNull(gpu).image(metadata[8], metadata[3].toInt(), metadata[4].toInt())?.let {
-                        replaceImage(null, it)
-                    }
+                    val texture = checkNotNull(gpu).image(metadata[8], metadata[3].toInt(),
+                        metadata[4].toInt()) ?: return null
+                    replaceImage(null, texture)
                 } catch (error: Throwable) {
                     IslandLog.failure("WindowsDesktopBackdrop", "caught.error", error)
                     gpuFallback = error.message ?: error.javaClass.simpleName
@@ -173,7 +174,11 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
                 error(message.takeWhile { it != 0.toByte() }.toByteArray().toString(Charsets.UTF_8)
                     .ifBlank { "桌面捕获已中断" })
             }
-            if (result == 3) return null // Session changed; never paint the previous monitor's image.
+            // Session changed or CPU crop grew during both attempts. Never paint stale pixels.
+            if (result == 3 || result == 2) {
+                if (status.framesPerSecond != null) status = GlassStatus("等待桌面图像")
+                return null
+            }
             val now = System.nanoTime()
             if (now - rateStarted >= 1_000_000_000L) {
                 updateRate = (receivedFrames * 1_000_000_000L / (now - rateStarted)).toInt()
@@ -189,8 +194,8 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
                     IslandLog.warn("capture", "transport.cpu_fallback", mapOf("reason" to gpuFallback))
                 }
                 val transport = if (it.texture != null) "GPU 共享纹理" else "CPU 中转"
-                status = GlassStatus(transport, gpuFallback.orEmpty(), gpuFallback != null,
-                    updateRate, (metadata[7] + 500) / 1000)
+                status = GlassStatus(transport, gpuFallback.orEmpty(), gpuFallback != null || it.hdrWhiteNits == 0,
+                    updateRate, (metadata[7] + 500) / 1000, it.hdrWhiteNits)
                 // Anchor the native QPC delta to the matching call before GPU import.
                 val sourceNs = if (it.serial != previousSerial && metadata[14] in 1..metadata[16])
                     sampledNs - (metadata[16] - metadata[14]) * 100 else null
@@ -206,9 +211,19 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
 
     private fun replaceImage(data: Data?, texture: Image?) {
         val previous = image
+        // Native slot 9 is zero for SDR, -1 for HDR without a reading, or
+        // the display's SDR white multiplier in thousandths (1.0 = 80 nits).
+        val white = when (val level = metadata[9]) {
+            0L -> null
+            -1L -> 0
+            else -> ((level * 80 + 500) / 1000).toInt()
+        }
         image = Pixels(metadata[0], data, texture, metadata[1].toInt(), metadata[2].toInt(),
             metadata[3].toInt(), metadata[4].toInt(), metadata[10].toInt(), metadata[11].toInt(),
-            metadata[12].toInt(), metadata[13].toInt())
+            metadata[12].toInt(), metadata[13].toInt(), white)
+        if (previous == null || previous.hdrWhiteNits != white) {
+            IslandLog.event("capture", "display.color", captureContext())
+        }
         dispose(previous)
         receivedFrames++
     }

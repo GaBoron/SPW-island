@@ -113,13 +113,7 @@ tasks.register<Exec>("buildWindowsTray") {
 
 tasks.register<Exec>("buildWindowsGlass") {
     val output = layout.buildDirectory.file("native/spw-island-glass.dll")
-    inputs.file("native/glass/DesktopCapture.cpp")
-    inputs.file("native/glass/DesktopReadback.h")
-    inputs.file("native/glass/DesktopCropChanges.h")
-    inputs.file("native/glass/DesktopViewport.h")
-    inputs.file("native/glass/CaptureDiagnostics.h")
-    inputs.file("native/glass/DesktopSharedTexture.h")
-    inputs.file("native/glass/DesktopSnapshotQueue.h")
+    inputs.files(fileTree("native/glass") { include("*.cpp", "*.h") })
     inputs.file("tools/build-glass.ps1")
     outputs.file(output)
     onlyIf { currentOs.isWindows }
