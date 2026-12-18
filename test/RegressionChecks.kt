@@ -6,6 +6,7 @@ import io.github.gaboron.spwisland.host.externalModes
 import io.github.gaboron.spwisland.core.PlaybackRateRegression
 import io.github.gaboron.spwisland.core.checkActiveLyrics
 import io.github.gaboron.spwisland.platform.checkDesktopCropRequests
+import io.github.gaboron.spwisland.ui.checkControlIsland
 import io.github.gaboron.spwisland.ui.checkHoverIdle
 import io.github.gaboron.spwisland.ui.checkLyricPreparation
 import io.github.gaboron.spwisland.ui.checkWindowSpectrumCapture
@@ -22,6 +23,7 @@ object RegressionChecks {
         checkLyricPreparation()
         checkWindowSpectrumCapture()
         checkHoverIdle()
+        checkControlIsland()
         checkLineContrast()
     }
 }

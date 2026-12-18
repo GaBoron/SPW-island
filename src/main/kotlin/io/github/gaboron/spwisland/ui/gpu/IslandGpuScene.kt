@@ -16,7 +16,7 @@ internal class IslandGpuScene : AutoCloseable {
     val glassFailure get() = background.glassFailure
     val glassWaitingForCrop get() = background.waitingForCrop
 
-    fun paint(canvas: Canvas, frame: IslandGpuFrame, hover: IslandHoverGeometry.Frame, scaleY: Double,
+    fun paint(canvas: Canvas, frame: IslandGpuFrame, hover: IslandHoverGeometry.Frame,
               backdrop: WindowsDesktopBackdrop.Sample? = null, context: DirectContext? = null) {
         if (frame.width <= 0 || frame.height <= 0) return
         val bounds = hover.shape.bounds2D
@@ -31,20 +31,17 @@ internal class IslandGpuScene : AutoCloseable {
                 hover.contentOpacity.toFloat()) {
                 canvas.translate(0f, hover.contentOffsetY.toFloat())
                 canvas.clipRect(Rect.makeWH(frame.width.toFloat(), frame.height.toFloat()), ClipMode.INTERSECT, true)
-                content(canvas, frame, palette, scaleY)
+                content(canvas, frame, palette, hover)
             }
             if (liquid) background.drawHighlight(canvas, hover)
         }
     }
 
-    private fun content(canvas: Canvas, frame: IslandGpuFrame, palette: IslandPalette, scaleY: Double) {
-        val (contentX, contentY, contentWidth, lyricHeight) = IslandContentGeometry.from(
-            frame.width, frame.height, frame.animatedWidth, frame.animatedHeight, frame.anchor,
-            frame.settings.notch, frame.settings.cornerRoundness, frame.expansion)
+    private fun content(canvas: Canvas, frame: IslandGpuFrame, palette: IslandPalette, hover: IslandHoverGeometry.Frame) {
+        val (contentX, contentY, contentWidth, lyricHeight) = frame.content
         val layout = IslandContentLayout.from(frame.lyrics.blocks.first().mainLineHeight, frame.settings.sideContent.showsSides)
         canvas.scoped {
-            canvas.clipPath(resources.path(IslandGeometry.silhouette(frame.width, frame.height, frame.settings.notch,
-                frame.settings.cornerRoundness)), ClipMode.INTERSECT, true)
+            canvas.clipPath(resources.path(hover.lyrics), ClipMode.INTERSECT, true)
             canvas.translate(contentX, contentY)
             sides.leading(canvas, frame.settings.sideContent, frame.snapshot.metadata.cover, frame.bands,
                 layout.leadingCenterX, lyricHeight / 2, layout.leadingSize, palette.spectrum.rgb)
@@ -52,7 +49,7 @@ internal class IslandGpuScene : AutoCloseable {
             sides.trailing(canvas, frame.settings.sideContent, frame.snapshot, frame.bands, layout.statusCenterX(contentWidth),
                 lyricHeight / 2, layout.leadingSize, palette.spectrum.rgb, frame.settings.performance.animateLayout)
         }
-        controls.draw(canvas, frame, contentX, contentY, contentWidth, lyricHeight, layout.infoInset, scaleY)
+        controls.draw(canvas, frame)
     }
 
     override fun close() { lyrics.adaptiveContrast.close(); background.close(); resources.close() }

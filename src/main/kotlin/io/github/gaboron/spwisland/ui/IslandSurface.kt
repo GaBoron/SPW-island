@@ -14,7 +14,6 @@ class IslandSurface(val island: IslandPanel, private val constructedAtNs: Long =
     var presentedFrames = 0L
         private set
     internal var hoverPose = IslandHoverMotion.Pose.SHOWN
-    private var previousHoverFrame: IslandHoverGeometry.Frame? = null
     internal val renderCapacity = Dimension()
     internal var gpuRedraw: (() -> Unit)? = null
     @Volatile internal var frameBudgetNs = 16_666_666L
@@ -52,9 +51,7 @@ class IslandSurface(val island: IslandPanel, private val constructedAtNs: Long =
     }
     init { isOpaque = false; isDoubleBuffered = false; island.isDoubleBuffered = false; add(island) }
 
-    internal fun hoverFrame(): IslandHoverGeometry.Frame =
-        IslandHoverGeometry.frame(island.width, island.height, island.settings.notch, island.settings.cornerRoundness,
-            hoverPose, previousHoverFrame).also { previousHoverFrame = it }
+    internal fun hoverFrame(): IslandHoverGeometry.Frame = island.frame(hoverPose)
 
     override fun paintChildren(graphics: Graphics) {
         // paintComponent clears Java2D. The GPU gets its final clear directly from the window tick.
@@ -78,8 +75,7 @@ class IslandSurface(val island: IslandPanel, private val constructedAtNs: Long =
         } finally { g.dispose() }
     }
     fun inputRegion(): Shape {
-        val shape = IslandGeometry.silhouette(island.width, island.height, island.settings.notch,
-            island.settings.cornerRoundness)
+        val shape = hoverFrame().shape
         // The region includes the antialiased outer edge instead of clipping it to a hard pixel boundary.
         val padded = Area(shape).apply { add(Area(BasicStroke(2f).createStrokedShape(shape))) }
         return AffineTransform.getTranslateInstance(island.x.toDouble(), island.y.toDouble()).createTransformedShape(padded)

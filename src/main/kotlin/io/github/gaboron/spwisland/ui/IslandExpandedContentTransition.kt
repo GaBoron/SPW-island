@@ -7,31 +7,30 @@ import java.awt.RenderingHints
 import java.awt.geom.AffineTransform
 import java.awt.image.BufferedImage
 import kotlin.math.ceil
-import kotlin.math.floor
 
-/** Keeps an opaque control strip resident, then applies its shared fade and translation on composition. */
+/** Fade the controls as one layer while the secondary island spreads. */
 internal class IslandExpandedContentTransition {
     private var pixels: BufferedImage? = null
 
     fun release() { pixels?.flush(); pixels = null }
 
-    fun prepare(width: Int, scale: AffineTransform) = reserve(
-        ceil(width * scale.scaleX).toInt(), ceil(STRIP_HEIGHT * scale.scaleY).toInt())
+    fun prepare(scale: AffineTransform) = reserve(
+        ceil(ControlIsland.WIDTH * scale.scaleX).toInt(), ceil(ControlIsland.HEIGHT * scale.scaleY).toInt())
 
-    fun paint(target: Graphics2D, width: Int, top: Double, expansion: Double, draw: (Graphics2D) -> Unit) {
+    fun paint(target: Graphics2D, controls: ControlIsland, draw: (Graphics2D) -> Unit) {
+        if (controls.opacity == 0f) return
+        if (controls.opacity == 1f && controls.centerY == controls.bounds.centerY) return draw(target)
         val sx = target.transform.scaleX
         val sy = target.transform.scaleY
-        val rasterTop = floor(top * sy) / sy
-        val alpha = opacity(expansion)
-        val shift = 7.0 * (1.0 - alpha) + (expansion - 1.0).coerceAtLeast(0.0) * 30.0
-        reserve(ceil(width * sx).toInt(), ceil(STRIP_HEIGHT * sy).toInt())
+        val bounds = controls.bounds
+        reserve(ceil(bounds.width * sx).toInt(), ceil(bounds.height * sy).toInt())
         val buffer = pixels!!
         val layer = buffer.createGraphics()
         try {
             layer.composite = AlphaComposite.Clear; layer.fillRect(0, 0, buffer.width, buffer.height)
             layer.composite = AlphaComposite.SrcOver
             layer.scale(sx, sy)
-            layer.translate(0.0, -rasterTop)
+            layer.translate(-bounds.x, -bounds.y)
             layer.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
             layer.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
             layer.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON)
@@ -40,9 +39,13 @@ internal class IslandExpandedContentTransition {
         val presentation = target.create() as Graphics2D
         try {
             val composite = presentation.composite as? AlphaComposite ?: AlphaComposite.SrcOver
-            presentation.composite = composite.derive(composite.alpha * alpha)
+            presentation.composite = composite.derive(composite.alpha * controls.opacity)
+            presentation.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
             presentation.drawImage(buffer, AffineTransform().apply {
-                translate(0.0, rasterTop + shift); scale(1.0 / sx, 1.0 / sy)
+                translate(controls.centerX, controls.centerY)
+                scale(controls.contentScale, controls.contentScale)
+                translate(-bounds.width / 2.0, -bounds.height / 2.0)
+                scale(1 / sx, 1 / sy)
             }, null)
         } finally { presentation.dispose() }
     }
@@ -52,15 +55,5 @@ internal class IslandExpandedContentTransition {
         val h = ((maxOf(height, pixels?.height ?: 0, 1) + 63) / 64) * 64
         if (pixels == null || pixels!!.width < w || pixels!!.height < h)
             pixels = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB_PRE)
-    }
-
-    companion object {
-        internal const val STRIP_HEIGHT = IslandTextBlock.EXPANDED_HEIGHT + 14
-        fun visible(expansion: Double): Boolean = opacity(expansion) > .001f
-
-        internal fun opacity(expansion: Double): Float {
-            val progress = ((expansion.coerceIn(0.0, 1.0) - .08) / .92).coerceIn(0.0, 1.0)
-            return (progress * progress * (3.0 - 2.0 * progress)).toFloat()
-        }
     }
 }

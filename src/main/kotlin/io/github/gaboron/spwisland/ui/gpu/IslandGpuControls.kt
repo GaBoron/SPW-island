@@ -9,20 +9,20 @@ import kotlin.math.roundToInt
 internal class IslandGpuControls(private val resources: IslandGpuResources, private val lyrics: IslandGpuLyrics) {
     private val timeFont = SystemUiFont.derive(Font.PLAIN, 10f)
 
-    fun draw(canvas: Canvas, frame: IslandGpuFrame, contentX: Float, contentY: Float, contentWidth: Float,
-             lyricHeight: Float, infoInset: Float, scaleY: Double) {
-        val alpha = IslandExpandedContentTransition.opacity(frame.expansion)
-        if (alpha == 0f) return
-        val top = kotlin.math.floor((contentY + lyricHeight - 2) * scaleY).toFloat() / scaleY.toFloat()
-        val shift = (7 * (1 - alpha) + (frame.expansion - 1).coerceAtLeast(0.0) * 30).toFloat()
-        resources.layer(canvas, Rect.makeXYWH(0f, top + shift, frame.width.toFloat(), IslandExpandedContentTransition.STRIP_HEIGHT.toFloat()), alpha) {
-            canvas.translate(0f, shift)
-            canvas.clipRect(Rect.makeXYWH(0f, top, frame.width.toFloat(), IslandExpandedContentTransition.STRIP_HEIGHT.toFloat()), ClipMode.INTERSECT, true)
-            frame.info?.let { info -> canvas.scoped {
-                canvas.translate(contentX, contentY)
-                lyrics.line(canvas, info, frame.infoText.orEmpty(), emptyList(), 0, infoInset, lyricHeight + 17,
-                    contentWidth - infoInset * 2, 12f, false, false, 0xff939cae.toInt(), false, 1f)
-            } }
+    fun draw(canvas: Canvas, frame: IslandGpuFrame) {
+        val island = frame.controlIsland ?: return
+        if (island.opacity == 0f) return
+        val area = Rect.makeXYWH((island.centerX - island.width / 2).toFloat(),
+            (island.centerY - island.height / 2).toFloat(), island.width.toFloat(), island.height.toFloat())
+        resources.layer(canvas, area, island.opacity) {
+            canvas.clipRect(area)
+            canvas.translate(island.centerX.toFloat(), island.centerY.toFloat())
+            canvas.scale(island.contentScale.toFloat(), island.contentScale.toFloat())
+            canvas.translate(-island.bounds.centerX.toFloat(), -island.bounds.centerY.toFloat())
+            frame.info?.let { info ->
+                lyrics.line(canvas, info, frame.infoText.orEmpty(), emptyList(), 0, island.infoX, island.infoBaseline,
+                    island.infoWidth, 12f, false, false, 0xffa5aec0.toInt(), false, 1f)
+            }
             for (control in frame.controls) canvas.scoped {
                 val shiftIcon = if (control.pressed) 1 else 0
                 canvas.translate((control.bounds.x + (control.bounds.width - 18) / 2 + shiftIcon).toFloat(),

@@ -16,7 +16,6 @@ class PlaybackProgress internal constructor(private val seek: (Long) -> Unit,
     internal data class Presentation(val fraction: Double, val positionLabel: String, val durationLabel: String,
                                      val knobOpacity: Float, val color: Int, val volumeMix: Float,
                                      val volumeLabel: String)
-    companion object { const val FIXED_WIDTH = 276 }
     private var snapshot = PlaybackSnapshot(null, null, 0, false, PlaybackStatus.IDLE)
     private var gestureTrack: Track? = null
     private var preview: Long? = null

@@ -91,7 +91,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                                     val frame = surface.island.gpuFrame()
                                     val sample = backdrop?.sample(surface.island.x, surface.island.y,
                                         scale.scaleX.toFloat(), scale.scaleY.toFloat())
-                                    painter.paint(canvas, frame, surface.hoverFrame(), scale.scaleY, sample, gpu.context)
+                                    painter.paint(canvas, frame, surface.hoverFrame(), sample, gpu.context)
                                     if (!painter.glassWaitingForCrop && painter.glassFailure == null)
                                         timing.sourceNs = sample?.freshSourceNs
                                 }
@@ -149,8 +149,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                 val settings = surface.island.settings
                 val scale = owner.graphicsConfiguration.defaultTransform
                 input?.setInteractive(!inputSuppressed && surface.hoverPose.fullyShown)
-                nativeInput?.update(listOf(surface.island.bounds, settings.notch,
-                    settings.cornerRoundness, scale.scaleX, scale.scaleY),
+                nativeInput?.update(listOf(surface.island.bounds, surface.hoverFrame().maskKey, scale.scaleX, scale.scaleY),
                     inputSuppressed || settings.clickThrough || settings.autoHideOnHover ||
                         !surface.hoverPose.fullyShown, surface::inputRegion)
                 // The native session keeps publishing its last crop until explicitly closed.
@@ -170,9 +169,13 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                         presentation?.resetInterval()
                         backdrop = it
                     }
-                    // Capture the visible animated contour, not the much larger reserved backing canvas.
-                    // 32 physical pixel tiles keep small layout changes from constantly resizing readback buffers.
+                    // Request the landing area at the first bulge, so capture can keep up with the drop.
+                    // Keep the crop stable until it rejoins the main island.
                     val bounds = surface.hoverFrame().shape.bounds2D
+                    surface.island.controlIsland?.let {
+                        bounds.add(0.0, 0.0)
+                        bounds.add(it.panelWidth.toDouble(), it.panelHeight.toDouble())
+                    }
                     val padding = IslandGlassShaders.CAPTURE_PADDING
                     val left = (kotlin.math.floor((surface.island.x + bounds.minX - padding) * scale.scaleX / 32) * 32).toInt()
                     val top = (kotlin.math.floor((surface.island.y + bounds.minY - padding) * scale.scaleY / 32) * 32).toInt()

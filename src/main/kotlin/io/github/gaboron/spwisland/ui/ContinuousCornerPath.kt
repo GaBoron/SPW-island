@@ -21,9 +21,10 @@ internal object ContinuousCornerPath {
     fun roundedRectangle(width: Double, height: Double, roundness: Int): Shape =
         roundedRectangle(width, height, roundness.toDouble())
 
-    fun roundedRectangle(width: Double, height: Double, roundness: Double): Shape {
+    fun roundedRectangle(width: Double, height: Double, roundness: Double,
+                         cornerRadius: Double = radius(width, height, roundness)): Shape {
         if (width <= 0.0 || height <= 0.0) return Path2D.Double()
-        val radius = radius(width, height, roundness)
+        val radius = minOf(cornerRadius, width / 2, height / 2)
         if (radius <= 0.0) return Rectangle2D.Double(0.0, 0.0, width, height)
         if (roundness >= 100) {
             return RoundRectangle2D.Double(0.0, 0.0, width, height, radius * 2.0, radius * 2.0)
@@ -43,7 +44,7 @@ internal object ContinuousCornerPath {
         }
     }
 
-    private fun radius(width: Double, height: Double, roundness: Double): Double =
+    fun radius(width: Double, height: Double, roundness: Double): Double =
         minOf(width, height) / 2.0 * roundness.coerceIn(0.0, 100.0) / 100.0
 
     fun exponent(roundness: Int): Double = exponent(roundness.toDouble())

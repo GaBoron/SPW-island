@@ -8,10 +8,10 @@ import java.awt.Rectangle
 
 /** EDT snapshot consumed by the native painter; Swing components only retain interaction state. */
 internal data class IslandGpuFrame(
-    val width: Int, val height: Int, val animatedWidth: Double, val animatedHeight: Double,
-    val anchor: IslandAnchor, val settings: IslandSettings, val snapshot: PlaybackSnapshot,
+    val width: Int, val height: Int, val content: IslandContentGeometry, val controlIsland: ControlIsland?,
+    val settings: IslandSettings, val snapshot: PlaybackSnapshot,
     val outgoing: PlaybackSnapshot?, val lyrics: IslandLyricsLayout, val previousLyrics: IslandLyricsLayout?,
-    val longTones: LongToneAnalysis, val bands: FloatArray, val expansion: Double, val transition: Double,
+    val longTones: LongToneAnalysis, val bands: FloatArray, val transition: Double,
     val progressMode: BackgroundProgressMode, val progressOpacity: Double,
     val info: ShapedText?, val infoText: String?, val controls: List<Control>, val progress: PlaybackProgress.Presentation?,
     val progressBounds: Rectangle?

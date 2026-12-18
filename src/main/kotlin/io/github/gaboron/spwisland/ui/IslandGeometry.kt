@@ -49,9 +49,16 @@ object IslandGeometry {
         return cache(key, IslandNotchGeometry.silhouette(w, h, cornerRoundness))
     }
 
+    /** The visible body's lower corner, accounting for the half-pixel border on both sides. */
+    fun bodyRadius(width: Int, height: Int, notch: Boolean, cornerRoundness: Int): Double {
+        val w = (width - 1.0).coerceAtLeast(0.0)
+        val h = (height - 1.0).coerceAtLeast(0.0)
+        return if (notch) IslandNotchGeometry.bodyRadius(w, h, cornerRoundness)
+            else ContinuousCornerPath.radius(w, h, cornerRoundness.toDouble())
+    }
+
     fun progressEdgeInset(width: Int, height: Int, notch: Boolean, cornerRoundness: Int): Double =
-        if (notch) 10.5 + IslandNotchGeometry.bodyRadius(width - 1.0, height - 1.0, cornerRoundness)
-        else minOf(frameInset(height.toDouble(), false, cornerRoundness), width / 2.0)
+        (if (notch) 10.5 else .5) + bodyRadius(width, height, notch, cornerRoundness)
 
     private fun cache(key: SilhouetteKey, shape: Shape): Shape {
         cachedKey = key

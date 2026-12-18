@@ -24,9 +24,12 @@ internal class IslandGpuBackground(private val resources: IslandGpuResources) : 
             frame.settings.performance.renderLiquidGlass && backdrop != null
         val fill = frame.progressMode == BackgroundProgressMode.FILL && frame.snapshot.track != null &&
             frame.snapshot.status != PlaybackStatus.IDLE && frame.settings.performance.renderBackgroundProgress
-        val liquid = attempted && glass.draw(canvas, path, shape.shape, shape.maskKey,
-            (minOf(frame.width, frame.height) - 1f).coerceAtLeast(1f), checkNotNull(backdrop), frame.settings.opacity,
-            progress.toFloat(), if (fill) frame.progressOpacity.toFloat() else 0f, frame.width, context = context)
+        val key = shape.maskKey
+        val left = frame.controlIsland?.main?.x ?: 0
+        val panelProgress = (left + key.width * progress) / frame.width
+        val liquid = attempted && glass.draw(canvas, path, shape.shape, key,
+            (minOf(key.width, key.height) - 1f).coerceAtLeast(1f), checkNotNull(backdrop), frame.settings.opacity,
+            panelProgress.toFloat(), if (fill) frame.progressOpacity.toFloat() else 0f, frame.width, context = context)
         waitingForCrop = attempted && !liquid && glass.failure == null
         drawMaterial(canvas, frame, shape, palette, path, progress, liquid, replace = attempted && !liquid)
         if (!liquid) canvas.drawPath(path, resources.stroke(0x13ffffff, 1f))
@@ -46,10 +49,13 @@ internal class IslandGpuBackground(private val resources: IslandGpuResources) : 
             blend = if (replace) BlendMode.SRC else BlendMode.SRC_OVER))
         if (progress > 0 && frame.snapshot.track != null && frame.snapshot.status != PlaybackStatus.IDLE &&
             frame.settings.performance.renderBackgroundProgress && frame.progressOpacity > 0) {
+            val main = shape.maskKey
+            val left = frame.controlIsland?.main?.x ?: 0
             when (frame.progressMode) {
                 BackgroundProgressMode.FILL -> canvas.scoped {
                     if (liquid) return@scoped // Optical shader already applies the existing fill progress.
-                    canvas.clipRect(Rect.makeXYWH(0f, 0f, (frame.width * progress).toFloat(), frame.height.toFloat()), ClipMode.INTERSECT, true)
+                    canvas.clipRect(Rect.makeXYWH(left.toFloat(), (frame.controlIsland?.main?.y ?: 0).toFloat(),
+                        (main.width * progress).toFloat(), main.height.toFloat()), ClipMode.INTERSECT, true)
                     val bg = Color.RGBtoHSB(background.red, background.green, background.blue, null)
                     val fg = Color.RGBtoHSB(palette.lyric.red, palette.lyric.green, palette.lyric.blue, null)
                     val filled = Color(Color.HSBtoRGB(bg[0], bg[1] * .82f, (bg[2] + .10f).coerceAtMost(fg[2] * .35f)))
@@ -59,10 +65,10 @@ internal class IslandGpuBackground(private val resources: IslandGpuResources) : 
                     canvas.drawPath(path, resources.fill(color, blend = BlendMode.SRC))
                 }
                 BackgroundProgressMode.TOP_LINE -> {
-                    val inset = IslandGeometry.progressEdgeInset(frame.width, frame.height, frame.settings.notch, frame.settings.cornerRoundness)
-                    val start = inset.coerceAtLeast(2.0).toFloat()
-                    val end = (frame.width - inset).coerceAtLeast(start.toDouble()).toFloat()
-                    val y = if (frame.settings.notch) shape.shape.bounds2D.maxY - .75 else shape.shape.bounds2D.minY + .75
+                    val inset = IslandGeometry.progressEdgeInset(main.width, main.height, frame.settings.notch, frame.settings.cornerRoundness)
+                    val start = left + inset.coerceAtLeast(2.0).toFloat()
+                    val end = (left + main.width - inset).coerceAtLeast(start.toDouble()).toFloat()
+                    val y = if (frame.settings.notch) shape.lyrics.bounds2D.maxY - .75 else shape.lyrics.bounds2D.minY + .75
                     edge(canvas, start, end, end, y.toFloat(), palette.lyric.rgb,
                         (42 * frame.progressOpacity).roundToInt())
                     edge(canvas, start, end, start + (end - start) * progress.toFloat(), y.toFloat(), palette.lyric.rgb,

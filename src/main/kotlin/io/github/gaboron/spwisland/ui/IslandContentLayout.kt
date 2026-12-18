@@ -4,11 +4,10 @@ package io.github.gaboron.spwisland.ui
 import kotlin.math.ceil
 
 /** Keeps the leading visual, lyrics and trailing status on one shared inset model. */
-data class IslandContentLayout private constructor(
+class IslandContentLayout private constructor(
     val leadingSize: Float,
     val leadingCenterX: Float,
     val textInset: Float,
-    val infoInset: Float,
     val minimumLyricHeight: Int
 ) {
     fun statusCenterX(width: Float): Float = width - leadingCenterX
@@ -16,11 +15,7 @@ data class IslandContentLayout private constructor(
     companion object {
         private const val LEADING_TEXT_GAP = 12f
         private const val VERTICAL_PADDING = 10f
-        private const val INFO_EDGE_OFFSET = 30f
-
-        fun minimumWidth(expanded: Boolean): Int = if (expanded) {
-            PlaybackProgress.FIXED_WIDTH
-        } else 240
+        const val MINIMUM_WIDTH = 240
 
         fun from(mainLineHeight: Float, showSides: Boolean = true): IslandContentLayout {
             val leadingSize = mainLineHeight.coerceAtLeast(1f)
@@ -30,7 +25,6 @@ data class IslandContentLayout private constructor(
                 leadingSize = leadingSize,
                 leadingCenterX = leadingSize / 2f,
                 textInset = textInset,
-                infoInset = INFO_EDGE_OFFSET,
                 minimumLyricHeight = ceil(minimumHeight).toInt()
             )
         }

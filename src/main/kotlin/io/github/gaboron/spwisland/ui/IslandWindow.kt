@@ -79,9 +79,6 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
     private var previousSnapshot: PlaybackSnapshot? = null
     private var width = 280.0
     private var height = 58.0
-    private var lyricWidth = 280.0
-    private var lyricHeight = 58.0
-    private var controlsWidth = 0.0
     private var hoverActive = false
     private var frameFailed = false
     private val systemUi = IslandLog.attempt("IslandWindow", "system_ui.initialize_failed") {
@@ -128,7 +125,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
                     if (e.isPopupTrigger) menu.popup(panel, e.x, e.y)
                     if (panel.hoverSettled && SwingUtilities.isLeftMouseButton(e) && !settings.clickThrough && !settings.autoHideOnHover) {
                         press = e.locationOnScreen
-                        dragOrigin = Point(window.x + panel.x, window.y + panel.y)
+                        dragOrigin = mainOnScreen().location
                         dragAnchor = placementAnchor
                         frameInterval = displayFrameInterval(window.graphicsConfiguration.device, settings.performance)
                     }
@@ -138,8 +135,8 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
                 IslandLog.guard("IslandWindow", "mouseReleased.callback_failed") {
                     if (e.isPopupTrigger) menu.popup(panel, e.x, e.y)
                     if (dragging && panel.hoverSettled) {
-                        val topLeft = dragTopLeft ?: Point(window.x + panel.x, window.y + panel.y)
-                        val current = Rectangle(topLeft.x, topLeft.y, panel.width, panel.height)
+                        val current = mainOnScreen()
+                        dragTopLeft?.let { current.location = it }
                         val devices = GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices
                         val device = devices.find { it.defaultConfiguration.bounds.contains(current.centerPoint()) }
                             ?: window.graphicsConfiguration.device
@@ -170,8 +167,8 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
                     val current = e.locationOnScreen
                     if (start.distance(current) < 4 && !dragging) return
                     dragging = true
-                    val candidate = Rectangle(origin.x + current.x - start.x, origin.y + current.y - start.y,
-                        panel.width, panel.height)
+                    val candidate = Rectangle(Point(origin.x + current.x - start.x, origin.y + current.y - start.y),
+                        panel.mainBounds.size)
                     val devices = GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices
                     val device = devices.find { it.defaultConfiguration.bounds.contains(current) }
                         ?: window.graphicsConfiguration.device
@@ -301,16 +298,15 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         val device = draggedScreen ?: devices.find { it.iDstring == settings.screen } ?:
             GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice
         val screen = IslandPlacement.workArea(device.defaultConfiguration)
-        val overIsland = mouse != null && IslandGeometry.silhouette(panel.width, panel.height, settings.notch,
-            settings.cornerRoundness)
-            .contains((mouse.x - window.x - panel.x).toDouble(), (mouse.y - window.y - panel.y).toDouble())
-        val hoverRetention = mouse != null && Rectangle(
-            window.x + panel.x - HOVER_MARGIN, window.y + panel.y - HOVER_MARGIN,
-            panel.width + HOVER_MARGIN * 2, panel.height + HOVER_MARGIN * 2).contains(mouse)
         hoverActive = when {
-            !showContent || controlsBlocked || !window.isVisible || clickThrough -> false
-            hoverActive -> hoverRetention
-            else -> overIsland
+            mouse == null || !showContent || controlsBlocked || !window.isVisible || clickThrough -> false
+            else -> {
+                val x = mouse.x - window.x - panel.x
+                val y = mouse.y - window.y - panel.y
+                if (hoverActive) panel.controlIsland?.retainsHover(x, y, HOVER_MARGIN)
+                    ?: panel.mainBounds.apply { grow(HOVER_MARGIN, HOVER_MARGIN) }.contains(x, y)
+                else panel.contains(x, y)
+            }
         }
         panel.expanded = showContent && surface.hoverPose.fullyShown && !controlsBlocked && !clickThrough &&
             (dragging || panel.progress.dragging || hoverActive)
@@ -329,23 +325,15 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             (panel.transition + dt / .65).coerceAtMost(1.0)
         } else 1.0
         panel.prepareLyrics(visibleLines)
-        val collapsed = panel.desiredSize(screen.width, false)
-        val opened = panel.desiredSize(screen.width, true)
-        val desired = if (panel.expanded) opened else collapsed
+        val desired = panel.desiredSize(screen.width)
         val instantLayout = waking || !performance.animateLayout
         val factor = if (instantLayout) 1.0 else 1 - kotlin.math.exp(-dt * 15)
         val expansion = expandedMotion.update(panel.expanded, dt, instantLayout, settings.notch)
-        panel.expansion = expansion
         panel.controlsAnimating = expandedMotion.animating
-        lyricWidth += (collapsed.width - lyricWidth) * factor
-        lyricHeight += (collapsed.height - lyricHeight) * factor
-        val controlsWidthTarget = (opened.width - collapsed.width).toDouble()
-        controlsWidth += (controlsWidthTarget - controlsWidth) * factor
-        if (abs(lyricWidth - collapsed.width) < .01) lyricWidth = collapsed.width.toDouble()
-        if (abs(lyricHeight - collapsed.height) < .01) lyricHeight = collapsed.height.toDouble()
-        if (abs(controlsWidth - controlsWidthTarget) < .01) controlsWidth = controlsWidthTarget
-        width = lyricWidth + controlsWidth * expansion
-        height = lyricHeight + IslandTextBlock.EXPANDED_HEIGHT * expansion
+        width += (desired.width - width) * factor
+        height += (desired.height - height) * factor
+        if (abs(width - desired.width) < .01) width = desired.width.toDouble()
+        if (abs(height - desired.height) < .01) height = desired.height.toDouble()
         panel.animatedWidth = width
         panel.animatedHeight = height
         val currentWidth = width.roundToInt()
@@ -353,14 +341,26 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         val position = anchoredPosition(screen, device.iDstring, currentWidth, currentHeight)
         placementAnchor = position.second
         panel.anchor = placementAnchor
-        val islandBounds = IslandPlacement.bounds(screen, position.first,
+        val main = IslandPlacement.bounds(screen, position.first,
             currentWidth, currentHeight, placementAnchor)
+        val hoverRegion = java.awt.geom.AffineTransform.getTranslateInstance(
+            main.x.toDouble(), main.y.toDouble()
+        ).createTransformedShape(IslandGeometry.silhouette(main.width, main.height, settings.notch,
+            settings.cornerRoundness))
+        surface.hoverPose = hoverVisibility.update(
+            hoverEnabled, mouse, hoverRegion, dt,
+            !performance.animateLayout, settings.notch, show = showContent)
+        val controls = ControlIsland.place(screen, main, placementAnchor.vertical, settings.maxWidth,
+            expansion * surface.hoverPose.reveal.coerceIn(0.0, 1.0))
+        panel.controlIsland = controls
+        val islandBounds = if (controls == null) main else Rectangle(
+            main.x - controls.main.x, main.y - controls.main.y, controls.panelWidth, controls.panelHeight)
         val hoverPadding = IslandHoverGeometry.padding(currentWidth, currentHeight, settings.notch)
         val presentationBounds = Rectangle(islandBounds.x - hoverPadding.left, islandBounds.y - hoverPadding.top,
             islandBounds.width + hoverPadding.left + hoverPadding.right,
             islandBounds.height + hoverPadding.top + hoverPadding.bottom).intersection(screen)
         val targetCanvasHeight = maxOf(currentHeight, desired.height, panel.reservedContentHeight,
-            settings.fontSize * 4 + IslandTextBlock.EXPANDED_HEIGHT + 60)
+            settings.fontSize * 4 + ControlIsland.EXTENT + 60)
         val canvasPadding = IslandHoverGeometry.padding(maxOf(settings.maxWidth, currentWidth), targetCanvasHeight, settings.notch)
         // Only the native window needs to keep its historical size for stable placement.
         surface.renderCapacity.setSize(
@@ -378,13 +378,6 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         surface.setSize(bounds.width, bounds.height)
         panel.setBounds(islandBounds.x - bounds.x, islandBounds.y - bounds.y, islandBounds.width, islandBounds.height)
         panel.prepareBuffers(window.graphicsConfiguration.defaultTransform)
-        val hoverRegion = java.awt.geom.AffineTransform.getTranslateInstance(
-            islandBounds.x.toDouble(), islandBounds.y.toDouble()
-        ).createTransformedShape(IslandGeometry.silhouette(panel.width, panel.height, settings.notch,
-            settings.cornerRoundness))
-        surface.hoverPose = hoverVisibility.update(
-            hoverEnabled, mouse, hoverRegion, dt,
-            !performance.animateLayout, settings.notch, show = showContent)
         panel.hoverSettled = surface.hoverPose.fullyShown
         panel.updateProgressTransition(dt)
         panel.doLayout()
@@ -512,6 +505,8 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         }
         return if (settings.notch) IslandPlacement.attachToTop(screen, position.first, position.second) else position
     }
+
+    private fun mainOnScreen() = Rectangle(panel.mainBounds).apply { translate(window.x + panel.x, window.y + panel.y) }
 
     private fun Rectangle.centerPoint() = Point(x + width / 2, y + height / 2)
 
