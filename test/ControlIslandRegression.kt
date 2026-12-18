@@ -5,6 +5,7 @@ import io.github.gaboron.spwisland.core.*
 import io.github.gaboron.spwisland.ui.gpu.IslandGpuScene
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Surface
+import java.awt.BasicStroke
 import java.awt.Point
 import java.awt.Rectangle
 import java.awt.event.MouseEvent
@@ -122,6 +123,7 @@ private fun checkControls(anchor: VerticalAnchor, notch: Boolean, maxWidth: Int)
         check(!island.retainsHover(gap.x, panel.height + 40, 18))
         val surface = IslandSurface(panel)
         check(!surface.inputRegion().contains(gap))
+        checkInputRegion(surface, island)
         surface.closeDiagnostics()
         checkRenderedGap(panel, gap)
 
@@ -142,6 +144,38 @@ private fun checkControls(anchor: VerticalAnchor, notch: Boolean, maxWidth: Int)
         wheel(Point(island.bounds.centerX.toInt(), island.bounds.centerY.toInt()))
         check(clicks.last() == "volume -0.02")
     }
+}
+
+/** Hit testing must include the one-pixel outline even when the drop's winding reverses. */
+private fun checkInputRegion(surface: IslandSurface, island: ControlIsland) {
+    val panel = surface.island
+    val original = panel.settings
+    panel.setLocation(23, 11)
+    for (radius in listOf(0, 95, 100)) {
+        panel.settings = original.copy(cornerRoundness = radius)
+        for (progress in listOf(.36, .5, .8, 1.0)) {
+            panel.controlIsland = island.copy(expansion = progress)
+            val shape = panel.frame().shape
+            val edge = BasicStroke(2f).createStrokedShape(shape)
+            val input = surface.inputRegion()
+            val center = island.main.centerX
+            val side = if (island.above) -1 else 1
+            val base = if (island.above) island.main.y else island.main.maxY.toInt()
+            for (dx in listOf(0, 10, 18, 40, 110)) {
+                for (dy in -2..ControlIsland.EXTENT) {
+                    val x = center + dx + .25
+                    val y = base + side * (dy + .25)
+                    val expected = shape.contains(x, y) || edge.contains(x, y)
+                    check(input.contains(panel.x + x, panel.y + y) == expected) {
+                        "Hit region mismatch at ($x, $y), roundness=$radius expansion=$progress"
+                    }
+                }
+            }
+        }
+    }
+    panel.setLocation(0, 0)
+    panel.controlIsland = island
+    panel.settings = original
 }
 
 private fun checkRenderedGap(panel: IslandPanel, gap: Point) {

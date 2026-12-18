@@ -98,7 +98,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                                 frames++
                             }
                         }
-                        gpu.locked(paint)
+                        surface.duringFrame { gpu.locked(paint) }
                         surface.frameProduced(started, created.renderApi.name)
                     } catch (error: Throwable) {
                         IslandLog.failure("IslandGpuRenderer", "caught.error", error);

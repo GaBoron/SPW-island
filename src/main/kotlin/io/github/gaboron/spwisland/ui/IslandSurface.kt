@@ -3,11 +3,12 @@ package io.github.gaboron.spwisland.ui
 
 import java.awt.*
 import java.awt.geom.AffineTransform
-import java.awt.geom.Area
+import java.awt.geom.Path2D
 import javax.swing.JPanel
 import io.github.gaboron.spwisland.core.performance
 import io.github.gaboron.spwisland.diagnostics.DiagnosticLatency
 import io.github.gaboron.spwisland.diagnostics.IslandLog
+import io.github.gaboron.spwisland.platform.WindowsFramePower
 
 /** Stable translucent backing surface; animation changes the child silhouette, not the native bitmap. */
 class IslandSurface(val island: IslandPanel, private val constructedAtNs: Long = System.nanoTime()) : JPanel(null) {
@@ -17,6 +18,14 @@ class IslandSurface(val island: IslandPanel, private val constructedAtNs: Long =
     internal val renderCapacity = Dimension()
     internal var gpuRedraw: (() -> Unit)? = null
     @Volatile internal var frameBudgetNs = 16_666_666L
+    private val framePower = WindowsFramePower()
+    internal val preciseFrameTiming: Boolean
+        get() = island.settings.performance.preciseFrameTiming && !hoverPose.fullyHidden &&
+            frameBudgetNs < IslandFrameClock.PAUSED_INTERVAL_NS
+
+    internal fun <T> duringFrame(work: () -> T): T =
+        if (preciseFrameTiming) framePower.duringFrame(island.settings.performance, work) else work()
+
     private var firstFrame = true
     private var diagnosticsClosed = false
     private var previousFrameNs = 0L
@@ -61,7 +70,7 @@ class IslandSurface(val island: IslandPanel, private val constructedAtNs: Long =
         val g = graphics.create() as Graphics2D
         try {
             g.translate(island.x.toDouble(), island.y.toDouble())
-            island.paintPresentation(g, hoverFrame())
+            duringFrame { island.paintPresentation(g, hoverFrame()) }
             presentedFrames++
             frameProduced(started, "Java2D")
         } finally { g.dispose() }
@@ -76,8 +85,14 @@ class IslandSurface(val island: IslandPanel, private val constructedAtNs: Long =
     }
     fun inputRegion(): Shape {
         val shape = hoverFrame().shape
-        // The region includes the antialiased outer edge instead of clipping it to a hard pixel boundary.
-        val padded = Area(shape).apply { add(Area(BasicStroke(2f).createStrokedShape(shape))) }
-        return AffineTransform.getTranslateInstance(island.x.toDouble(), island.y.toDouble()).createTransformedShape(padded)
+        val edge = BasicStroke(2f).createStrokedShape(shape)
+        val offset = AffineTransform.getTranslateInstance(island.x.toDouble(), island.y.toDouble())
+        // Each disjoint island winds once, in either direction. An even edge winding cannot
+        // cancel its interior. Let the native hit mask rasterize the union in one pass,
+        // avoiding an Area intersection of hundreds of almost coincident curves per frame.
+        return Path2D.Double(Path2D.WIND_NON_ZERO).apply {
+            append(shape.getPathIterator(offset), false)
+            repeat(2) { append(edge.getPathIterator(offset), false) }
+        }
     }
 }

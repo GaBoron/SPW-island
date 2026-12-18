@@ -2,7 +2,6 @@
 package io.github.gaboron.spwisland.ui
 
 import io.github.gaboron.spwisland.diagnostics.IslandLog
-import io.github.gaboron.spwisland.diagnostics.DiagnosticExecutors
 import io.github.gaboron.spwisland.diagnostics.DiagnosticLatency
 
 import io.github.gaboron.spwisland.core.*
@@ -11,8 +10,6 @@ import io.github.gaboron.spwisland.platform.WindowsSystemUi
 import java.awt.*
 import java.awt.event.*
 import javax.swing.*
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import io.github.gaboron.spwisland.ui.gpu.IslandGpuRenderer
@@ -84,7 +81,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
     private val systemUi = IslandLog.attempt("IslandWindow", "system_ui.initialize_failed") {
         WindowsSystemUi {
             SwingUtilities.invokeLater {
-                IslandLog.guard("IslandWindow", "system_ui.changed") { if (!closed && active()) tick() }
+                IslandLog.guard("IslandWindow", "system_ui.changed") { if (!closed && active()) refreshFrame() }
             }
         }
     }.onFailure(report).getOrNull()
@@ -100,12 +97,10 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
     private var placementAnchor = settings.positionAnchor ?: IslandAnchor.TOP_CENTER
     private val frameClock = IslandFrameClock()
     private val diagnostics = WindowDiagnostics()
-    @Volatile private var frameInterval = 16_666_666L
+    private var frameInterval by surface::frameBudgetNs
     private val tickLatency = DiagnosticLatency("frame.tick")
     private val queueLatency = DiagnosticLatency("frame.edt.queue")
-    private val frameScheduler = DiagnosticExecutors.scheduled { task ->
-        Thread(task, "SPW Island frame scheduler").apply { isDaemon = true; uncaughtExceptionHandler = IslandLog.uncaught("IslandWindow") }
-    }
+    private val frameScheduler = IslandFrameScheduler(::dispatchFrame)
 
     init {
         check(SwingUtilities.isEventDispatchThread())
@@ -119,6 +114,15 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
     private fun initialize(actions: PlaybackActions) {
         window.contentPane = surface
         window.setSize(width.toInt(), height.toInt())
+        val interaction = object : MouseAdapter() {
+            override fun mouseEntered(e: MouseEvent) = wakeForInput()
+            override fun mouseExited(e: MouseEvent) = wakeForInput()
+            override fun mousePressed(e: MouseEvent) = wakeForInput()
+            override fun mouseWheelMoved(e: MouseWheelEvent) = wakeForInput()
+        }
+        panel.addMouseListener(interaction)
+        panel.progress.addMouseListener(interaction)
+        panel.addMouseWheelListener(interaction)
         panel.addMouseListener(object : MouseAdapter() {
             override fun mousePressed(e: MouseEvent) {
                 IslandLog.guard("IslandWindow", "mousePressed.callback_failed") {
@@ -127,7 +131,6 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
                         press = e.locationOnScreen
                         dragOrigin = mainOnScreen().location
                         dragAnchor = placementAnchor
-                        frameInterval = displayFrameInterval(window.graphicsConfiguration.device, settings.performance)
                     }
                 }
             }
@@ -184,8 +187,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         IslandLog.timed("window.renderer.install") { if (settings.enabled) renderer.install() }
         try { IslandLog.timed("window.tray.install") { if (active()) menu.installTray() } } catch (error: Exception) {
             IslandLog.failure("IslandWindow", "caught.error", error); report(error) }
-        IslandLog.timed("window.first_tick") { tick() }
-        scheduleNextFrame()
+        IslandLog.timed("window.first_tick") { refreshFrame() }
     }
     fun reload() {
         if (closed) return
@@ -194,16 +196,30 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         // Keep the in-progress gesture until release commits its position.
         if (!dragging) { dragTopLeft = null; dragAnchor = null }
         nextScreenCheck = 0
-        tick()
+        refreshFrame()
     }
     fun about() = menu.about()
     internal val presentedFrames: Long get() = renderer.frames + surface.presentedFrames
 
+    private fun refreshFrame() {
+        tick()
+        scheduleNextFrame()
+    }
+
+    private fun wakeForInput() {
+        if (closed || !active() || !settings.performance.preciseFrameTiming ||
+            frameInterval != IslandFrameClock.PAUSED_INTERVAL_NS) return
+        // Replace the outstanding idle wait. Dispatch after this event has updated the gesture.
+        frameInterval = displayFrameInterval(window.graphicsConfiguration.device, settings.performance)
+        frameScheduler.schedule(0L, highResolution = false)
+    }
+
     private fun tick() {
         if (closed || !active()) return
         val started = System.nanoTime()
-        try { tickFrame() }
-        finally { tickLatency.record(System.nanoTime() - started, frameInterval, settings.performance) }
+        try {
+            if (window.isVisible) surface.duringFrame { tickFrame() } else tickFrame()
+        } finally { tickLatency.record(System.nanoTime() - started, frameInterval, settings.performance) }
     }
 
     private fun tickFrame() {
@@ -416,13 +432,12 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         val displayInterval = displayFrameInterval(device, performance)
         frameInterval = when {
             hoverVisibility.hoverHidden -> performance.hiddenPointerIntervalNs
-            press != null || !performance.animateLayout -> displayInterval
+            press != null || panel.progress.dragging || !performance.animateLayout -> displayInterval
             hoverVisibility.animating || expandedMotion.animating || panel.progressAnimating -> displayInterval
             !snap.playing && panel.transition >= 1 && width == desired.width.toDouble() && height == desired.height.toDouble() ->
-                maxOf(displayInterval, 50_000_000L)
+                maxOf(displayInterval, IslandFrameClock.PAUSED_INTERVAL_NS)
             else -> displayInterval
         }
-        surface.frameBudgetNs = frameInterval
     }
 
     private fun displayFrameInterval(device: GraphicsDevice, profile: PerformanceProfile): Long =
@@ -455,30 +470,25 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
     /** Keep one outstanding frame and avoid adding rendering time to the target interval. */
     private fun scheduleNextFrame() {
         if (closed || !active()) return
-        frameScheduler.schedule({
-            if (closed || !active()) return@schedule
-            val submitted = System.nanoTime()
-            SwingUtilities.invokeLater {
-                IslandLog.guard("IslandWindow", "invokeLater.callback_failed") {
-                    if (closed || !active()) return@invokeLater
-                    queueLatency.record(System.nanoTime() - submitted, frameInterval, settings.performance)
-                    try {
-                        tick()
-                        if (frameFailed) {
-                            frameFailed = false
-                            IslandLog.event("window", "frame_tick.recovered")
-                        }
-                    }
-                    catch (error: Throwable) {
-                        IslandLog.failure("IslandWindow", "frame_tick.failed", error)
-                        frameFailed = true
-                        frameInterval = settings.performance.diagnosticSampleIntervalNs
-                        report(error)
-                    }
-                    finally { scheduleNextFrame() }
-                }
+        val precise = surface.preciseFrameTiming
+        frameScheduler.schedule(frameClock.delay(frameInterval, precise), precise)
+    }
+
+    private fun dispatchFrame(submitted: Long) {
+        if (closed || !active()) return
+        queueLatency.record(System.nanoTime() - submitted, frameInterval, settings.performance)
+        try {
+            tick()
+            if (frameFailed) {
+                frameFailed = false
+                IslandLog.event("window", "frame_tick.recovered")
             }
-        }, frameClock.delay(frameInterval), TimeUnit.NANOSECONDS)
+        } catch (error: Throwable) {
+            IslandLog.failure("IslandWindow", "frame_tick.failed", error)
+            frameFailed = true
+            frameInterval = settings.performance.diagnosticSampleIntervalNs
+            report(error)
+        } finally { scheduleNextFrame() }
     }
 
     private fun anchoredPosition(screen: Rectangle, deviceId: String, width: Int, height: Int): Pair<Point, IslandAnchor> {
@@ -520,7 +530,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
                 IslandLog.attempt("window", "release.report_failed") { report(error) }
             }
         }
-        release("scheduler") { frameScheduler.shutdownNow() }
+        release("scheduler") { frameScheduler.close() }
         release("spectrum") { spectrumCapture?.stop() }
         release("systemUi") { systemUi?.close() }
         release("metrics") { tickLatency.close(); queueLatency.close(); surface.closeDiagnostics(); diagnostics.close() }
