@@ -180,7 +180,7 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
         progress.update(snapshot)
         if (island == null || !visible) return
         val area = island.bounds
-        progress.setBounds(area.x + 24, area.y + 50, (area.width - 48).coerceAtLeast(1), 28)
+        progress.setBounds(island.progressX, island.progressTop, island.progressWidth, 28)
         progress.foreground = IslandPalette.from(settings, snapshot.metadata.coverRgb).lyric
         val buttonWidth = 44
         val buttonGap = 8
@@ -188,7 +188,7 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
         val controlsLeft = area.x + (area.width - controlsWidth) / 2
         playbackControls.forEachIndexed { index, button ->
             button.setBounds(controlsLeft + index * (buttonWidth + buttonGap),
-                area.y + 24, buttonWidth, 26)
+                island.buttonTop, buttonWidth, ControlIsland.BUTTON_HEIGHT)
         }
         play.icon = if (snapshot.playing) PlaybackIcon.PAUSE else PlaybackIcon.PLAY
         val tooltip = if (snapshot.playing) "暂停" else "播放"

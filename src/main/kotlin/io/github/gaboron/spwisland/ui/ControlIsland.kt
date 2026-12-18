@@ -10,9 +10,13 @@ internal data class ControlIsland(val main: Rectangle, val bounds: Rectangle, va
     val above = bounds.y < main.y
     val panelWidth = maxOf(main.x + main.width, bounds.x + bounds.width)
     val panelHeight = main.height + EXTENT
-    val infoX = bounds.x + 34f
-    val infoWidth = bounds.width - 68f
-    val infoBaseline = bounds.y + 19f
+    val infoX = bounds.x + INFO_INSET
+    val infoWidth = bounds.width - 2 * INFO_INSET
+    val infoBaseline = bounds.y + 25f
+    val buttonTop = bounds.y + 31
+    val progressX = bounds.x + PROGRESS_INSET
+    val progressWidth = (bounds.width - 2 * PROGRESS_INSET).coerceAtLeast(1)
+    val progressTop = buttonTop + BUTTON_HEIGHT
     val opacity = smooth((expansion - .68) / .32).toFloat()
 
     // The falling drop gains height before it spreads. Keep both renderers' content inside it.
@@ -34,7 +38,10 @@ internal data class ControlIsland(val main: Rectangle, val bounds: Rectangle, va
 
     companion object {
         const val WIDTH = 312
-        const val HEIGHT = 80
+        const val HEIGHT = 90
+        const val BUTTON_HEIGHT = 26
+        private const val INFO_INSET = 42f
+        private const val PROGRESS_INSET = 36
         const val GAP = 10
         private const val BOUNCE = 4
         const val EXTENT = HEIGHT + GAP + BOUNCE
