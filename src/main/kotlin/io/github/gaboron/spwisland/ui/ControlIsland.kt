@@ -17,11 +17,12 @@ internal data class ControlIsland(val main: Rectangle, val bounds: Rectangle, va
     val progressX = bounds.x + PROGRESS_INSET
     val progressWidth = (bounds.width - 2 * PROGRESS_INSET).coerceAtLeast(1)
     val progressTop = buttonTop + BUTTON_HEIGHT
-    val opacity = smooth((expansion - .68) / .32).toFloat()
+    val opacity = smooth((expansion - CONTENT_START) / (1 - CONTENT_START)).toFloat()
+    val cornerBlend = smooth((expansion - PINCH) / (CONTENT_START - PINCH))
 
     // The falling drop gains height before it spreads. Keep both renderers' content inside it.
     private val travel = ((expansion - PINCH) / (1 - PINCH)).coerceIn(0.0, 1.0)
-    val spread = smooth(travel)
+    private val spread = smooth(travel)
     val width = DIAMETER + (bounds.width - 1 - DIAMETER) * spread
     val height = DIAMETER + (bounds.height - 1 - DIAMETER) * travel * (2 - travel)
     val contentScale = (width + 1) / bounds.width
@@ -46,6 +47,7 @@ internal data class ControlIsland(val main: Rectangle, val bounds: Rectangle, va
         private const val BOUNCE = 4
         const val EXTENT = HEIGHT + GAP + BOUNCE
         const val PINCH = .46
+        private const val CONTENT_START = .68
         const val DIAMETER = 36.0
         const val RELEASE_GAP = 6.0
 

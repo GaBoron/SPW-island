@@ -12,8 +12,9 @@ import java.awt.geom.Path2D
 /** Work outwards from the lyric edge. Only the silhouette is reflected at the bottom of the screen. */
 internal object ControlIslandShape {
     private const val CIRCLE = .5522847498307936
+    private const val MAX_CORNER_RADIUS = 28.0
 
-    fun combine(lyrics: Shape, island: ControlIsland, notch: Boolean, roundness: Int): Shape {
+    fun combine(lyrics: Shape, island: ControlIsland, roundness: Int): Shape {
         val edge = if (island.above) lyrics.bounds2D.minY else lyrics.bounds2D.maxY
         val transform = AffineTransform.getTranslateInstance(island.main.centerX, edge)
         if (island.above) transform.scale(1.0, -1.0)
@@ -23,11 +24,9 @@ internal object ControlIslandShape {
             return Area(lyrics).apply { add(Area(transform.createTransformedShape(drop))) }
         }
 
-        // Interpolate from a circle to the main island's actual corner, independent of control height.
-        val mainRadius = IslandGeometry.bodyRadius(island.main.width, island.main.height, notch, roundness)
-        val dropRadius = minOf(island.width, island.height) / 2
-        val radius = dropRadius + (mainRadius - dropRadius) * island.spread
-        val corners = 100.0 + (roundness - 100.0) * island.spread
+        // Finish shaping the drop before controls appear. Lyric size never drives the corner radius.
+        val corners = 100.0 + (roundness.coerceIn(0, 100) - 100.0) * island.cornerBlend
+        val radius = MAX_CORNER_RADIUS * corners / 100.0
         val capsule = ContinuousCornerPath.roundedRectangle(island.width, island.height, corners, radius)
         transform.translate(island.centerX - island.main.centerX - island.width / 2, island.offset)
         return Path2D.Double(lyrics).apply { append(capsule.getPathIterator(transform), false) }

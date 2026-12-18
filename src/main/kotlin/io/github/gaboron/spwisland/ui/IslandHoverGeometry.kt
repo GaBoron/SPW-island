@@ -28,7 +28,7 @@ internal object IslandHoverGeometry {
         val lyrics = if (controls == null || controls.main.x == 0 && controls.main.y == 0) body
             else AffineTransform.getTranslateInstance(controls.main.x.toDouble(), controls.main.y.toDouble())
                 .createTransformedShape(body)
-        val shape = if (controls == null) lyrics else ControlIslandShape.combine(lyrics, controls, notch, roundness)
+        val shape = if (controls == null) lyrics else ControlIslandShape.combine(lyrics, controls, roundness)
         return Frame(shape, lyrics, key,
             smooth(reveal / .08), smooth((reveal - .62) / .38),
             if (notch) (reveal - 1.0) * h * .35 else 0.0)

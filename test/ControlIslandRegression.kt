@@ -23,12 +23,8 @@ internal fun checkControlIsland() {
         val controls = checkNotNull(ControlIsland.place(screen, main, VerticalAnchor.CENTER, 640, 1.0))
         check(main.x - controls.main.x + controls.bounds.centerX == -800.0 && !controls.above)
     }
-    for (notch in listOf(false, true)) {
-        checkDropMotion(notch)
-        for (roundness in listOf(0, 55, 95, 100)) {
-            for (height in listOf(50, 74)) checkCorners(notch, roundness, height)
-        }
-    }
+    for (notch in listOf(false, true)) checkDropMotion(notch)
+    checkStableCorners()
     SwingUtilities.invokeAndWait {
         checkControls(VerticalAnchor.TOP, notch = true, maxWidth = 640)
         checkControls(VerticalAnchor.CENTER, notch = false, maxWidth = 640)
@@ -62,19 +58,25 @@ private fun checkDropMotion(notch: Boolean) {
     check(motion.update(true, .01, instant = true, notch) == 1.0 && !motion.animating)
 }
 
-// Sample the two bottom-left curves in their own local coordinates, including the notch shoulder inset.
-private fun checkCorners(notch: Boolean, roundness: Int, height: Int) {
-    val main = Rectangle(-1200, 0, 480, height)
-    val island = checkNotNull(ControlIsland.place(screen, main, VerticalAnchor.TOP, 640, 1.0))
-    val frame = IslandHoverGeometry.frame(main.width, height, notch, roundness,
-        IslandHoverMotion.Pose.SHOWN, controls = island)
-    val mainLeft = if (notch) 10.5 else .5
-    val mainBottom = frame.lyrics.bounds2D.maxY
-    val controlBottom = frame.shape.bounds2D.maxY
-    for (x in 0..35) for (y in 0..22) {
-        val lyric = frame.lyrics.contains(mainLeft + x + .25, mainBottom - y - .25)
-        val control = frame.shape.contains(island.bounds.x + x + .75, controlBottom - y - .25)
-        check(lyric == control) { "Different corners at ($x, $y), notch=$notch, roundness=$roundness" }
+// Compare the rendered outline relative to its own bottom-left edge, independent of lyric placement.
+private fun checkStableCorners() {
+    fun corner(width: Int, height: Int, notch: Boolean, roundness: Int, expansion: Double): BooleanArray {
+        val main = Rectangle(-1200, 0, width, height)
+        val island = checkNotNull(ControlIsland.place(screen, main, VerticalAnchor.TOP, 640, expansion))
+        val shape = IslandHoverGeometry.frame(width, height, notch, roundness,
+            IslandHoverMotion.Pose.SHOWN, controls = island).shape
+        val left = island.centerX - island.width / 2
+        val bottom = shape.bounds2D.maxY
+        return BooleanArray(40 * 40) { i -> shape.contains(left + i % 40 + .25, bottom - i / 40 - .25) }
+    }
+    for (roundness in listOf(0, 55, 95, 100)) {
+        val reference = corner(480, 50, false, roundness, 1.0)
+        check(reference.first() == (roundness == 0) && reference.last())
+        for (notch in listOf(false, true)) {
+            check(reference.contentEquals(corner(285, 74, notch, roundness, 1.0)))
+            check(reference.contentEquals(corner(640, 130, notch, roundness, 1.07)))
+            check(reference.contentEquals(corner(380, 62, notch, roundness, .8)))
+        }
     }
 }
 
