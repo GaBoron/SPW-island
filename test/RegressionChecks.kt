@@ -21,6 +21,10 @@ import io.github.gaboron.spwisland.ui.gpu.checkNativeMotionGpu
 
 object RegressionChecks {
     @JvmStatic fun main(args: Array<String>) {
+        if (args.firstOrNull() == "--lyrics-benchmark") {
+            io.github.gaboron.spwisland.ui.gpu.LyricBenchmark.main(args.drop(1).toTypedArray())
+            return
+        }
         if (args.contentEquals(arrayOf("--engine-gpu"))) {
             checkNativeMotionGpu()
             return

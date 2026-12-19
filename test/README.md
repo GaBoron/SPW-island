@@ -13,6 +13,7 @@
 - 歌词预热检查当前行优先级、同一时间开始的行序、性能档限制，以及跳转后能否及时停止旧任务。
 - 频谱使用模拟时钟，验证窗口隐藏与恢复、暂停、设置切换和关闭时的采集启停。
 - 帧调度和逐字动效可用 `.\gradlew.bat regressionTest --args="--engine" --no-daemon` 单独检查。测试加载随包的 C++ 引擎，检查帧节奏补偿、等待替换、关闭唤醒、长音曲线与 Skia 离屏像素。支持 Direct3D 12 的 Windows 设备还可用 `--args="--engine-gpu"` 检查 GPU 离屏逐字动效、跳转与稳定后的画面。
+- 使用 `.\gradlew.bat regressionTest --args="--lyrics-benchmark" --no-daemon` 测量 Direct3D 12 离屏歌词提交和等待 GPU 完成的耗时，覆盖短句、滚动长句和逐词裁剪。用 `--args="--lyrics-benchmark record D:/temp/lyrics"` 将参考帧写到仓库外的空目录，同一设备和驱动下把 `record` 换成 `compare` 可逐帧核对像素。计时不含字形准备、像素回读、桌面合成和宿主回调。
 - 悬停隐藏使用离屏绘制，检查透明清屏、指针失联、快速反向与恢复预热。
 - 背景材质通过 Skia 离屏绘制检查浅色经典背景的逐字高亮、翻译、进度和队列配色。另检查高斯模糊的前景透明度、描边与播放进度，以及液态玻璃的填充和歌词对比度。这些检查无需 GPU 或桌面采集权限。
 - 流光背景通过合成封面检查普通模式的居中裁切、连续帧、快速切歌、注水透明度和静态回退。默认使用 Skia 软件离屏绘制。Windows 上可运行 `.\gradlew.bat regressionTest --args="--flow-gpu" --no-daemon`，在 Direct3D 12 离屏环境检查相同行为。
