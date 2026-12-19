@@ -2,74 +2,44 @@
 package io.github.gaboron.spwisland.platform
 
 import com.sun.jna.Native
-import com.sun.jna.platform.win32.User32
-import com.sun.jna.platform.win32.WinDef.HWND
-import com.sun.jna.platform.win32.WinDef.DWORD
-import com.sun.jna.platform.win32.WinDef.RECT
-import com.sun.jna.platform.win32.WinUser.WINDOWPLACEMENT
-import com.sun.jna.platform.win32.WinUser.WS_MINIMIZE
-import com.sun.jna.ptr.IntByReference
 import java.awt.Window
 
 /** OS state describes the native window, not the compositor's final pixels. */
 internal object NativeWindowDiagnostics {
+    private const val HEADER = 3
+    private const val STRIDE = 5
+    private const val MAX_ABOVE = 64
+
     fun read(window: Window): Map<String, Any?> {
-        val hwnd = HWND(Native.getWindowPointer(window))
-        val user = User32.INSTANCE
-        val exists = user.IsWindow(hwnd)
-        val placement = WINDOWPLACEMENT()
-        val placementKnown = exists && user.GetWindowPlacement(hwnd, placement).booleanValue()
-        val extendedStyle = if (exists) user.GetWindowLong(hwnd, -20) else 0
-        val ownBounds = RECT()
-        val boundsKnown = exists && user.GetWindowRect(hwnd, ownBounds)
+        val names = arrayOfNulls<String>(MAX_ABOVE + 2)
+        val data = NativeOverlay.snapshot(Native.getWindowID(window), names)
+        // Rows 0 and 1 are the overlay and foreground. Each has flags and a native rectangle.
+        fun flag(row: Int, mask: Int) = data[HEADER + row * STRIDE] and mask != 0
+        fun bounds(row: Int): List<Int>? {
+            if (!flag(row, NativeOverlay.HAS_BOUNDS)) return null
+            val i = HEADER + row * STRIDE
+            return listOf(data[i + 1], data[i + 2], data[i + 3], data[i + 4])
+        }
+        val exists = data[HEADER] != 0
         val aboveClasses = mutableListOf<String>()
         val overlappingAbove = mutableListOf<Map<String, Any?>>()
-        var inspected = 0
-        var truncated = false
-        if (boundsKnown) {
-            var above = user.GetWindow(hwnd, DWORD(3)) // GW_HWNDPREV: preceding windows in Z order.
-            while (above != null && inspected < 64) {
-                inspected++
-                val bounds = RECT()
-                if (user.GetWindow(above, DWORD(4)) != hwnd && user.IsWindowVisible(above) &&
-                    user.GetWindowRect(above, bounds) && bounds.left < ownBounds.right && bounds.right > ownBounds.left &&
-                    bounds.top < ownBounds.bottom && bounds.bottom > ownBounds.top) {
-                    val name = CharArray(128)
-                    user.GetClassName(above, name, name.size)
-                    val className = Native.toString(name)
-                    val topmost = user.GetWindowLong(above, -20) and 8 != 0
-                    val pid = IntByReference()
-                    user.GetWindowThreadProcessId(above, pid)
-                    overlappingAbove += mapOf("class" to className, "topmost" to topmost,
-                        "sameProcess" to (pid.value.toLong() == ProcessHandle.current().pid()),
-                        "bounds" to listOf(bounds.left, bounds.top, bounds.right, bounds.bottom))
-                    if (topmost) aboveClasses += className
-                }
-                above = user.GetWindow(above, DWORD(3))
-            }
-            truncated = above != null
+        for (row in 2 until (data.size - HEADER) / STRIDE) {
+            val name = names[row].orEmpty()
+            val topmost = flag(row, NativeOverlay.TOPMOST)
+            if (topmost) aboveClasses += name
+            overlappingAbove += mapOf("class" to name, "topmost" to topmost,
+                "sameProcess" to flag(row, NativeOverlay.SAME_PROCESS), "bounds" to bounds(row))
         }
-        val foreground = user.GetForegroundWindow()
-        val foregroundClass = foreground?.let {
-            val name = CharArray(128)
-            user.GetClassName(it, name, name.size)
-            Native.toString(name)
-        }
-        val foregroundBounds = RECT()
-        val foregroundBoundsKnown = foreground != null && user.GetWindowRect(foreground, foregroundBounds)
-        return mapOf("nativeExists" to exists, "nativeVisible" to (exists && user.IsWindowVisible(hwnd)),
-            "minimized" to if (exists) user.GetWindowLong(hwnd, -16) and WS_MINIMIZE != 0 else "unknown",
-            "showCommand" to if (placementKnown) placement.showCmd else null,
-            "nativeTopmost" to (exists && extendedStyle and 8 != 0),
-            "nativeStyle" to mapOf("layered" to (extendedStyle and 0x80000 != 0),
-                "clickThrough" to (extendedStyle and 0x20 != 0)),
-            "nativeBounds" to if (boundsKnown) listOf(ownBounds.left, ownBounds.top, ownBounds.right, ownBounds.bottom) else null,
-            "foregroundClass" to foregroundClass,
-            "foregroundBounds" to if (foregroundBoundsKnown)
-                listOf(foregroundBounds.left, foregroundBounds.top, foregroundBounds.right, foregroundBounds.bottom) else null,
+        return mapOf("nativeExists" to exists, "nativeVisible" to flag(0, NativeOverlay.VISIBLE),
+            "minimized" to if (exists) flag(0, NativeOverlay.MINIMIZED) else "unknown",
+            "showCommand" to data[0].takeIf { it >= 0 },
+            "nativeTopmost" to flag(0, NativeOverlay.TOPMOST),
+            "nativeStyle" to mapOf("layered" to flag(0, NativeOverlay.LAYERED),
+                "clickThrough" to flag(0, NativeOverlay.TRANSPARENT)),
+            "nativeBounds" to bounds(0), "foregroundClass" to names[1], "foregroundBounds" to bounds(1),
             "overlappingTopmostAbove" to aboveClasses,
             "overlappingWindowsAbove" to overlappingAbove,
-            "zOrderSample" to mapOf("inspected" to inspected, "truncated" to truncated,
+            "zOrderSample" to mapOf("inspected" to data[1], "truncated" to (data[2] != 0),
                 "region" to "native_backing_rect", "evidence" to "z_order_only_compositor_unverified"),
             "compositorVisibility" to "unknown")
     }

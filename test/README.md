@@ -19,6 +19,8 @@
 - 背景材质通过 Skia 离屏绘制检查浅色经典背景的逐字高亮、翻译、进度和队列配色。另检查高斯模糊的前景透明度、描边与播放进度，以及液态玻璃的填充和歌词对比度。这些检查无需 GPU 或桌面采集权限。
 - 流光背景通过合成封面检查普通模式的居中裁切、连续帧、快速切歌、注水透明度和静态回退。默认使用 Skia 软件离屏绘制。Windows 上可运行 `.\gradlew.bat regressionTest --args="--flow-gpu" --no-daemon`，在 Direct3D 12 离屏环境检查相同行为。
 
+在交互式 Windows 桌面运行 `.\gradlew.bat regressionTest --args="--windows-overlay" --no-daemon`，用独立的透明测试窗口检查置顶、穿透、窗口状态采样和句柄失效处理。
+
 Windows 11 上开启系统透明效果后，可单独运行 `.\gradlew.bat regressionTest --args="--windows-blur" --no-daemon`。测试会短暂显示黑白底图和透明词岛，读取测试区域的像素，检查原生模糊范围、隐藏恢复和桌面裁片请求数。运行时请勿遮挡测试窗口。
 
 实际音频采集、宿主回调和桌面显示需在对应环境验收。在 Windows 上持续播放并开启液态玻璃，保持鼠标悬停至词岛完全收起。在完整的隐藏采样周期内，诊断快照中 `window/observed_state` 的 `frameProgress` 应仍有 EDT 检查，新增绘制帧和桌面裁片请求均应为零。移开鼠标后应显示当前歌词并恢复玻璃效果。

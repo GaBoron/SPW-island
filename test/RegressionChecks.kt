@@ -42,6 +42,10 @@ object RegressionChecks {
             io.github.gaboron.spwisland.ui.gpu.checkWindowsBlur()
             return
         }
+        if (args.contentEquals(arrayOf("--windows-overlay"))) {
+            io.github.gaboron.spwisland.platform.checkWindowsOverlay()
+            return
+        }
         check(externalModes["unknown"] == null)
         check(externalModes.keys.toList() == listOf("sequential", "repeatAll", "repeatOne", "shuffle"))
         check(externalModes.values.toList() == PlaybackMode.entries)
