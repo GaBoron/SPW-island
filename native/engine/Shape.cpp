@@ -58,3 +58,43 @@ Java_io_github_gaboron_spwisland_ui_gpu_NativeDraw_premultiply(
         offset += size;
     }
 }
+
+// The playback strip and queue share a short list of positioned paths. Kotlin
+// retains the objects through the call and owns hit-testing and layout.
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_gaboron_spwisland_ui_gpu_NativeDraw_parts(
+        JNIEnv* env, jobject, jobject canvas, jobjectArray paths, jfloatArray offsets,
+        jintArray colors, jint count, jfloat alpha, jobject paint) {
+    using namespace skiko;
+    constexpr int limit = 64;
+    const auto target = api.ptr(env, canvas), brush = api.ptr(env, paint);
+    if (!target || !brush || count < 0 || count > limit || env->GetArrayLength(paths) < count ||
+        env->GetArrayLength(offsets) < count * 2 || env->GetArrayLength(colors) < count)
+        return fail(env, "Invalid control batch");
+    jfloat positions[limit * 2];
+    jint argb[limit];
+    env->GetFloatArrayRegion(offsets, 0, count * 2, positions);
+    if (env->ExceptionCheck()) return;
+    env->GetIntArrayRegion(colors, 0, count, argb);
+    if (env->ExceptionCheck()) return;
+    auto canvasType = env->FindClass("org/jetbrains/skia/CanvasKt");
+    if (!canvasType) return;
+    auto paintType = env->FindClass("org/jetbrains/skia/PaintKt");
+    if (!paintType) return;
+    for (int i = 0; i < count; ++i) {
+        auto ref = env->GetObjectArrayElement(paths, i);
+        if (!ref) return fail(env, "Missing control path");
+        const auto path = api.ptr(env, ref);
+        if (!path) return fail(env, "Closed control path");
+        if (!i || argb[i] != argb[i - 1]) {
+            const auto rgb = static_cast<unsigned>(argb[i]);
+            api.color(env, paintType, brush, ((rgb >> 16) & 255) / 255.f, ((rgb >> 8) & 255) / 255.f,
+                      (rgb & 255) / 255.f, (rgb >> 24) / 255.f * alpha, 0);
+        }
+        const auto save = api.save(env, canvasType, target);
+        api.translate(env, canvasType, target, positions[i * 2], positions[i * 2 + 1]);
+        api.draw(env, canvasType, target, path, brush);
+        api.restore(env, canvasType, target, save);
+        env->DeleteLocalRef(ref);
+    }
+}

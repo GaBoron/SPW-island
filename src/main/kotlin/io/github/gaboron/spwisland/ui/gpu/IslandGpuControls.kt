@@ -9,6 +9,25 @@ import kotlin.math.roundToInt
 internal class IslandGpuControls(private val resources: IslandGpuResources, private val lyrics: IslandGpuLyrics) {
     private val timeFont = SystemUiFont.derive(Font.PLAIN, 10f)
 
+    // Only visible rows or playback buttons enter one batch. Keep the borrowed paths
+    // well below the shared cache capacity, including on a queue change.
+    private val paths = arrayOfNulls<Path>(64)
+    private val offsets = FloatArray(paths.size * 2)
+    private val colors = IntArray(paths.size)
+
+    private fun part(i: Int, shape: java.awt.Shape, x: Float, y: Float, color: Int) {
+        paths[i] = resources.path(shape)
+        offsets[i * 2] = x
+        offsets[i * 2 + 1] = y
+        colors[i] = color
+    }
+
+    private fun submit(canvas: Canvas, count: Int, alpha: Float) {
+        if (count == 0) return
+        NativeDraw.parts(canvas, paths, offsets, colors, count, alpha, resources.glyphFill)
+        paths.fill(null, 0, count)
+    }
+
     fun draw(canvas: Canvas, frame: IslandGpuFrame) {
         val island = frame.controlIsland ?: return
         val queue = island.queue
@@ -25,12 +44,13 @@ internal class IslandGpuControls(private val resources: IslandGpuResources, priv
                 lyrics.line(canvas, info, frame.infoText.orEmpty(), emptyList(), 0, island.infoX, island.infoBaseline,
                     island.infoWidth, 12f, false, false, frame.settings.islandTheme.info, 1f)
             }
-            for (control in frame.controls) canvas.scoped {
-                val shiftIcon = if (control.pressed) 1 else 0
-                canvas.translate((control.bounds.x + (control.bounds.width - 18) / 2 + shiftIcon).toFloat(),
-                    (control.bounds.y + (control.bounds.height - 18) / 2 + shiftIcon).toFloat())
-                canvas.drawPath(resources.path(control.icon.shape), resources.fill(control.color))
+            frame.controls.forEachIndexed { i, control ->
+                val shift = if (control.pressed) 1 else 0
+                val bounds = control.bounds
+                part(i, control.icon.shape, (bounds.x + (bounds.width - 18) / 2 + shift).toFloat(),
+                    (bounds.y + (bounds.height - 18) / 2 + shift).toFloat(), control.color)
             }
+            submit(canvas, frame.controls.size, 1f)
             val progress = frame.progress
             val bounds = frame.progressBounds
             if (progress != null && bounds != null) canvas.scoped {
@@ -52,10 +72,8 @@ internal class IslandGpuControls(private val resources: IslandGpuResources, priv
     private fun drawQueue(canvas: Canvas, island: QueueIsland, content: QueueContent) = canvas.scoped {
         canvas.translate(island.contentX.toFloat(), island.contentY.toFloat())
         canvas.scale(island.scale.toFloat(), island.scale.toFloat())
-        for (part in content.parts) canvas.scoped {
-            canvas.translate(part.x, part.y)
-            canvas.drawPath(resources.path(part.shape), resources.fill(part.color.rgb, island.opacity))
-        }
+        content.parts.forEachIndexed { i, item -> part(i, item.shape, item.x, item.y, item.color.rgb) }
+        submit(canvas, content.parts.size, island.opacity)
     }
 
     private fun labels(canvas: Canvas, left: String, right: String, width: Int, color: Int, alpha: Float, offset: Float) {

@@ -23,6 +23,8 @@ internal object NativeDraw {
     private external fun bind(drawPath: Long)
     external fun append(builder: PathBuilder, commands: DoubleBuffer, count: Int)
     external fun premultiply(argb: IntArray, bgra: ByteArray)
+    external fun parts(canvas: Canvas, paths: Array<Path?>, offsets: FloatArray, colors: IntArray,
+                       count: Int, alpha: Float, paint: Paint)
     external fun glyphs(canvas: Canvas, resources: IslandGpuResources, paths: Array<Path>,
                         layout: DoubleBuffer, timings: LongBuffer, poses: DoubleBuffer?, count: Int,
                         time: Long, size: Float, left: Float, right: Float, ltr: Boolean,
