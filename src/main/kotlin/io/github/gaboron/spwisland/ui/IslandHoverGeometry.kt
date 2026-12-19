@@ -23,8 +23,7 @@ internal object IslandHoverGeometry {
         val h = (height - 1.0).coerceAtLeast(0.0)
         // Request a useful glass crop before revealing, rather than sampling an empty contour.
         val body = if (reveal == 1.0 || prewarm) IslandGeometry.silhouette(width, height, notch, roundness)
-            else if (notch) IslandNotchGeometry.silhouette(w, h, roundness, reveal)
-            else pill(w, h, roundness, reveal)
+            else IslandOutline.body(w, h, notch, roundness, reveal)
         val lyrics = if (controls == null || controls.main.x == 0 && controls.main.y == 0) body
             else AffineTransform.getTranslateInstance(controls.main.x.toDouble(), controls.main.y.toDouble())
                 .createTransformedShape(body)
@@ -36,27 +35,11 @@ internal object IslandHoverGeometry {
 
     /** Reserve both the spreading attachment and the reveal crest before the animation starts. */
     fun padding(width: Int, height: Int, notch: Boolean): Insets {
-        val spread = if (notch) IslandNotchGeometry.attachmentSpread(width.toDouble(), height.toDouble()) else 0.0
+        val spread = if (notch) IslandGeometry.attachmentSpread(width.toDouble(), height.toDouble()) else 0.0
         val horizontal = ceil(maxOf(spread, width * .04) + 2.0).toInt()
         val bottom = if (notch) ceil(height * .06 + 2.0).toInt() else 2
         return Insets(if (notch) 0 else 2, horizontal, bottom, horizontal)
     }
 
-    private fun pill(width: Double, height: Double, roundness: Int, reveal: Double): Shape {
-        val diameter = minOf(width, height)
-        val circle = smooth(reveal / CIRCLE_PHASE)
-        val elongation = ((reveal - CIRCLE_PHASE) / (1.0 - CIRCLE_PHASE)).coerceAtLeast(0.0)
-        // Zero slope at the circle joins the two phases; the unit slope at full width carries the crest.
-        val stretch = if (elongation <= 1.0) elongation * elongation * (2.0 - elongation) else elongation
-        val actualHeight = diameter * circle + (height - diameter) * stretch.coerceAtMost(1.0)
-        val actualWidth = diameter * circle + (width - diameter) * stretch
-        val corner = 100.0 + (roundness - 100.0) * smooth(elongation)
-        val shape = ContinuousCornerPath.roundedRectangle(actualWidth, actualHeight, corner)
-        return AffineTransform.getTranslateInstance(
-            .5 + (width - actualWidth) / 2.0, .5 + (height - actualHeight) / 2.0
-        ).createTransformedShape(shape)
-    }
-
     private fun smooth(value: Double): Double = value.coerceIn(0.0, 1.0).let { it * it * (3.0 - 2.0 * it) }
-    private const val CIRCLE_PHASE = .38
 }
