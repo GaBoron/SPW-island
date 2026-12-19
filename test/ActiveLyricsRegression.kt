@@ -59,5 +59,12 @@ internal fun checkActiveLyrics() {
     val single = base.copy(line = short, lyrics = listOf(lead, duet, short))
     check(selector.select(single, false) == listOf(short))
     check(selector.select(single.copy(lyrics = emptyList()), true) == listOf(short))
+    val blanks = listOf(row(0, 100, "  "), row(3, 90, "\t"))
+    check(selector.select(single.copy(lyrics = blanks), true) == listOf(short))
+    check(selector.select(single.copy(line = null, positionMs = 350, lyrics = blanks), true).isEmpty())
+    val simultaneous = List(900) { row(10, 30, "voice$it") }
+    check(selector.select(base.copy(lyrics = simultaneous, positionMs = 10), true) == simultaneous)
+    check(selector.select(base.copy(lyrics = simultaneous, positionMs = 30), true) == listOf(simultaneous.first()))
+    check(selector.select(base.copy(lyrics = simultaneous, positionMs = 9), true).isEmpty())
     println("Overlaps, gap retention, callback timing, seeks and lyric reload checks passed")
 }

@@ -1,11 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.core
 
-/** Snapshots reuse the same immutable lyric list until the document changes. */
+import io.github.gaboron.spwisland.platform.WindowsEngine
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.LongBuffer
+
+/** Publish only complete, immutable indexes. Preparation and painting can query different times. */
 class ActiveLyrics {
-    // Layout preparation and painting can query different times concurrently. Publish only
-    // complete selections, so a competing lookup can evict a result but never change its rows.
+    private class TimeIndex(val source: List<LyricLine>) {
+        // Two time slots, one source row and four segment-tree slots per lyric.
+        val data: LongBuffer = ByteBuffer.allocateDirect(Math.multiplyExact(source.size, 7 * Long.SIZE_BYTES))
+            .order(ByteOrder.nativeOrder()).asLongBuffer()
+        val count: Int
+
+        init {
+            var rows = 0
+            source.forEachIndexed { index, line ->
+                data.put(line.startMs).put(line.endMs)
+                if (line.text.isNotBlank()) data.put(source.size * 2 + rows++, index.toLong())
+            }
+            count = rows
+        }
+    }
+
+    private class Selection(val index: TimeIndex, val fromMs: Long, val nextChange: Long, val lines: List<LyricLine>)
     @Volatile private var cached: Selection? = null
+
+    private external fun lookup(buffer: LongBuffer, count: Int, position: Long, prepare: Boolean): LongArray?
 
     fun select(snapshot: PlaybackSnapshot, experimental: Boolean): List<LyricLine> {
         val lines = snapshot.lyrics
@@ -14,95 +36,16 @@ class ActiveLyrics {
             return listOfNotNull(snapshot.line)
         }
         val position = snapshot.reachedLyricPositionMs
-        val previous = cached
-        val index = if (previous == null || previous.index.source !== lines) {
-            TimeIndex(lines)
-        } else {
-            if (position >= previous.fromMs && position < previous.nextChange) {
-                return previous.lines.ifEmpty { listOfNotNull(snapshot.line) }
-            }
-            previous.index
+        val previous = cached?.takeIf { it.index.source === lines }
+        if (previous != null && position >= previous.fromMs && position < previous.nextChange) {
+            return previous.lines.ifEmpty { listOfNotNull(snapshot.line) }
         }
-
-        // A backward seek or a crossed boundary needs a fresh lookup, never a replay of past frames.
-        val result = index.at(position)
-        cached = result
-        return result.lines.ifEmpty { listOfNotNull(snapshot.line) }
-    }
-
-    private class Selection(val index: TimeIndex, val fromMs: Long) {
-        val lines = ArrayList<LyricLine>()
-        var nextChange = Long.MAX_VALUE
-        var lastEnded = -1
-    }
-
-    /** A segment tree over start times. Each subtree records the row ending last. */
-    private class TimeIndex(val source: List<LyricLine>) {
-        // PlaybackTimeline already supplies sorted, nonblank rows. Only raw snapshots need sorting.
-        private val order = if (isOrdered()) null else source.indices.filter { source[it].text.isNotBlank() }
-            .sortedWith(compareBy<Int> { source[it].startMs }.thenBy { source[it].endMs })
-        private val size = order?.size ?: source.size
-        private val latest = IntArray(4 * size)
-
-        init {
-            if (size > 0) build(1, 0, size)
-        }
-
-        private fun row(i: Int) = order?.get(i) ?: i
-
-        private fun isOrdered(): Boolean {
-            var previous: LyricLine? = null
-            for (line in source) {
-                if (line.text.isBlank()) return false
-                if (previous != null && (previous.startMs > line.startMs ||
-                    previous.startMs == line.startMs && previous.endMs > line.endMs)) return false
-                previous = line
-            }
-            return true
-        }
-
-        // maxBy kept the first source row for equal ends, even when start times differed.
-        private fun later(a: Int, b: Int): Int = when {
-            a < 0 -> b
-            source[a].endMs == source[b].endMs -> minOf(a, b)
-            source[a].endMs > source[b].endMs -> a
-            else -> b
-        }
-
-        private fun build(node: Int, lo: Int, hi: Int): Int {
-            val mid = (lo + hi) ushr 1
-            val row = if (hi - lo == 1) row(lo)
-                else later(build(node * 2, lo, mid), build(node * 2 + 1, mid, hi))
-            latest[node] = row
-            return row
-        }
-
-        fun at(position: Long): Selection {
-            val result = Selection(this, position)
-            if (size > 0) collect(1, 0, size, position, result)
-            if (result.lines.isEmpty() && result.lastEnded >= 0) {
-                result.lines.add(source[result.lastEnded])
-            }
-            return result
-        }
-
-        private fun collect(node: Int, lo: Int, hi: Int, position: Long, result: Selection) {
-            val first = source[row(lo)]
-            val last = latest[node]
-            when {
-                first.startMs > position -> result.nextChange = minOf(result.nextChange, first.startMs)
-                source[last].endMs <= position && source[row(hi - 1)].startMs <= position ->
-                    result.lastEnded = later(result.lastEnded, last)
-                hi - lo == 1 -> {
-                    result.lines.add(first)
-                    result.nextChange = minOf(result.nextChange, first.endMs)
-                }
-                else -> {
-                    val mid = (lo + hi) ushr 1
-                    collect(node * 2, lo, mid, position, result)
-                    collect(node * 2 + 1, mid, hi, position, result)
-                }
-            }
-        }
+        WindowsEngine.ensureLoaded()
+        val index = previous?.index ?: TimeIndex(lines)
+        val result = if (index.count == 0) longArrayOf(Long.MAX_VALUE)
+            else checkNotNull(lookup(index.data, index.count, position, previous == null)) { "Invalid lyric index" }
+        val selected = List(result.size - 1) { lines[result[it + 1].toInt()] }
+        cached = Selection(index, position, result[0], selected)
+        return selected.ifEmpty { listOfNotNull(snapshot.line) }
     }
 }
