@@ -1,8 +1,12 @@
-param([Parameter(Mandatory = $true)][string]$Output)
+param(
+    [Parameter(Mandatory = $true)][ValidateSet('glass', 'engine')][string]$Component,
+    [Parameter(Mandatory = $true)][string]$Output,
+    [string]$JavaHome
+)
 $ErrorActionPreference = 'Stop'
 $locator = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $installation = & $locator -latest -products '*' -property installationPath
-if (-not $installation) { throw 'Visual Studio C++ tools are required to build desktop capture.' }
+if (-not $installation) { throw 'Visual Studio C++ tools are required to build native components.' }
 $compilerRoot = Get-ChildItem -LiteralPath (Join-Path $installation 'VC\Tools\MSVC') -Directory |
     Sort-Object Name -Descending | Select-Object -First 1
 $sdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10'
@@ -27,13 +31,19 @@ $arguments = @('/nologo', '/std:c++20', '/EHsc', '/O2', '/MT', '/LD', '/W4', '/p
 foreach ($part in @('ucrt', 'shared', 'um', 'winrt', 'cppwinrt')) {
     $arguments += '/I' + (Join-Path $sdk.FullName $part)
 }
-$arguments += @((Join-Path $PSScriptRoot '..\native\glass\DesktopCapture.cpp'),
-    (Join-Path $PSScriptRoot '..\native\glass\GaussianBackdrop.cpp'),
-    ('/Fo' + $targetDirectory + '/'), ('/Fe' + $target), '/link', '/INCREMENTAL:NO',
+if ($Component -eq 'engine') {
+    $arguments += @('/I' + (Join-Path $JavaHome 'include'))
+    $arguments += @('/I' + (Join-Path $JavaHome 'include\win32'))
+}
+$arguments += Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot "..\native\$Component") -Filter '*.cpp' -File |
+    ForEach-Object { $_.FullName }
+$arguments += @(('/Fo' + $targetDirectory + '/'), ('/Fe' + $target), '/link', '/INCREMENTAL:NO',
     ('/LIBPATH:' + (Join-Path $runtimeRoot 'lib\x64')),
     ('/LIBPATH:' + (Join-Path $compilerRoot.FullName 'lib\onecore\x64')),
     ('/LIBPATH:' + (Join-Path $sdkRoot ('Lib\' + $sdk.Name + '\um\x64'))),
-    ('/LIBPATH:' + (Join-Path $sdkRoot ('Lib\' + $sdk.Name + '\ucrt\x64'))),
-    'windowsapp.lib', 'd3d11.lib', 'd3d12.lib', 'dxgi.lib', 'user32.lib', 'dwmapi.lib', 'd2d1.lib')
+    ('/LIBPATH:' + (Join-Path $sdkRoot ('Lib\' + $sdk.Name + '\ucrt\x64'))))
+if ($Component -eq 'glass') {
+    $arguments += @('windowsapp.lib', 'd3d11.lib', 'd3d12.lib', 'dxgi.lib', 'user32.lib', 'dwmapi.lib', 'd2d1.lib')
+}
 & (Join-Path $compilerRoot.FullName 'bin\Hostx64\x64\cl.exe') @arguments
-if ($LASTEXITCODE -ne 0) { throw "Desktop capture build failed: $LASTEXITCODE" }
+if ($LASTEXITCODE -ne 0) { throw "$Component build failed: $LASTEXITCODE" }

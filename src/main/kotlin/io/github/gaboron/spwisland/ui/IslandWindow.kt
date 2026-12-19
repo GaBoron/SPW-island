@@ -100,7 +100,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
     private var frameInterval by surface::frameBudgetNs
     private val tickLatency = DiagnosticLatency("frame.tick")
     private val queueLatency = DiagnosticLatency("frame.edt.queue")
-    private val frameScheduler = IslandFrameScheduler(::dispatchFrame)
+    private val frameScheduler = IslandFrameScheduler(dispatch = ::dispatchFrame)
 
     init {
         check(SwingUtilities.isEventDispatchThread())
@@ -464,6 +464,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
                 "autoHideOnHover" to settings.autoHideOnHover, "lowPerformance" to settings.lowPerformance),
             "contentBounds" to listOf(panel.x, panel.y, panel.width, panel.height),
             "hoverReveal" to surface.hoverPose.reveal,
+            "frameQueue" to if (frameScheduler.nativeActive) "native" else "jvm",
             "screen" to window.graphicsConfiguration.device.iDstring,
             "screenScale" to listOf(scale.scaleX, scale.scaleY)
         )

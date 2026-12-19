@@ -18,6 +18,7 @@ import io.github.gaboron.spwisland.core.Word
 
 /** Bounded background preparation keeps outline intersections off the animation thread. */
 object WordGeometry {
+    internal const val MAX_CELLS = 512
     data class Cluster(val bounds: Rectangle2D, val shape: Shape)
     data class Cell(val bounds: Rectangle2D, val clusters: List<Cluster>)
     private data class Key(val shaped: ShapedText, val words: List<Word>)
@@ -49,7 +50,7 @@ object WordGeometry {
 
     internal fun prepare(shaped: ShapedText, text: String, words: List<Word>): List<Cell>? {
         // Optional motion has a fixed budget; timed highlighting remains available through the painter's fallback.
-        if (text.length > 2_048 || words.size > 512) return null
+        if (text.length > 2_048 || words.size > MAX_CELLS) return null
         val outline = LyricGlyphOutline.from(shaped.outline) ?: return null
         val breaks = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(text) }
         var offset = 0
@@ -59,7 +60,7 @@ object WordGeometry {
             val bounds = shaped.layout.getLogicalHighlightShape(offset, end).bounds2D
             val clusters = mutableListOf<Cluster>()
             while (offset < end) {
-                if (++count > 512 || Thread.currentThread().isInterrupted) return null
+                if (++count > MAX_CELLS || Thread.currentThread().isInterrupted) return null
                 val next = minOf(breaks.following(offset).takeUnless { it == BreakIterator.DONE } ?: end, end)
                 val clusterBounds = shaped.layout.getLogicalHighlightShape(offset, next).bounds2D
                 val minX = if (offset == 0) minOf(clusterBounds.x, shaped.left.toDouble()) else clusterBounds.x

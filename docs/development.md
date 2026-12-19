@@ -31,6 +31,7 @@ SPW → host/ → core/ → ui/
 | 播放时间与歌词数据 | `PlaybackTimeline`、`PlaybackHeartbeatRecovery`、`TrackMetadataLoader` |
 | 歌词布局与逐字动效 | `ActiveLyrics`、`IslandLyricsLayout`、`LyricPainter`、`AmllMotion`、`longtone/` |
 | 窗口、轮廓与拖动 | `IslandWindow`、`IslandPlacement`、`IslandGeometry`、`IslandHoverGeometry` |
+| 帧调度与逐字动效 | `IslandFrameClock`、`IslandFrameScheduler`、`WindowsFrameQueue`、`LyricMotionBatch`、`native/engine/` |
 | GPU 绘制 | `ui/gpu/IslandGpuRenderer`、`IslandGpuScene`、`IslandGpuResources` |
 | 桌面背景材质 | `WindowsGaussianBlur`、`IslandGlassShaders`、`LiquidGlassSurface`、`native/glass/` |
 | 播放控制、队列与音量 | `PlaybackProgress`、`HostPlaybackQueue`、`HostQueueEntries`、`IslandVolumeFeedback`、`HostVolumeControl` |
@@ -42,6 +43,12 @@ SPW → host/ → core/ → ui/
 ## 状态、线程与资源
 
 宿主 API 限于 `host/` 边界。SPW 回调应尽快返回；文件、音频和字形准备在有界后台任务中完成，Swing 操作回到所属 EDT。
+
+`spw-island-engine.dll` 通过 JNI 接收每帧的等待时长和请求序号。C++ 在插件的工作线程上等待，新的请求和关闭操作可打断等待。EDT 只执行最新序号的回调。低性能模式和隐藏状态使用普通等待。
+
+Skia 绘制逐字歌词时，`LyricMotionBatch` 按行传入时间、字形簇数量和长音标记。C++ 将位移、缩放和发光强度写入可复用缓冲区，指针只在调用期间有效。低性能模式跳过逐字动效。原生引擎不可用时自动使用 JVM 调度和 Kotlin 动效；在启动 SPW 时添加 JVM 参数 `-Dspw.island.nativeEngine=false` 可强制使用这两条回退路径。
+
+窗口诊断中的 `frameQueue` 和 `lyricMotion` 分别记录调度与逐字动效后端。`native` 表示 C++，`jvm` 表示 JVM，`unused` 表示当前绘制场景尚未使用逐字动效。
 
 外部音源通过进程内 JMX 接入，可提供曲目、播放时钟、封面、歌词与受身份保护的控制。已进入 SPW 播放链路的来源也会通过播放回调和有界的媒体项核对自动识别。音源可在快照发布 `playbackMode`（`sequential`、`repeatAll`、`repeatOne`、`shuffle`），并通过 `control(sessionId, trackRevision, uri, "mode", value)` 接收 0–3 的目标模式。未提供该字段时禁用外部模式切换。插件接入步骤、数据字段和生命周期见 [外部播放 API](https://github.com/GaBoron/SPW-Lyrics/blob/main/docs/external-playback-api.md)。
 

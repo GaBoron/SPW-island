@@ -9,8 +9,16 @@ import java.awt.Color
 import java.awt.geom.Rectangle2D
 
 /** Draws cached native glyph paths directly, sharing the existing timing and font shaping. */
-internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
+internal class IslandGpuLyrics(
+    private val resources: IslandGpuResources,
+    private val motion: Lazy<LyricMotionBatch> = lazy { LyricMotionBatch() }
+) {
     val adaptiveContrast = IslandLyricContrast()
+    val motionBackend get() = when {
+        !motion.isInitialized() -> "unused"
+        motion.value.nativeActive -> "native"
+        else -> "jvm"
+    }
 
     fun rows(canvas: Canvas, frame: IslandGpuFrame, width: Float, height: Float, inset: Float) {
         IslandLyricPresentation.rows(frame.lyrics, frame.previousLyrics, height, frame.transition, frame.settings.fontSize).forEach { pose ->
@@ -79,22 +87,26 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
     private fun words(canvas: Canvas, shaped: ShapedText, words: List<Word>, geometry: List<WordGeometry.Cell>,
                       time: Long, size: Float, colors: LyricColors, alpha: Float,
                       longTones: LongToneAnalysis?, adaptive: Boolean) {
-        val flags = longTones?.forWords(words)
+        val poses = motion.value
+        poses.sample(words, geometry, longTones?.forWords(words), time)
+        var index = 0
         for ((wordIndex, word) in words.withIndex()) {
             val cell = geometry[wordIndex]
             val paint = highlight(shaped.layout.isLeftToRight, cell.bounds, word.progress(time), size, colors, alpha)
-            for ((index, cluster) in cell.clusters.withIndex()) {
-                val pose = AmllMotion.word(word, time, index, cell.clusters.size, wordIndex == words.lastIndex, flags?.get(wordIndex) ?: false)
+            for (cluster in cell.clusters) {
                 val path = resources.path(cluster.shape)
                 val bounds = cluster.bounds
+                val scale = poses.scale(index).toFloat()
                 canvas.scoped {
-                    canvas.translate((pose.xEm * size + bounds.centerX).toFloat(), (pose.yEm * size + bounds.centerY).toFloat())
-                    canvas.scale(pose.scale.toFloat(), pose.scale.toFloat())
+                    canvas.translate((poses.xEm(index) * size + bounds.centerX).toFloat(),
+                        (poses.yEm(index) * size + bounds.centerY).toFloat())
+                    canvas.scale(scale, scale)
                     canvas.translate(-bounds.centerX.toFloat(), -bounds.centerY.toFloat())
-                    glow(canvas, path, size, colors.text.rgb, pose.glow, alpha)
+                    glow(canvas, path, size, colors.text.rgb, poses.glow(index), alpha)
                     outline(canvas, path, size, colors.outline, alpha, adaptive)
                     canvas.drawPath(path, paint)
                 }
+                index++
             }
         }
     }

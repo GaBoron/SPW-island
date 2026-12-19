@@ -46,6 +46,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
         "requestedMode" to requestedMode,
         "vsync" to layer?.properties?.isVsyncEnabled,
         "actualBackend" to (layer?.renderApi?.name ?: "Java2D"),
+        "lyricMotion" to (scene?.motionBackend ?: "jvm"),
         "gpuActive" to active, "compatibilityMode" to failed,
         "layerDisplayable" to layer?.isDisplayable, "layerShowing" to layer?.isShowing,
         "renderer" to rendererInfo,

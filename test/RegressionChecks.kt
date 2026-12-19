@@ -16,9 +16,20 @@ import io.github.gaboron.spwisland.ui.checkWindowSpectrumCapture
 import io.github.gaboron.spwisland.ui.gpu.checkGaussianBlur
 import io.github.gaboron.spwisland.ui.gpu.checkArtworkFlow
 import io.github.gaboron.spwisland.ui.gpu.checkLineContrast
+import io.github.gaboron.spwisland.ui.gpu.checkNativeMotion
+import io.github.gaboron.spwisland.ui.gpu.checkNativeMotionGpu
 
 object RegressionChecks {
     @JvmStatic fun main(args: Array<String>) {
+        if (args.contentEquals(arrayOf("--engine-gpu"))) {
+            checkNativeMotionGpu()
+            return
+        }
+        if (args.contentEquals(arrayOf("--engine"))) {
+            checkFrameTiming()
+            checkNativeMotion()
+            return
+        }
         if (args.contentEquals(arrayOf("--flow-gpu"))) {
             checkArtworkFlow(gpu = true)
             return
@@ -36,6 +47,7 @@ object RegressionChecks {
         checkLyricPreparation()
         checkWindowSpectrumCapture()
         checkFrameTiming()
+        checkNativeMotion()
         checkHoverIdle()
         checkControlIsland()
         checkQueueSelection()

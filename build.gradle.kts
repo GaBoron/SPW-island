@@ -43,10 +43,11 @@ tasks.processResources {
         check(currentOs.isWindows) { "Build the plugin on Windows with the native toolchains installed" }
     }
     from("native/shared-fonts/MiSansVF.ttf") { into("fonts") }
-    dependsOn("buildSpectrum", "buildWindowsTray", "buildWindowsGlass")
+    dependsOn("buildSpectrum", "buildWindowsTray", "buildWindowsGlass", "buildWindowsEngine")
     from(layout.buildDirectory.file("native/spw-spectrum.exe")) { into("native") }
     from(layout.buildDirectory.file("native/spw-island-tray.exe")) { into("native") }
     from(layout.buildDirectory.file("native/spw-island-glass.dll")) { into("native") }
+    from(layout.buildDirectory.file("native/spw-island-engine.dll")) { into("native") }
     from({ zipTree(configurations.runtimeClasspath.get().single {
         it.name.startsWith("skiko-awt-runtime-windows-x64-")
     }) }) {
@@ -77,7 +78,7 @@ tasks.register<Zip>("sourceArchive") {
     }
     from("test") { into("test") }
     from("gradle") { into("gradle") }
-    from("tools/build-glass.ps1") { into("tools") }
+    from("tools/build-native.ps1") { into("tools") }
     from("licenses") { into("licenses") }
     from("docs") { into("docs") }
     from("build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew.bat",
@@ -111,15 +112,22 @@ tasks.register<Exec>("buildWindowsTray") {
         file("native/NotificationIcon.cs").absolutePath)
 }
 
-tasks.register<Exec>("buildWindowsGlass") {
-    val output = layout.buildDirectory.file("native/spw-island-glass.dll")
-    inputs.files(fileTree("native/glass") { include("*.cpp", "*.h") })
-    inputs.file("tools/build-glass.ps1")
-    outputs.file(output)
-    onlyIf { currentOs.isWindows }
-    executable = "powershell.exe"
-    args("-NoProfile", "-File", file("tools/build-glass.ps1").absolutePath,
-        "-Output", output.get().asFile.absolutePath)
+val jdkHome = javaToolchains.launcherFor(java.toolchain).map { it.metadata.installationPath }
+for (component in listOf("glass", "engine")) {
+    tasks.register<Exec>("buildWindows" + component.replaceFirstChar { it.uppercase() }) {
+        val output = layout.buildDirectory.file("native/spw-island-$component.dll")
+        inputs.files(fileTree("native/$component") { include("*.cpp", "*.h") })
+        inputs.file("tools/build-native.ps1")
+        outputs.file(output)
+        onlyIf { currentOs.isWindows }
+        executable = "powershell.exe"
+        args("-NoProfile", "-File", file("tools/build-native.ps1").absolutePath,
+            "-Component", component, "-Output", output.get().asFile.absolutePath)
+        if (component == "engine") {
+            inputs.files(jdkHome.map { it.file("include/jni.h") }, jdkHome.map { it.file("include/win32/jni_md.h") })
+            args("-JavaHome", jdkHome.get().asFile.absolutePath)
+        }
+    }
 }
 
 tasks.named<Zip>("plugin") {
