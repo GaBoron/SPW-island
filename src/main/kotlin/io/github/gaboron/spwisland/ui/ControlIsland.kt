@@ -45,12 +45,14 @@ internal data class ControlIsland(val main: Rectangle, val bounds: Rectangle, va
         private const val INFO_INSET = 42f
         private const val PROGRESS_INSET = 36
         const val GAP = 10
-        private const val BOUNCE = 4
+        const val BOUNCE = 4
         const val EXTENT = HEIGHT + GAP + BOUNCE
         const val PINCH = .46
         private const val CONTENT_START = .68
         const val DIAMETER = 36.0
         const val RELEASE_GAP = 6.0
+
+        internal fun dropReach(t: Double) = t * (RELEASE_GAP + DIAMETER * (.55 + .45 * t))
 
         private fun bounce(expansion: Double) = BOUNCE * ((expansion - 1) / IslandExpandedMotion.OPEN_OVERSHOOT)
             .coerceIn(0.0, 1.0)
@@ -77,8 +79,9 @@ internal data class ControlIsland(val main: Rectangle, val bounds: Rectangle, va
             val top = if (above) extent - HEIGHT - GAP - bounce else main.height + GAP + bounce
             val controls = Rectangle(left - origin, top, closedWidth, HEIGHT)
             val queue = split?.let {
-                controls.x += ((it.left - left) * reveal).roundToInt()
-                controls.width += ((it.controlWidth - closedWidth) * reveal).roundToInt()
+                val shift = it.shift(reveal)
+                controls.x += ((it.left - left) * shift).roundToInt()
+                controls.width += ((it.controlWidth - closedWidth) * shift).roundToInt()
                 val x = it.left - origin + it.controlWidth + GAP
                 val y = if (above) top + HEIGHT - it.height else top
                 QueueIsland(Rectangle(x, y, it.width, it.height), controls, reveal)

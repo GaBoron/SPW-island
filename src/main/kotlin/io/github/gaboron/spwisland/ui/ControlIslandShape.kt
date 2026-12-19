@@ -29,26 +29,41 @@ internal object ControlIslandShape {
         val radius = MAX_CORNER_RADIUS * corners / 100.0
         val capsule = ContinuousCornerPath.roundedRectangle(island.width, island.height, corners, radius)
         transform.translate(island.centerX - island.main.centerX - island.width / 2, island.offset)
-        return Path2D.Double(lyrics).apply {
-            append(capsule.getPathIterator(transform), false)
-            island.queue?.let { queue ->
-                val list = ContinuousCornerPath.roundedRectangle(queue.width - 1, queue.height - 1, corners, radius)
-                append(list.getPathIterator(AffineTransform.getTranslateInstance(queue.left + .5, queue.top + .5)), false)
-            }
+        val shape = Path2D.Double(lyrics)
+        val queue = island.queue
+        if (queue != null && queue.reveal < PINCH) {
+            // Turn the same drop sideways. Its root fits the straight edge between the two corners.
+            val side = AffineTransform.getTranslateInstance(island.centerX + island.width / 2, island.centerY)
+            side.quadrantRotate(-1)
+            val drop = attached(queue.reveal / PINCH, 16.0)
+            val joined = Area(transform.createTransformedShape(capsule))
+            joined.add(Area(side.createTransformedShape(drop)))
+            shape.append(joined, false)
+            return shape
         }
+        shape.append(capsule.getPathIterator(transform), false)
+        if (queue != null) {
+            val rounding = 100.0 + (corners - 100.0) * queue.cornerBlend
+            val list = ContinuousCornerPath.roundedRectangle(queue.width - 1, queue.height - 1,
+                rounding, MAX_CORNER_RADIUS * rounding / 100.0)
+            shape.append(list.getPathIterator(AffineTransform.getTranslateInstance(queue.left + .5, queue.top + .5)), false)
+        }
+        return shape
     }
 
-    private fun attached(t: Double): Shape {
-        val root = 56 * (1 - t * t)
-        val bottom = t * (RELEASE_GAP + DIAMETER * (.55 + .45 * t))
+    private fun attached(t: Double, halfWidth: Double = 56.0): Shape {
+        val root = halfWidth * (1 - t * t)
+        val bottom = ControlIsland.dropReach(t)
         // Blend a shallow bulge into a pendant bulb, keeping tangents shared at each join.
         val pull = ControlIsland.smooth(t / .74)
         fun blend(early: Double, late: Double) = early + (late - early) * pull
-        val neck = blend(root * .54, 22 * (1 - t))
+        val neck = blend(root * .54, minOf(22.0, halfWidth * .6) * (1 - t))
         val throat = blend(bottom * .40, RELEASE_GAP * t)
         val dx = blend(root * .14, 0.0)
         val dy = blend(bottom * .26, throat * .58)
-        val rx = blend(root * .28, DIAMETER / 2)
+        // The narrower side attachment has less room to round out before the neck forms.
+        val bulb = if (halfWidth < DIAMETER / 2) minOf(DIAMETER / 2, (bottom - throat) * .6 + 2) else DIAMETER / 2
+        val rx = blend(root * .28, bulb)
         val center = blend(bottom * .84, (throat + bottom) / 2)
         val sideX = blend(root * .08, 0.0)
         val sideY = blend(bottom * .09, (bottom - center) * CIRCLE)

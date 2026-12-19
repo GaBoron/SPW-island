@@ -11,6 +11,7 @@ import javax.swing.JComponent
 import javax.swing.AbstractButton
 import javax.swing.SwingUtilities
 import io.github.gaboron.spwisland.ui.PlaybackProgress
+import io.github.gaboron.spwisland.ui.QueuePanel
 
 /** Routes the native canvas's events to the existing Swing controls, including captured drags. */
 internal class IslandGpuInput(private val source: Component, private val surface: IslandSurface,
@@ -85,6 +86,7 @@ internal class IslandGpuInput(private val source: Component, private val surface
             System.currentTimeMillis(), 0, -1, -1, 0, false)) }
         (pressed as? AbstractButton)?.model?.apply { isArmed = false; isPressed = false }
         (pressed as? PlaybackProgress)?.cancelGesture()
+        (pressed as? QueuePanel)?.cancelGesture()
         hover = null; pressed = null
         source.cursor = Cursor.getDefaultCursor()
         (source as? JComponent ?: source.parent as? JComponent)?.toolTipText = null

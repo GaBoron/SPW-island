@@ -12,8 +12,9 @@ import java.awt.geom.RoundRectangle2D
 import java.text.BreakIterator
 import java.util.Locale
 
-/** Cache the same text outlines, row highlights and scroll indicator for Swing and Skia. */
-internal class QueueContent(width: Int, rows: Int, queue: PlaybackQueue?, first: Int, hovered: Int) {
+/** Cache the same text outlines, row highlights and scrollbar for Swing and Skia. */
+internal class QueueContent(width: Int, rows: Int, queue: PlaybackQueue?, first: Int, hovered: Int,
+                            scrollbar: QueueScrollbar?, active: Boolean) {
     data class Part(val shape: Shape, val x: Float, val y: Float, val color: Color)
     val parts = buildList {
         fun label(text: ShapedText, x: Float, baseline: Float, color: Color) {
@@ -51,19 +52,18 @@ internal class QueueContent(width: Int, rows: Int, queue: PlaybackQueue?, first:
             label(name, 40f, y + 19f, if (current) accent else primary)
             if (artist != null) label(artist, 48f + name.width, y + 19f, muted)
         }
-        if (entries.size > rows) {
-            val track = rows * QueueIsland.ROW - 10f
-            val length = maxOf(12f, track * rows / entries.size)
-            val y = QueueIsland.HEADER + 5f + (track - length) * first / (entries.size - rows)
-            add(Part(RoundRectangle2D.Float(0f, 0f, 2.5f, length, 2.5f, 2.5f), width - 8f, y, thumb))
+        if (scrollbar != null) {
+            val size = if (active) 5f else 3f
+            add(Part(RoundRectangle2D.Float(0f, 0f, size, scrollbar.length, size, size),
+                width - 7.5f - size / 2, scrollbar.thumbTop(first), if (active) primary else thumb))
         }
     }
 
     fun paint(target: Graphics2D, island: QueueIsland) {
         val layer = target.create() as Graphics2D
         try {
-            layer.translate(island.left, island.bounds.y)
-            layer.clipRect(0, 0, island.width.toInt(), island.bounds.height)
+            layer.translate(island.contentX, island.contentY)
+            layer.scale(island.scale, island.scale)
             layer.composite = AlphaComposite.SrcOver.derive(island.opacity)
             for (part in parts) {
                 layer.translate(part.x.toDouble(), part.y.toDouble())

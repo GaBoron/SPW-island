@@ -12,7 +12,7 @@ import javax.swing.SwingUtilities
 /** Swing hit target for both renderers. Only visible rows are shaped and retained. */
 internal class QueuePanel(private val actions: PlaybackActions) : JComponent() {
     private val motion = IslandTransitionMotion(false, 0.0,
-        timing = IslandTransitionMotion.Timing(open = .28, pillClose = .2, notchClose = .2))
+        timing = IslandTransitionMotion.Timing(open = .44, pillClose = .34, notchClose = .34))
     val animating get() = motion.animating
     var open = false
         private set
@@ -24,6 +24,9 @@ internal class QueuePanel(private val actions: PlaybackActions) : JComponent() {
     private var hovered = -1
     private var pressed: String? = null
     private var cached: QueueContent? = null
+    private var scrollbar: QueueScrollbar? = null
+    private var barActive = false
+    val dragging get() = scrollbar?.dragging == true
 
     init {
         isVisible = false
@@ -32,9 +35,24 @@ internal class QueuePanel(private val actions: PlaybackActions) : JComponent() {
             override fun mouseEntered(e: MouseEvent) = hover(e.point)
             override fun mouseExited(e: MouseEvent) = hover(null)
             override fun mousePressed(e: MouseEvent) {
-                pressed = if (SwingUtilities.isLeftMouseButton(e)) entryAt(e.point)?.id else null
+                if (!SwingUtilities.isLeftMouseButton(e) || !open || !isVisible) return
+                val bar = scrollbar
+                if (bar != null && bar.contains(e.point)) {
+                    pressed = null
+                    bar.grab(first, e.y)
+                    remainder = 0.0
+                    drag(e.point)
+                } else pressed = entryAt(e.point)?.id
             }
+            override fun mouseDragged(e: MouseEvent) = drag(e.point)
             override fun mouseReleased(e: MouseEvent) {
+                if (!SwingUtilities.isLeftMouseButton(e)) return
+                if (dragging) {
+                    drag(e.point)
+                    scrollbar?.release()
+                    hover(e.point)
+                    return
+                }
                 val id = pressed
                 pressed = null
                 if (open && isVisible && id != null && id == entryAt(e.point)?.id) actions.playQueueEntry(id)
@@ -47,10 +65,13 @@ internal class QueuePanel(private val actions: PlaybackActions) : JComponent() {
     fun toggle() {
         open = !open
         actions.showQueue(open)
-        if (!open) {
-            pressed = null
-            hover(null)
-        }
+        if (!open) cancelGesture()
+    }
+
+    fun cancelGesture() {
+        pressed = null
+        scrollbar?.release()
+        hover(null)
     }
 
     fun dismiss() {
@@ -69,6 +90,7 @@ internal class QueuePanel(private val actions: PlaybackActions) : JComponent() {
         if (island == null) {
             data = null
             cached = null
+            scrollbar = null
             first = 0
             remainder = 0.0
             return
@@ -78,7 +100,11 @@ internal class QueuePanel(private val actions: PlaybackActions) : JComponent() {
         rows = island.rows
         val next = if (open) actions.queueSnapshot() else data
         if (!resized && next === data) return
-        if (resized || next?.currentIndex != data?.currentIndex || next?.current?.id != data?.current?.id) {
+        val count = next?.entries?.size ?: 0
+        if (resized || count != data?.entries?.size) {
+            scrollbar = if (count > rows) QueueScrollbar(width, rows, count) else null
+        }
+        if (!dragging && (resized || next?.currentIndex != data?.currentIndex || next?.current?.id != data?.current?.id)) {
             // Keep a preceding song for context only when the current row still fits.
             first = (next?.currentIndex ?: 0) - if (rows > 1) 1 else 0
         }
@@ -90,8 +116,16 @@ internal class QueuePanel(private val actions: PlaybackActions) : JComponent() {
 
     private fun lastStart() = ((data?.entries?.size ?: 0) - rows).coerceAtLeast(0)
 
+    private fun drag(point: Point) {
+        val bar = scrollbar ?: return
+        if (!bar.dragging) return
+        first = bar.dragTo(point.y)
+        cached = null
+        hover(point)
+    }
+
     fun scroll(rotation: Double) {
-        if (!open || !isVisible) return
+        if (!open || !isVisible || dragging) return
         remainder += rotation
         val steps = remainder.toInt()
         remainder -= steps
@@ -104,7 +138,8 @@ internal class QueuePanel(private val actions: PlaybackActions) : JComponent() {
     }
 
     private fun rowAt(point: Point?): Int {
-        if (point == null || !contains(point) || point.y < QueueIsland.HEADER) return -1
+        if (point == null || !contains(point) || point.y < QueueIsland.HEADER ||
+            scrollbar?.contains(point) == true) return -1
         val row = (point.y - QueueIsland.HEADER) / QueueIsland.ROW
         return if (row < rows && first + row < (data?.entries?.size ?: 0)) first + row else -1
     }
@@ -113,11 +148,13 @@ internal class QueuePanel(private val actions: PlaybackActions) : JComponent() {
 
     private fun hover(point: Point?) {
         pointer = point
-        val index = rowAt(point)
-        if (index == hovered && cached != null) return
+        val active = dragging || (point != null && scrollbar?.contains(point) == true)
+        val index = if (active) -1 else rowAt(point)
+        if (index == hovered && active == barActive && cached != null) return
         hovered = index
+        barActive = active
         cached = null
-        cursor = Cursor.getPredefinedCursor(if (index >= 0) Cursor.HAND_CURSOR else Cursor.DEFAULT_CURSOR)
+        cursor = Cursor.getPredefinedCursor(if (index >= 0 || active) Cursor.HAND_CURSOR else Cursor.DEFAULT_CURSOR)
         toolTipText = data?.entries?.getOrNull(index)?.let {
             // Keep media titles as plain text, including titles that start with an HTML tag.
             "${index + 1}. ${it.title}" + if (it.artist.isBlank()) "" else " · ${it.artist}"
@@ -126,6 +163,6 @@ internal class QueuePanel(private val actions: PlaybackActions) : JComponent() {
 
     fun content(island: QueueIsland?): QueueContent? {
         if (island == null || island.opacity <= 0f) return null
-        return cached ?: QueueContent(width, rows, data, first, hovered).also { cached = it }
+        return cached ?: QueueContent(width, rows, data, first, hovered, scrollbar, barActive).also { cached = it }
     }
 }

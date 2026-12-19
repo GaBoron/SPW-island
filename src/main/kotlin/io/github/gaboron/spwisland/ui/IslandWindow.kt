@@ -122,6 +122,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         }
         panel.addMouseListener(interaction)
         panel.progress.addMouseListener(interaction)
+        panel.queue.addMouseListener(interaction)
         panel.addMouseWheelListener(interaction)
         panel.addMouseListener(object : MouseAdapter() {
             override fun mousePressed(e: MouseEvent) {
@@ -325,7 +326,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             }
         }
         panel.expanded = showContent && surface.hoverPose.fullyShown && !controlsBlocked && !clickThrough &&
-            (dragging || panel.progress.dragging || hoverActive)
+            (dragging || panel.draggingControl || hoverActive)
         val visibleLines = activeLyrics.select(snap, settings.experimentalMultiLine)
         if (waking) {
             // Lyrics and size may have changed while idle. Never replay the pre-hide line.
@@ -344,8 +345,9 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         val desired = panel.desiredSize(screen.width)
         val instantLayout = waking || !performance.animateLayout
         val factor = if (instantLayout) 1.0 else 1 - kotlin.math.exp(-dt * 15)
-        val expansion = expandedMotion.update(panel.expanded, dt, instantLayout, settings.notch)
         val queueReveal = panel.updateQueue(dt, instantLayout)
+        // Rejoin the list to the control edge before retracting the controls into the lyrics.
+        val expansion = expandedMotion.update(panel.expanded || queueReveal > 0, dt, instantLayout, settings.notch)
         panel.controlsAnimating = expandedMotion.animating || panel.queueAnimating
         width += (desired.width - width) * factor
         height += (desired.height - height) * factor
@@ -433,7 +435,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         val displayInterval = displayFrameInterval(device, performance)
         frameInterval = when {
             hoverVisibility.hoverHidden -> performance.hiddenPointerIntervalNs
-            press != null || panel.progress.dragging || !performance.animateLayout -> displayInterval
+            press != null || panel.draggingControl || !performance.animateLayout -> displayInterval
             hoverVisibility.animating || panel.controlsAnimating || panel.progressAnimating -> displayInterval
             !snap.playing && panel.transition >= 1 && width == desired.width.toDouble() && height == desired.height.toDouble() ->
                 maxOf(displayInterval, IslandFrameClock.PAUSED_INTERVAL_NS)

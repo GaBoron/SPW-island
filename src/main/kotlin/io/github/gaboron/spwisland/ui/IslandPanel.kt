@@ -91,7 +91,8 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
     private val play = control("播放或暂停", PlaybackIcon.PLAY) { actions.toggle() }
     private val next = control("下一首", PlaybackIcon.NEXT) { actions.next() }
     private val mode = control("播放模式", PlaybackIcon.SEQUENTIAL) { actions.cyclePlaybackMode() }
-    private val queue = QueuePanel(actions).also { add(it) }
+    internal val queue = QueuePanel(actions).also { add(it) }
+    internal val draggingControl get() = progress.dragging || queue.dragging
     private val queueButton = control("播放队列", PlaybackIcon.QUEUE) { queue.toggle() }
     private val basicControls = listOf(previous, play, next, mode)
     private val queueControls = listOf(mode, previous, play, next, queueButton)
@@ -105,7 +106,7 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
             if (list != null && point.x >= list.left && list.bounds.contains(point)) {
                 queue.scroll(event.preciseWheelRotation)
                 event.consume()
-            } else if (volumeInteractive() && !progress.dragging && contains(point) &&
+            } else if (volumeInteractive() && !draggingControl && contains(point) &&
                 volumeFeedback.scroll(event.preciseWheelRotation)) event.consume()
         }
     }

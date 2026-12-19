@@ -54,8 +54,8 @@ internal class IslandGpuControls(private val resources: IslandGpuResources, priv
     }
 
     private fun drawQueue(canvas: Canvas, island: QueueIsland, content: QueueContent) = canvas.scoped {
-        canvas.translate(island.left.toFloat(), island.bounds.y.toFloat())
-        canvas.clipRect(Rect.makeWH(island.width.toFloat(), island.bounds.height.toFloat()))
+        canvas.translate(island.contentX.toFloat(), island.contentY.toFloat())
+        canvas.scale(island.scale.toFloat(), island.scale.toFloat())
         for (part in content.parts) canvas.scoped {
             canvas.translate(part.x, part.y)
             canvas.drawPath(resources.path(part.shape), resources.fill(part.color.rgb, island.opacity))
