@@ -58,7 +58,23 @@ internal data class IslandPalette(val theme: IslandTheme, val lyric: Color, val 
         private const val MIN_COVER_CONTRAST = 10.0
         private const val MIN_TRANSPARENT_CONTRAST = 4.5
 
+        // The incoming and outgoing lyric rows can share a frame during transitions.
+        private class Entry(val settings: IslandSettings, val cover: Int?, val palette: IslandPalette)
+        @Volatile private var current: Entry? = null
+        @Volatile private var outgoing: Entry? = null
+
         fun from(settings: IslandSettings, coverRgb: Int?): IslandPalette {
+            val last = current
+            if (last != null && last.settings === settings && last.cover == coverRgb) return last.palette
+            val other = outgoing
+            if (other != null && other.settings === settings && other.cover == coverRgb) return other.palette
+            val palette = create(settings, coverRgb)
+            outgoing = last
+            current = Entry(settings, coverRgb, palette)
+            return palette
+        }
+
+        private fun create(settings: IslandSettings, coverRgb: Int?): IslandPalette {
             val theme = settings.islandTheme
             val flow = theme == IslandTheme.FLOW
             val cover = coverRgb?.let { Color(it) }

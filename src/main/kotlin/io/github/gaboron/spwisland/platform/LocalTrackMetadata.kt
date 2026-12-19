@@ -21,7 +21,7 @@ object LocalTrackMetadata {
                 ByteArrayInputStream(it).use(::decode)
             }.getOrNull()
         }
-        return TrackMetadata(durationMs, image?.let(CoverColorExtractor::dominant), image?.let(::artwork))
+        return metadata(durationMs, image)
     }
 
     fun read(path: String, durationMs: Long = 0, artwork: ByteArray? = null): TrackMetadata {
@@ -43,11 +43,18 @@ object LocalTrackMetadata {
             if (!image.isFile || image.length() > 16 * 1024 * 1024) null
             else IslandLog.attempt("metadata", "sidecar.decode_failed") { image.inputStream().use { decode(it) } }.getOrNull()
         }.firstOrNull()
-        return TrackMetadata(duration, cover?.let(CoverColorExtractor::dominant), cover?.let(::artwork))
+        return metadata(duration, cover)
     }
 
-    private fun artwork(image: BufferedImage) = CoverArtwork(image.width, image.height,
-        image.getRGB(0, 0, image.width, image.height, null, 0, image.width))
+    private external fun dominant(pixels: IntArray): Int
+
+    private fun metadata(duration: Long, image: BufferedImage?): TrackMetadata {
+        if (image == null) return TrackMetadata(duration)
+        val pixels = image.getRGB(0, 0, image.width, image.height, null, 0, image.width)
+        WindowsEngine.ensureLoaded()
+        val rgb = dominant(pixels).takeIf { it != 0 }
+        return TrackMetadata(duration, rgb, CoverArtwork(image.width, image.height, pixels))
+    }
 
     private fun decode(input: java.io.InputStream): BufferedImage? = MemoryCacheImageInputStream(input).use { stream ->
         val readers = ImageIO.getImageReaders(stream)

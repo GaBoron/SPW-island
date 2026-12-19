@@ -2,9 +2,32 @@
 package io.github.gaboron.spwisland.ui
 
 import io.github.gaboron.spwisland.core.*
+import io.github.gaboron.spwisland.platform.LocalTrackMetadata
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import javax.imageio.ImageIO
 import javax.swing.SwingUtilities
 
+private fun checkCoverFamilies() {
+    fun dominant(vararg pixels: Long): Int? {
+        val image = BufferedImage(pixels.size, 1, BufferedImage.TYPE_INT_ARGB)
+        val data = IntArray(pixels.size) { pixels[it].toInt() }
+        image.setRGB(0, 0, pixels.size, 1, data, 0, pixels.size)
+        val png = ByteArrayOutputStream()
+        check(ImageIO.write(image, "png", png))
+        val metadata = LocalTrackMetadata.fromArtwork(10, png.toByteArray())
+        check(checkNotNull(metadata.cover).argb.contentEquals(data))
+        return metadata.coverRgb
+    }
+    check(dominant(0x7fffffff, 0x00000000) == null)
+    check(dominant(0x80ff0000, 0xff808080, 0xff808080) == 0xffff0000.toInt())
+    check(dominant(0xffff0010, 0xffff1000, 0xff00ff00) == 0xffff0808.toInt())
+    check(dominant(0xff000000, 0xff999999, 0xffffffff) == 0xff999999.toInt())
+    check(dominant(0xff000000, 0xffffffff) == 0xff7f7f7f.toInt())
+}
+
 internal fun checkClassicLight() {
+    checkCoverFamilies()
     val style = IslandBackgroundStyle.fromStorage("classic_light")
     check(style == IslandBackgroundStyle.CLASSIC_LIGHT)
     val light = IslandSettings(backgroundStyle = style, sideContent = SideContent.NONE,
@@ -13,6 +36,7 @@ internal fun checkClassicLight() {
     val tinted = light.copy(backgroundCoverColor = true, lyricCoverColor = true, spectrumCoverColor = true)
     for (cover in listOf(null, 0x000000, 0xffffff, 0xff0000, 0x00ff00, 0x0000ff)) {
         val palette = IslandPalette.from(tinted, cover)
+        check(IslandPalette.from(tinted, cover) === palette)
         val background = palette.background
         check(minOf(background.red, background.green, background.blue) >= 220)
         for (color in listOf(palette.lyric, palette.spectrum)) {
