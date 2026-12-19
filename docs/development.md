@@ -70,7 +70,9 @@ Windows 的 `WindowsDesktopBackdrop` 对接 `native/glass/` 中的原生桌面�
 
 GPU 路径按槽位复用同尺寸共享纹理。D3D12 复制队列等待 D3D11 写完，再复制到独立快照，完成后才能复用槽位。`WindowsGpuTextureImport` 只将快照交给 Skia。归还原生句柄时，Skia 可能仍在读取快照，因此每份快照只写一次。辅助窗口复用 `LiquidGlassSurface` 和 `SwingGlassMaterial`。
 
-### 指针、托盘与音频
+### 窗口、托盘与音频
+
+`Overlay.cpp` 负责置顶、穿透、全屏检测及窗口状态采样。`SystemUi.cpp` 在独立线程上监听系统界面变化，停用时注销事件监听。Kotlin 通过 `PerformanceProfile` 控制定期复查间隔。
 
 `native/tray/Tray.cpp` 在独立进程中注册 Windows 托盘图标，向插件转发双击和菜单事件。安装路径与图标 GUID 共同决定托盘身份，需保持稳定。
 

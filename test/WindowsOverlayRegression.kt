@@ -4,6 +4,9 @@ package io.github.gaboron.spwisland.platform
 import com.sun.jna.Native
 import com.sun.jna.platform.win32.User32
 import com.sun.jna.platform.win32.WinDef.HWND
+import io.github.gaboron.spwisland.core.PerformanceProfile
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 import javax.swing.JWindow
 import javax.swing.SwingUtilities
 
@@ -51,4 +54,27 @@ internal fun checkWindowsOverlay() {
     check(NativeOverlay.clickThrough(peer, true) == 1400)
     check(!NativeOverlay.fullscreen(peer))
     println("Windows overlay state, transparency, healthy peer and disposed peer checks passed")
+    checkObserverLifecycle()
+}
+
+private fun checkObserverLifecycle() {
+    val changed = Semaphore(0)
+    WindowsSystemUi { changed.release() }.use { observer ->
+        for (mode in listOf(PerformanceProfile.STANDARD, PerformanceProfile.LOW)) {
+            changed.drainPermits()
+            observer.update(true, mode)
+            check(changed.tryAcquire(3, TimeUnit.SECONDS))
+            check(observer.hiddenReason != "system_ui_pending")
+            observer.update(false, mode)
+            check(observer.hiddenReason == null)
+        }
+    }
+    repeat(10) {
+        WindowsSystemUi {}.use { it.update(true, PerformanceProfile.STANDARD) }
+    }
+    val deadline = System.nanoTime() + 3_000_000_000L
+    fun running() = Thread.getAllStackTraces().keys.any { it.isAlive && it.name == "SPW Island system UI" }
+    while (running() && System.nanoTime() < deadline) Thread.sleep(10)
+    check(!running())
+    println("System UI activation, profile switching and immediate shutdown passed")
 }
