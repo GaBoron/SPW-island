@@ -116,11 +116,7 @@ internal object IslandRuntimeStatus {
         s.lowPerformance -> IslandStatusEntry("音频频谱", "模拟频谱", "按播放位置生成动画。")
         !contentVisible -> IslandStatusEntry("音频频谱", "等待显示", "词岛显示后恢复频谱。")
         fallback -> IslandStatusEntry("音频频谱", "暂用模拟频谱",
-            source.removeSuffix("（使用模拟频谱）").removeSuffix("（暂用模拟频谱）").ifBlank { "实时音频暂不可用。" } +
-                when {
-                    source.contains(".NET Framework") -> "。修复 .NET Framework 4.8 后重启 SPW。"
-                    else -> "。音频恢复后重连。"
-                }, true)
+            source.ifBlank { "实时音频暂不可用" } + "。请检查共享音频输出并重新启用频谱。", true)
         source.contains("不可用") || source.contains("缺少") ->
             IslandStatusEntry("音频频谱", "实时频谱异常", source + "。检查音频输出或重启插件。", true)
         source.isBlank() || source.contains("正在") || source.contains("等待") || source.contains("未启用") ->

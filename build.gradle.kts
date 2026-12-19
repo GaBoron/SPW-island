@@ -43,8 +43,7 @@ tasks.processResources {
         check(currentOs.isWindows) { "Build the plugin on Windows with the native toolchains installed" }
     }
     from("native/shared-fonts/MiSansVF.ttf") { into("fonts") }
-    dependsOn("buildSpectrum", "buildWindowsTray", "buildWindowsGlass", "buildWindowsEngine")
-    from(layout.buildDirectory.file("native/spw-spectrum.exe")) { into("native") }
+    dependsOn("buildWindowsTray", "buildWindowsGlass", "buildWindowsEngine")
     from(layout.buildDirectory.file("native/spw-island-tray.exe")) { into("native") }
     from(layout.buildDirectory.file("native/spw-island-glass.dll")) { into("native") }
     from(layout.buildDirectory.file("native/spw-island-engine.dll")) { into("native") }
@@ -83,20 +82,6 @@ tasks.register<Zip>("sourceArchive") {
     from("docs") { into("docs") }
     from("build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew.bat",
         "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", ".gitignore")
-}
-
-tasks.register<Exec>("buildSpectrum") {
-    val output = layout.buildDirectory.file("native/spw-spectrum.exe")
-    inputs.files(fileTree("native") { include("*.cs") })
-    outputs.file(output)
-    onlyIf {
-        currentOs.isWindows
-    }
-    doFirst { output.get().asFile.parentFile.mkdirs() }
-    executable = "${System.getenv("WINDIR") ?: "C:/Windows"}/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-    args("/nologo", "/target:winexe", "/platform:x64", "/optimize+", "/out:${output.get().asFile.absolutePath}",
-        file("native/AudioInterop.cs").absolutePath, file("native/Spectrum.cs").absolutePath,
-        file("native/ProcessLoopback.cs").absolutePath, file("native/SpectrumLevels.cs").absolutePath)
 }
 
 tasks.register<Exec>("buildWindowsTray") {

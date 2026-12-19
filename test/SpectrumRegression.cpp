@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "../native/engine/Spectrum.h"
+#include <cassert>
+#include <cstdio>
+
+int main() {
+    audio::Spectrum spectrum;
+    audio::Bands levels{};
+    std::array<int16_t, 4096> pcm{};
+    constexpr int frequencies[] = {129, 646, 2003, 8000};
+    for (int band = 0; band < 4; ++band) {
+        for (int phase : {-1, 1}) {
+            spectrum.reset();
+            for (int i = 0; i < 2048; ++i) {
+                const double t = i / 44100.;
+                pcm[i * 2] = static_cast<int16_t>(16000 * std::sin(2 * std::numbers::pi * frequencies[band] * t));
+                pcm[i * 2 + 1] = static_cast<int16_t>(pcm[i * 2] * phase);
+            }
+            assert(!spectrum.push(pcm.data(), 441, levels));
+            assert(spectrum.push(pcm.data() + 882, 2048 - 441, levels));
+            for (int i = 0; i < 4; ++i) {
+                if (i == band) assert(levels[i] > .52f && levels[i] < .55f);
+                else assert(levels[i] < .001f);
+            }
+        }
+    }
+    for (auto& sample : pcm) sample /= 8;
+    assert(spectrum.push(pcm.data(), 2048, levels) && levels.back() < .1f);
+    assert(spectrum.push(nullptr, 12 * 2048, levels) && levels == audio::Bands{});
+    assert(spectrum.push(pcm.data(), 2048, levels) && levels.back() > .52f);
+    assert(!spectrum.push(pcm.data(), 2047, levels));
+    spectrum.reset();
+    assert(!spectrum.push(pcm.data(), 1, levels));
+    std::puts("Four bands, stereo phase, packet boundaries, adaptation, silence and reset passed");
+}

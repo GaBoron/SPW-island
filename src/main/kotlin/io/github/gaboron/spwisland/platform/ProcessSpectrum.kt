@@ -7,14 +7,14 @@ import io.github.gaboron.spwisland.diagnostics.DiagnosticExecutors
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
-import io.github.gaboron.spwisland.diagnostics.DiagnosticProcesses
 
-/** Runs the private process-loopback reader only while live spectrum is enabled. */
+/** The audio worker owns WASAPI. Only complete four-band frames cross into the JVM. */
 internal class ProcessSpectrum(private val notifyFallback: (String) -> Unit = {}) : SpectrumSource {
     @Volatile private var closed = false
     @Volatile private var enabled = false
-    @Volatile private var process: Process? = null
-    @Volatile private var sample = FloatArray(4)
+    private var session = 0L
+    private val silence = FloatArray(4)
+    @Volatile private var sample = silence
     @Volatile private var receivedAt = 0L
     @Volatile private var syntheticFallback = false
     @Volatile private var fallbackNotified = false
@@ -29,8 +29,8 @@ internal class ProcessSpectrum(private val notifyFallback: (String) -> Unit = {}
         enabled = value
         val token = ++generation
         worker.queue.clear()
-        process?.destroy()
-        sample = FloatArray(4)
+        if (session != 0L) signal(session)
+        sample = silence
         receivedAt = 0
         if (value) {
             status = "正在连接 SPW 音频"
@@ -43,79 +43,49 @@ internal class ProcessSpectrum(private val notifyFallback: (String) -> Unit = {}
 
     @Synchronized private fun active(token: Long) = enabled && !closed && generation == token
 
+    private external fun create(): Long
+    private external fun start(handle: Long): Boolean
+    private external fun read(handle: Long, levels: FloatArray): Boolean
+    private external fun signal(handle: Long)
+    private external fun destroy(handle: Long)
+
     private fun capture(token: Long) {
-        var launched: Process? = null
+        if (!active(token)) return
+        var handle = 0L
         try {
-            if (!active(token)) return
-            val executable = WindowsNativeResources.extract("/native/spw-spectrum.exe")
-            if (!DotNetFrameworkRuntime.canRun(executable)) {
-                fallback(
-                    token,
-                    "实时频谱不可用：.NET Framework 4 无法启动，已改用模拟频谱",
-                    "实时频谱需要 Microsoft .NET Framework 4.8。请安装或修复后重启 SPW；当前已改用模拟频谱。"
-                )
-                return
-            }
-            if (!active(token)) return
-            val helper = DiagnosticProcesses.start(ProcessBuilder(executable.toString(),
-                ProcessHandle.current().pid().toString()), "spectrum.windows")
-            launched = helper
+            WindowsEngine.ensureLoaded()
+            handle = create()
             synchronized(this) {
-                if (!active(token)) {
-                    helper.destroy()
-                    return
-                }
-                process = helper
+                if (!active(token)) return
+                session = handle
             }
-            helper.inputStream.bufferedReader().useLines { lines -> lines.forEach { line ->
+            if (!start(handle)) return
+            synchronized(this) {
+                if (!active(token)) return
+                status = "SPW 进程音频频谱"
+                IslandLog.state("spectrum", "capture", "ready")
+            }
+            while (active(token)) {
+                val next = FloatArray(4)
+                if (!read(handle, next)) return
                 synchronized(this) {
-                    if (!active(token)) return@forEach
-                    if (line == "READY") {
-                        status = "SPW 进程音频频谱"
-                        IslandLog.state("spectrum", "capture", "ready")
-                    } else {
-                        val values = line.split(',').mapNotNull { it.toFloatOrNull()?.takeIf(Float::isFinite) }
-                        if (values.size == 4) {
-                            sample = values.map { it.coerceIn(0f, 1f) }.toFloatArray()
-                            receivedAt = System.nanoTime()
-                        } else if (line.isNotBlank()) {
-                            status = "频谱不可用：$line"
-                            IslandLog.warn("spectrum", "protocol.unexpected", mapOf("message" to line))
-                        }
-                    }
+                    if (!active(token)) return
+                    sample = next
+                    receivedAt = System.nanoTime()
                 }
-            } }
-            if (active(token) && helper.waitFor() != 0) {
-                fallback(
-                    token,
-                    "频谱不可用（需要 Windows 20348+ 与共享音频输出）：$status",
-                    "实时频谱启动失败，当前已改用模拟频谱。请确认系统版本和共享音频输出可用。"
-                )
             }
-        } catch (error: Exception) {
+        } catch (error: IllegalStateException) {
             if (active(token)) {
-                IslandLog.failure("ProcessSpectrum", "caught.error", error)
-                fallback(
-                    token,
-                    "频谱不可用：${error.message}",
-                    "实时频谱启动失败，当前已改用模拟频谱。"
-                )
+                IslandLog.failure("spectrum", "capture.failed", error)
+                fallback(token, "实时频谱不可用：${error.message}",
+                    "当前使用模拟频谱。请检查 Windows 版本和共享音频输出。")
             }
         } finally {
-            // Reap on the capture worker. stop() must never wait for an audio helper on the host UI thread.
-            launched?.let { helper ->
-                helper.destroy()
-                try {
-                    if (!helper.waitFor(1, TimeUnit.SECONDS)) helper.destroyForcibly()
-                } catch (_: InterruptedException) {
-                    helper.destroyForcibly()
-                    Thread.currentThread().interrupt()
-                }
-            }
             synchronized(this) {
-                if (process === launched) process = null
-                if (generation == token) sample = FloatArray(4)
+                session = 0L
+                if (generation == token) sample = silence
             }
+            if (handle != 0L) destroy(handle)
         }
     }
 
@@ -132,17 +102,14 @@ internal class ProcessSpectrum(private val notifyFallback: (String) -> Unit = {}
     }
 
     override fun usesSyntheticFallback(): Boolean = enabled && syntheticFallback
-    override fun levels(): FloatArray = if (enabled && System.nanoTime() - receivedAt < 350_000_000) sample else FloatArray(4)
-    override fun close() {
-        val helper = synchronized(this) {
-            if (closed) return
-            closed = true
-            enabled = false
-            generation++
-            sample = FloatArray(4)
-            process
-        }
-        helper?.destroy()
+    override fun levels(): FloatArray = if (enabled && System.nanoTime() - receivedAt < 350_000_000) sample else silence
+    @Synchronized override fun close() {
+        if (closed) return
+        closed = true
+        enabled = false
+        generation++
+        sample = silence
+        if (session != 0L) signal(session)
         worker.shutdownNow()
     }
 }

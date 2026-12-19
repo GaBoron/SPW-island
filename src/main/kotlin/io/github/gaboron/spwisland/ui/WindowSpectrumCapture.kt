@@ -40,7 +40,7 @@ internal class WindowSpectrumCapture(private val setEnabled: (Boolean) -> Unit) 
     }
 
     private companion object {
-        // Avoid relaunching the process for a quick pointer crossing or track change.
+        // Avoid restarting WASAPI for a quick pointer crossing or track change.
         const val STOP_DELAY_NS = 500_000_000L
     }
 }
