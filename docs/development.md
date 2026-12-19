@@ -38,13 +38,15 @@ SPW → host/ → core/ → ui/
 | 桌面背景材质 | `WindowsGaussianBlur`、`IslandGlassShaders`、`LiquidGlassSurface`、`native/glass/` |
 | 播放控制、队列与音量 | `PlaybackProgress`、`HostPlaybackQueue`、`HostQueueEntries`、`IslandVolumeFeedback`、`HostVolumeControl` |
 | 封面、频谱与配色 | `LocalTrackMetadata`、`SpectrumSource`、`ProcessSpectrum`、`IslandPalette` |
-| 设置与字体 | `IslandSettings`、`HostSettings`、`IslandConfigFile`、`WindowsFontPicker`、`native/engine/Fonts.cpp` |
+| 设置与字体 | `IslandSettings`、`HostSettings`、`IslandConfigFile`、`native/engine/ConfigWatch.cpp`、`WindowsFontPicker`、`native/engine/Fonts.cpp` |
 | 菜单与状态 | `IslandMenu`、`IslandRuntimeStatus`、`diagnostics/` |
 | 宿主播放页与焦点 | `HostPlayerVisibility`、`HostPlayerTarget` |
 
 ## 状态、线程与资源
 
 宿主 API 限于 `host/` 边界。SPW 回调应尽快返回；文件、音频和字形准备在有界后台任务中完成，Swing 操作回到所属 EDT。
+
+配置同步在同一个工作线程等待 SPW 通知和 Windows 目录变更。只处理目标文件，合并连续通知，原子替换后重新读取。目录不可用或文件未写完时定时重试，正常空闲时不轮询配置文件。
 
 `PlaybackTimeline` 串行接收宿主回调，C++ 时钟负责倍速估算、跳转确认、心跳恢复和位置插值。多行模式下，`ActiveLyrics` 按歌词文档复用时间索引。`LyricIndex.cpp` 查询同时演唱的行号和下一次变化时间，文本与快照留在 Kotlin。
 

@@ -99,7 +99,7 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
             // Decode numeric sliders without writing back during every form edit.
             val needsSave = positionRestored || fontRestored
             if (needsSave && !saveConfig()) return false
-            // A later host write can race with save(). Recheck the file on the next poll,
+            // A later host write can race with save(). Recheck the file on the next notification or retry,
             // and never decode the mutable helper again to replace our owned state.
             fingerprint = if (needsSave) null else bytes
             retry = needsSave

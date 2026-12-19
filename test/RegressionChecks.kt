@@ -3,6 +3,7 @@ package io.github.gaboron.spwisland
 
 import io.github.gaboron.spwisland.core.PlaybackMode
 import io.github.gaboron.spwisland.host.externalModes
+import io.github.gaboron.spwisland.host.checkConfigWatch
 import io.github.gaboron.spwisland.host.checkQueueSelection
 import io.github.gaboron.spwisland.core.PlaybackRateRegression
 import io.github.gaboron.spwisland.core.checkActiveLyrics
@@ -60,6 +61,7 @@ object RegressionChecks {
         checkHoverIdle()
         checkControlIsland()
         checkQueueSelection()
+        checkConfigWatch()
         checkLineContrast()
         checkClassicLight()
         checkFontPreview()
