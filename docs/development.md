@@ -33,7 +33,7 @@ SPW → host/ → core/ → ui/
 | 窗口、轮廓与拖动 | `IslandWindow`、`IslandPlacement`、`IslandGeometry`、`IslandHoverGeometry` |
 | GPU 绘制 | `ui/gpu/IslandGpuRenderer`、`IslandGpuScene`、`IslandGpuResources` |
 | Windows 玻璃 | `IslandGlassShaders`、`LiquidGlassSurface`、`native/glass/` |
-| 播放控制、模式与音量 | `PlaybackProgress`、`HostPlaybackMode`、`IslandVolumeFeedback`、`HostVolumeControl` |
+| 播放控制、队列与音量 | `PlaybackProgress`、`HostPlaybackQueue`、`HostQueueEntries`、`IslandVolumeFeedback`、`HostVolumeControl` |
 | 封面、频谱与配色 | `LocalTrackMetadata`、`SpectrumSource`、`ProcessSpectrum`、`IslandPalette` |
 | 设置与字体 | `IslandSettings`、`HostSettings`、`IslandConfigFile`、`ComposeFontPickerWindow` |
 | 菜单与状态 | `IslandMenu`、`IslandRuntimeStatus`、`diagnostics/` |

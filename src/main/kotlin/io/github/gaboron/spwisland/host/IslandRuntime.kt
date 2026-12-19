@@ -28,6 +28,7 @@ class IslandRuntime : AutoCloseable {
                      item: com.xuncorp.spw.workshop.api.PlaybackExtensionPoint.MediaItem? = null) {
         IslandLog.event("playback", "track.changed")
         metadata.load(track, item)
+        playbackQueue.trackChanged()
     }
     fun stateChanged(value: io.github.gaboron.spwisland.core.PlaybackStatus) {
         timeline.stateChanged(value)
@@ -76,7 +77,7 @@ class IslandRuntime : AutoCloseable {
     }, ::report)
     private val shortcut = IslandShortcut { safely { settings.set("enabled", !settings.read().enabled) } }
     private val volume = HostVolumeControl(::report)
-    private val playbackMode = HostPlaybackMode({ settings.read() }, { external.current == null },
+    private val playbackQueue = HostPlaybackQueue({ settings.read() }, { external.current == null },
         timeline::playbackModeChanged, ::report)
     fun start() {
         playerVisibility = HostPlayerVisibility({ settings.read() }) { if (!closed) ui.reload() }
@@ -85,7 +86,7 @@ class IslandRuntime : AutoCloseable {
         IslandLog.timed("runtime.shortcut.register") { shortcut.start() }
         IslandLog.timed("runtime.metadata.enqueue") { metadata.start() }
         external.start()
-        playbackMode.refresh()
+        playbackQueue.refresh()
         IslandLog.timed("runtime.ui.enqueue") {
             ui.start()
         }
@@ -127,12 +128,15 @@ class IslandRuntime : AutoCloseable {
         }
         override fun cyclePlaybackMode() = safely("playback.mode") {
             val track = external.current
-            if (track == null) playbackMode.cycle()
+            if (track == null) playbackQueue.cycle()
             else track.playbackMode?.let { mode ->
                 val value = externalModes.values.indexOf(mode.next()).toLong()
                 check(external.client.control(track, "mode", value)) { "外部音源未接受播放模式切换。" }
             }
         }
+        override fun showQueue(visible: Boolean) = playbackQueue.show(visible)
+        override fun queueSnapshot() = playbackQueue.snapshot
+        override fun playQueueEntry(id: String) = playbackQueue.play(id)
         override fun adjustVolume(delta: Double, completed: (Double?) -> Unit) {
             if (external.current == null) volume.adjust(delta, completed)
             else completed(external.changeVolume(delta, absolute = false))
@@ -146,7 +150,7 @@ class IslandRuntime : AutoCloseable {
         if (closed) return
         val current = settings.read()
         playerVisibility?.refresh()
-        playbackMode.refresh()
+        playbackQueue.refresh()
         diagnosticProfile = current.performance
         IslandLog.cadence(current.performance.diagnosticSampleIntervalNs, current.performance.performanceReportIntervalNs)
     }
@@ -196,7 +200,7 @@ class IslandRuntime : AutoCloseable {
         closed = true
         positionLatency.close(); lineLatency.close()
         ui.close()
-        listOfNotNull(playbackMode, external, playerVisibility, shortcut, volume, fontPicker, metadata, settings, spectrum).forEach { resource ->
+        listOfNotNull(playbackQueue, external, playerVisibility, shortcut, volume, fontPicker, metadata, settings, spectrum).forEach { resource ->
             try { IslandLog.timed("runtime.close.${resource.javaClass.simpleName}") { resource.close() } } catch (error: Throwable) {
                 IslandLog.failure("IslandRuntime", "caught.error", error); report(error) }
         }

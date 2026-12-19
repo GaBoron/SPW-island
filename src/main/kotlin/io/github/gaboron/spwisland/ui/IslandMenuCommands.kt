@@ -15,6 +15,7 @@ internal class IslandMenuCommands(
             add(toggle(TRANSLATION, "显示翻译", value.translation))
             add(toggle(KARAOKE, "逐字高亮", value.karaoke))
             add(toggle(SCROLL_VOLUME, "滚轮调节音量", value.scrollVolume))
+            add(toggle(PLAYBACK_QUEUE, "控制播放队列", value.controlPlaybackQueue))
             add(separator())
             add(toggle(ENABLED, "显示词岛", value.enabled))
             add(toggle(CLICK_THROUGH, "鼠标穿透", value.clickThrough || value.autoHideOnHover))
@@ -42,6 +43,7 @@ internal class IslandMenuCommands(
             TRANSLATION -> store.set("translation", !value.translation)
             KARAOKE -> store.set("karaoke", !value.karaoke)
             SCROLL_VOLUME -> store.set("scroll_volume", !value.scrollVolume)
+            PLAYBACK_QUEUE -> store.set("control_playback_queue", !value.controlPlaybackQueue)
             LOW_PERFORMANCE -> store.set("reduced_motion", !value.lowPerformance)
             CLICK_THROUGH -> {
                 val enable = !value.clickThrough && !value.autoHideOnHover
@@ -86,6 +88,7 @@ internal class IslandMenuCommands(
         const val TRANSLATION = 108
         const val KARAOKE = 109
         const val SCROLL_VOLUME = 110
+        const val PLAYBACK_QUEUE = 111
         const val RECOVER = 201
         const val RESET_POSITION = 202
         const val ABOUT = 203

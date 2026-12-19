@@ -10,7 +10,7 @@ import javax.swing.Icon
 
 /** Matching filled transport symbols, independent of the selected font. */
 enum class PlaybackIcon : Icon {
-    PREVIOUS, PLAY, PAUSE, NEXT, SEQUENTIAL, REPEAT_ALL, REPEAT_ONE, SHUFFLE;
+    PREVIOUS, PLAY, PAUSE, NEXT, SEQUENTIAL, REPEAT_ALL, REPEAT_ONE, SHUFFLE, QUEUE;
 
     /** The same filled geometry is used by Swing and Skia, including the stroked mode symbols. */
     val shape: Shape by lazy {
@@ -36,6 +36,14 @@ enum class PlaybackIcon : Icon {
             PLAY -> polygon(5.0, 3.0, 5.0, 15.0, 15.0, 9.0)
             PREVIOUS -> { rectangle(3.0, 3.0, 2.0, 12.0); polygon(15.0, 3.0, 15.0, 15.0, 5.0, 9.0) }
             NEXT -> { rectangle(13.0, 3.0, 2.0, 12.0); polygon(3.0, 3.0, 3.0, 15.0, 13.0, 9.0) }
+            QUEUE -> {
+                lines {
+                    moveTo(2.0, 4.0); lineTo(16.0, 4.0)
+                    moveTo(2.0, 9.0); lineTo(9.0, 9.0)
+                    moveTo(2.0, 14.0); lineTo(9.0, 14.0)
+                }
+                polygon(12.0, 8.0, 12.0, 15.5, 17.5, 11.75)
+            }
             SEQUENTIAL -> {
                 lines { moveTo(3.0, 5.0); lineTo(14.0, 5.0); moveTo(3.0, 13.0); lineTo(14.0, 13.0) }
                 polygon(12.0, 2.0, 16.0, 5.0, 12.0, 8.0)

@@ -11,6 +11,8 @@ internal class IslandGpuControls(private val resources: IslandGpuResources, priv
 
     fun draw(canvas: Canvas, frame: IslandGpuFrame) {
         val island = frame.controlIsland ?: return
+        val queue = island.queue
+        if (queue != null && frame.queue != null) drawQueue(canvas, queue, frame.queue)
         if (island.opacity == 0f) return
         val area = Rect.makeXYWH((island.centerX - island.width / 2).toFloat(),
             (island.centerY - island.height / 2).toFloat(), island.width.toFloat(), island.height.toFloat())
@@ -48,6 +50,15 @@ internal class IslandGpuControls(private val resources: IslandGpuResources, priv
                 labels(canvas, "音量", progress.volumeLabel, bounds.width, progress.color,
                     progress.volumeMix, 5f * (1f - progress.volumeMix))
             }
+        }
+    }
+
+    private fun drawQueue(canvas: Canvas, island: QueueIsland, content: QueueContent) = canvas.scoped {
+        canvas.translate(island.left.toFloat(), island.bounds.y.toFloat())
+        canvas.clipRect(Rect.makeWH(island.width.toFloat(), island.bounds.height.toFloat()))
+        for (part in content.parts) canvas.scoped {
+            canvas.translate(part.x, part.y)
+            canvas.drawPath(resources.path(part.shape), resources.fill(part.color.rgb, island.opacity))
         }
     }
 

@@ -16,6 +16,7 @@ object IslandSettingsDefaults {
         "hide_spw_player_foreground" to defaults.hideSpwPlayerForeground,
         "click_through" to defaults.clickThrough,
         "auto_hide_on_hover" to defaults.autoHideOnHover,
+        "control_playback_queue" to defaults.controlPlaybackQueue,
         "reduced_motion" to defaults.lowPerformance,
         "shape" to "pill",
         "corner_roundness" to defaults.cornerRoundness,

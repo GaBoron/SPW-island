@@ -29,7 +29,13 @@ internal object ControlIslandShape {
         val radius = MAX_CORNER_RADIUS * corners / 100.0
         val capsule = ContinuousCornerPath.roundedRectangle(island.width, island.height, corners, radius)
         transform.translate(island.centerX - island.main.centerX - island.width / 2, island.offset)
-        return Path2D.Double(lyrics).apply { append(capsule.getPathIterator(transform), false) }
+        return Path2D.Double(lyrics).apply {
+            append(capsule.getPathIterator(transform), false)
+            island.queue?.let { queue ->
+                val list = ContinuousCornerPath.roundedRectangle(queue.width - 1, queue.height - 1, corners, radius)
+                append(list.getPathIterator(AffineTransform.getTranslateInstance(queue.left + .5, queue.top + .5)), false)
+            }
+        }
     }
 
     private fun attached(t: Double): Shape {

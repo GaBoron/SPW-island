@@ -345,7 +345,8 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         val instantLayout = waking || !performance.animateLayout
         val factor = if (instantLayout) 1.0 else 1 - kotlin.math.exp(-dt * 15)
         val expansion = expandedMotion.update(panel.expanded, dt, instantLayout, settings.notch)
-        panel.controlsAnimating = expandedMotion.animating
+        val queueReveal = panel.updateQueue(dt, instantLayout)
+        panel.controlsAnimating = expandedMotion.animating || panel.queueAnimating
         width += (desired.width - width) * factor
         height += (desired.height - height) * factor
         if (abs(width - desired.width) < .01) width = desired.width.toDouble()
@@ -367,7 +368,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             hoverEnabled, mouse, hoverRegion, dt,
             !performance.animateLayout, settings.notch, show = showContent)
         val controls = ControlIsland.place(screen, main, placementAnchor.vertical, settings.maxWidth,
-            expansion * surface.hoverPose.reveal.coerceIn(0.0, 1.0))
+            expansion * surface.hoverPose.reveal.coerceIn(0.0, 1.0), queueReveal)
         panel.controlIsland = controls
         val islandBounds = if (controls == null) main else Rectangle(
             main.x - controls.main.x, main.y - controls.main.y, controls.panelWidth, controls.panelHeight)
@@ -433,7 +434,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         frameInterval = when {
             hoverVisibility.hoverHidden -> performance.hiddenPointerIntervalNs
             press != null || panel.progress.dragging || !performance.animateLayout -> displayInterval
-            hoverVisibility.animating || expandedMotion.animating || panel.progressAnimating -> displayInterval
+            hoverVisibility.animating || panel.controlsAnimating || panel.progressAnimating -> displayInterval
             !snap.playing && panel.transition >= 1 && width == desired.width.toDouble() && height == desired.height.toDouble() ->
                 maxOf(displayInterval, IslandFrameClock.PAUSED_INTERVAL_NS)
             else -> displayInterval

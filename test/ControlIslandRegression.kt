@@ -26,10 +26,12 @@ internal fun checkControlIsland() {
     }
     for (notch in listOf(false, true)) checkDropMotion(notch)
     checkStableCorners()
+    checkQueuePlacement()
     SwingUtilities.invokeAndWait {
         checkControls(VerticalAnchor.TOP, notch = true, maxWidth = 640)
         checkControls(VerticalAnchor.CENTER, notch = false, maxWidth = 640)
         checkControls(VerticalAnchor.BOTTOM, notch = false, maxWidth = 280)
+        checkQueueInteraction()
     }
     println("Control island drop, corners, transparent gap, hover and playback input checks passed")
 }
@@ -127,7 +129,10 @@ private fun checkControls(anchor: VerticalAnchor, notch: Boolean, maxWidth: Int)
         surface.closeDiagnostics()
         checkRenderedGap(panel, gap)
 
-        for (button in panel.components.filterIsInstance<JButton>()) {
+        val buttons = panel.components.filterIsInstance<JButton>().filter { it.isVisible }
+        check(buttons.map { it.icon } == listOf(PlaybackIcon.PREVIOUS, PlaybackIcon.PAUSE, PlaybackIcon.NEXT,
+            PlaybackIcon.REPEAT_ALL))
+        for (button in buttons) {
             val center = Point(button.bounds.centerX.toInt(), button.bounds.centerY.toInt())
             check(island.bounds.contains(center) && SwingUtilities.getDeepestComponentAt(panel, center.x, center.y) === button)
             button.doClick(0)
@@ -179,15 +184,18 @@ private fun checkInputRegion(surface: IslandSurface, island: ControlIsland) {
 }
 
 private fun checkRenderedGap(panel: IslandPanel, gap: Point) {
-    fun verify(alpha: (Int, Int) -> Int) {
-        check((0 until panel.width).all { alpha(it, gap.y) == 0 })
-        check(alpha(gap.x, panel.mainBounds.centerY.toInt()) > 0)
-        check(alpha(gap.x, panel.progress.bounds.centerY.toInt()) > 0)
+    checkControlRenderers(panel) { pixel ->
+        check((0 until panel.width).all { pixel(it, gap.y) ushr 24 == 0 })
+        check(pixel(gap.x, panel.mainBounds.centerY.toInt()) ushr 24 > 0)
+        check(pixel(gap.x, panel.progress.bounds.centerY.toInt()) ushr 24 > 0)
     }
+}
+
+internal fun checkControlRenderers(panel: IslandPanel, verify: ((Int, Int) -> Int) -> Unit) {
     val image = BufferedImage(panel.width, panel.height, BufferedImage.TYPE_INT_ARGB_PRE)
     val g = image.createGraphics()
     try { panel.paint(g) } finally { g.dispose() }
-    verify { x, y -> image.getRGB(x, y) ushr 24 }
+    verify(image::getRGB)
     IslandGpuScene().use { scene ->
         Surface.makeRasterN32Premul(panel.width, panel.height).use { surface ->
             surface.canvas.clear(0)
@@ -195,7 +203,7 @@ private fun checkRenderedGap(panel: IslandPanel, gap: Point) {
             Bitmap().use { pixels ->
                 check(pixels.allocN32Pixels(panel.width, panel.height))
                 check(surface.readPixels(pixels, 0, 0))
-                verify { x, y -> pixels.getColor(x, y) ushr 24 }
+                verify(pixels::getColor)
             }
         }
     }

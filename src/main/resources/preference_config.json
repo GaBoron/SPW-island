@@ -58,6 +58,13 @@
         },
         {
           "type": "switch",
+          "key": "control_playback_queue",
+          "title": "控制播放队列",
+          "default_value": false,
+          "summary": "在控件岛右侧显示队列按钮。展开后可滚动浏览、点击切歌，需要曲库读取权限。"
+        },
+        {
+          "type": "switch",
           "key": "reduced_motion",
           "title": "低性能模式",
           "default_value": false,

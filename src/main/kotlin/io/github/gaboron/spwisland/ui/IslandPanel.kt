@@ -11,6 +11,9 @@ import io.github.gaboron.spwisland.ui.gpu.IslandGpuFrame
 interface PlaybackActions {
     fun previous(); fun toggle(); fun next(); fun seek(positionMs: Long) {}
     fun cyclePlaybackMode() {}
+    fun showQueue(visible: Boolean) {}
+    fun queueSnapshot(): PlaybackQueue? = null
+    fun playQueueEntry(id: String) {}
     fun adjustVolume(delta: Double, completed: (Double?) -> Unit) { completed(null) }
     fun setVolume(value: Double, completed: (Double?) -> Unit) { completed(null) }
 }
@@ -88,13 +91,21 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
     private val play = control("播放或暂停", PlaybackIcon.PLAY) { actions.toggle() }
     private val next = control("下一首", PlaybackIcon.NEXT) { actions.next() }
     private val mode = control("播放模式", PlaybackIcon.SEQUENTIAL) { actions.cyclePlaybackMode() }
-    private val playbackControls = listOf(previous, play, next, mode)
+    private val queue = QueuePanel(actions).also { add(it) }
+    private val queueButton = control("播放队列", PlaybackIcon.QUEUE) { queue.toggle() }
+    private val basicControls = listOf(previous, play, next, mode)
+    private val queueControls = listOf(mode, previous, play, next, queueButton)
+    private val playbackControls get() = if (settings.controlPlaybackQueue) queueControls else basicControls
 
     init {
         isOpaque = false; getAccessibleContext().accessibleName = ApplicationIdentity.NAME
         addMouseWheelListener { event ->
             val point = SwingUtilities.convertPoint(event.component, event.point, this)
-            if (volumeInteractive() && !progress.dragging && contains(point) &&
+            val list = controlIsland?.queue
+            if (list != null && point.x >= list.left && list.bounds.contains(point)) {
+                queue.scroll(event.preciseWheelRotation)
+                event.consume()
+            } else if (volumeInteractive() && !progress.dragging && contains(point) &&
                 volumeFeedback.scroll(event.preciseWheelRotation)) event.consume()
         }
     }
@@ -132,7 +143,16 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
 
     internal fun releaseBuffers() { alphaMask.release(); expandedContent.release() }
 
-    internal fun cancelInteractions() { progress.cancelGesture(); volumeFeedback.reset() }
+    internal fun cancelInteractions() {
+        progress.cancelGesture()
+        volumeFeedback.reset()
+        queue.dismiss()
+    }
+
+    internal fun updateQueue(dt: Double, instant: Boolean): Double =
+        queue.update(expanded && settings.controlPlaybackQueue, dt, instant || !settings.controlPlaybackQueue)
+
+    internal val queueAnimating get() = queue.animating
 
     internal fun gpuFrame(): IslandGpuFrame {
         val animation = if (settings.performance.animateLayout) transition else 1.0
@@ -146,7 +166,7 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
             longTones, bands, animation, backgroundProgress.mode, backgroundProgress.opacity,
             info, if (info != null) infoLabel else null, controls,
             if (controls.isNotEmpty()) progress.presentation() else null,
-            if (controls.isNotEmpty()) progress.bounds else null)
+            if (controls.isNotEmpty()) progress.bounds else null, queue.content(controlIsland?.queue))
     }
 
     private fun trackInfo(): ShapedText {
@@ -175,15 +195,18 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
         val island = controlIsland
         val visible = island != null && island.opacity > 0f
         progress.isVisible = visible
-        playbackControls.forEach { it.isVisible = visible }
+        basicControls.forEach { it.isVisible = visible }
+        queueButton.isVisible = visible && settings.controlPlaybackQueue
+        queue.layoutQueue(island?.queue)
         progress.presentationInteractive = controlsInteractive
         progress.update(snapshot)
         if (island == null || !visible) return
         val area = island.bounds
         progress.setBounds(island.progressX, island.progressTop, island.progressWidth, 28)
         progress.foreground = IslandPalette.from(settings, snapshot.metadata.coverRgb).lyric
-        val buttonWidth = 44
-        val buttonGap = 8
+        val buttonWidth = minOf(44, (area.width - 12) / playbackControls.size).coerceAtLeast(1)
+        val buttonGap = ((area.width - 12 - buttonWidth * playbackControls.size) /
+            (playbackControls.size - 1)).coerceIn(0, 8)
         val controlsWidth = playbackControls.size * buttonWidth + (playbackControls.size - 1) * buttonGap
         val controlsLeft = area.x + (area.width - controlsWidth) / 2
         playbackControls.forEachIndexed { index, button ->
@@ -191,6 +214,14 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
                 island.buttonTop, buttonWidth, ControlIsland.BUTTON_HEIGHT)
         }
         play.icon = if (snapshot.playing) PlaybackIcon.PAUSE else PlaybackIcon.PLAY
+        if (queueButton.isVisible) {
+            queueButton.foreground = if (queue.open) Color(144, 196, 255) else play.foreground
+            val label = if (queue.open) "收起播放队列" else "播放队列"
+            if (queueButton.toolTipText != label) {
+                queueButton.toolTipText = label
+                queueButton.accessibleContext.accessibleName = label
+            }
+        }
         val tooltip = if (snapshot.playing) "暂停" else "播放"
         if (play.toolTipText != tooltip) play.toolTipText = tooltip
         mode.icon = PlaybackIcon.forMode(snapshot.playbackMode)
@@ -255,7 +286,8 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
                 controls.infoWidth, infoFont, false, Color(165, 174, 192), fallbackFont = infoFont, shapedText = shaped)
             super.paintChildren(layer)
         }
+        controls.queue?.let { queue.content(it)?.paint(graphics, it) }
     }
 
-    override fun close() { volumeFeedback.reset(); lyricsPreparation.close(); longTones.clear(); releaseBuffers() }
+    override fun close() { cancelInteractions(); lyricsPreparation.close(); longTones.clear(); releaseBuffers() }
 }
