@@ -153,18 +153,18 @@ internal class HostPlayerVisibility(
 
     private inner class Observation(plan: HostPlayerTarget, private val loader: ClassLoader,
                                     private val token: Long) : AutoCloseable {
-        private val site = plan.composition()
-        private val caller = plan.caller().replace('/', '.')
-        private val parameters = MethodType.fromMethodDescriptorString(site.descriptor(), loader)
+        private val site = plan.composition
+        private val caller = plan.caller.replace('/', '.')
+        private val parameters = MethodType.fromMethodDescriptorString(site.descriptor, loader)
             .parameterList().dropLast(2).map { it.name }
-        private val sheetLocal = method(plan.sheetLocal())
-        private val expanded = method(plan.expanded())
+        private val sheetLocal = method(plan.sheetLocal)
+        private val expanded = method(plan.expanded)
         private var handle: AutoCloseable? = null
 
         private fun method(member: HostPlayerTarget.Member): Method {
-            val signature = MethodType.fromMethodDescriptorString(member.descriptor(), loader)
-            return Class.forName(member.owner().replace('/', '.'), false, loader)
-                .getDeclaredMethod(member.name(), *signature.parameterArray()).also {
+            val signature = MethodType.fromMethodDescriptorString(member.descriptor, loader)
+            return Class.forName(member.owner.replace('/', '.'), false, loader)
+                .getDeclaredMethod(member.name, *signature.parameterArray()).also {
                     check(it.returnType == signature.returnType() && it.trySetAccessible())
                 }
         }
@@ -179,7 +179,7 @@ internal class HostPlayerVisibility(
                 Consumer::class.java, Consumer::class.java)
             val changed = Consumer<Boolean> { value -> submit { if (valid(token)) publish(value) } }
             val failure = Consumer<Throwable> { error -> failed(token, error) }
-            handle = constructor.newInstance(WorkshopApi.hookRegistrar, site.owner().replace('/', '.'), site.name(),
+            handle = constructor.newInstance(WorkshopApi.hookRegistrar, site.owner.replace('/', '.'), site.name,
                 caller, parameters, sheetLocal.invoke(null), expanded, changed, failure) as AutoCloseable
         }
 

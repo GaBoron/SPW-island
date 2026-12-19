@@ -28,7 +28,7 @@ Copyright 2025 Kyant。改编自提交 `65ab177e90e5c1d8c62e70cf7755841982da65f6
 
 ### SPW Lyrics 宿主状态识别
 
-Copyright © 2026 GaBoron。`HostPlayerTarget.java` 改编了 SPW Lyrics 的界面结构识别逻辑，用于观察宿主播放页与焦点状态。源许可为 [MIT](licenses/SPW-Lyrics-MIT.txt)。[SPW Lyrics](https://github.com/GaBoron/SPW-Lyrics)
+Copyright © 2026 GaBoron。`HostPlayerTarget.kt` 改编了 SPW Lyrics 的界面结构识别逻辑，用于观察宿主播放页与焦点状态。源许可为 [MIT](licenses/SPW-Lyrics-MIT.txt)。[SPW Lyrics](https://github.com/GaBoron/SPW-Lyrics)
 
 ### SPW Workshop 构建示例与 Gradle Wrapper
 
