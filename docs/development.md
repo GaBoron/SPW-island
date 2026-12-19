@@ -15,7 +15,7 @@ SPW → host/ → core/ → ui/
 
 | 模块 | 责任 |
 | --- | --- |
-| `core/` | 播放、歌词和设置模型，不依赖宿主或图形平台 |
+| `core/` | 播放、歌词和设置模型，调用 C++ 播放时钟 |
 | `host/` | SPW 接口、权限、配置和插件生命周期 |
 | `ui/` | 布局、绘制、动画和交互 |
 | `platform/` | 原生窗口、音频和桌面集成 |
@@ -28,7 +28,7 @@ SPW → host/ → core/ → ui/
 | 修改范围 | 主要入口 |
 | --- | --- |
 | 插件生命周期与 SPW 回调 | `IslandPlugin`、`IslandRuntime`、`IslandPlaybackExtension` |
-| 播放时间与歌词数据 | `PlaybackTimeline`、`PlaybackHeartbeatRecovery`、`TrackMetadataLoader` |
+| 播放时间与歌词数据 | `PlaybackTimeline`、`PlaybackClock`、`TrackMetadataLoader` |
 | 歌词布局与绘制 | `ActiveLyrics`、`IslandLyricsLayout`、`IslandGpuLyrics`、`longtone/` |
 | 窗口、轮廓与拖动 | `IslandWindow`、`IslandPlacement`、`IslandGeometry`、`IslandHoverGeometry` |
 | 帧调度与动效 | `IslandFrameScheduler`、`WindowsFrameQueue`、`IslandTransitionMotion`、`LyricMotionBatch`、`native/engine/` |
