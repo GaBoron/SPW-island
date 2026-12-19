@@ -60,7 +60,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             surface.hoverPose.reveal < .01, fullscreen, nativeAvailable,
             IslandLog.attempt("IslandWindow", "overlayGraphicsConfiguration.attempt2") { MouseInfo.getPointerInfo() != null }.getOrDefault(false),
             spectrumFallback(), spectrumStatus(),
-            renderer.active, renderer.fallbackRendering, renderer.glassStatus)
+            renderer.active, renderer.fallbackRendering, renderer.glassStatus, renderer.flowFailure)
     }
     private var settings = store.read()
     private var nativeAvailable = true

@@ -16,14 +16,15 @@ internal object IslandRuntimeStatus {
                  hoverHidden: Boolean, fullscreen: Boolean, inputAvailable: Boolean,
                  pointerReady: Boolean, fallback: Boolean,
                  spectrumStatus: String, gpuActive: Boolean = false,
-                 gpuFallback: Boolean = false, glassStatus: GlassStatus = GlassStatus("等待桌面捕获")): List<IslandStatusEntry> = buildList {
+                 gpuFallback: Boolean = false, glassStatus: GlassStatus = GlassStatus("等待桌面捕获"),
+                 flowFailure: String? = null): List<IslandStatusEntry> = buildList {
         add(display(settings, snapshot, visible, hoverHidden, fullscreen))
         add(lyrics(settings, snapshot))
         add(IslandStatusEntry("性能模式", if (settings.lowPerformance) "低性能模式" else "标准模式",
             if (settings.lowPerformance) "降低刷新率与动效，使用模拟频谱。" else "完整动效，支持实时频谱。",
             group = IslandStatusGroup.RENDERING))
         add(rendering(settings, gpuActive, gpuFallback))
-        addAll(material(settings, gpuFallback, glassStatus))
+        addAll(material(settings, gpuFallback, glassStatus, flowFailure))
         add(spectrum(settings, snapshot, visible && !hoverHidden, fallback, spectrumStatus))
         add(interaction(settings, visible, inputAvailable, pointerReady))
     }
@@ -51,15 +52,24 @@ internal object IslandRuntimeStatus {
         return IslandStatusEntry("词岛绘制", summary, detail, settings.enabled && fallback, IslandStatusGroup.RENDERING)
     }
 
-    private fun material(settings: IslandSettings, fallback: Boolean, glass: GlassStatus): List<IslandStatusEntry> {
+    private fun material(settings: IslandSettings, fallback: Boolean, glass: GlassStatus,
+                         flowFailure: String?): List<IslandStatusEntry> {
         val name = when (settings.backgroundStyle) {
             IslandBackgroundStyle.CLASSIC -> "经典背景"
             IslandBackgroundStyle.CLASSIC_LIGHT -> "经典（浅色）"
+            IslandBackgroundStyle.ARTWORK_FLOW -> "流光背景"
             IslandBackgroundStyle.LIQUID_GLASS -> "液态玻璃"
             IslandBackgroundStyle.GAUSSIAN_BLUR -> "高斯模糊"
         }
         val (summary, detail) = when {
             settings.backgroundStyle.isClassic -> name to ""
+            settings.backgroundStyle == IslandBackgroundStyle.ARTWORK_FLOW -> when {
+                !settings.animateArtworkFlow -> "$name · 静态" to "低性能模式使用静态底色。"
+                !settings.enabled -> "$name · 待启用" to ""
+                fallback -> "$name · 静态" to "兼容绘制使用静态底色。"
+                flowFailure != null -> "$name · 静态" to flowFailure
+                else -> name to "封面色彩缓慢流动，切歌时平滑过渡。"
+            }
             settings.desktopBackdrop == null -> "经典背景" to "低性能模式停用${name}。"
             !settings.enabled -> "$name · 待启用" to "显示词岛后启用背景材质。"
             fallback -> "经典背景" to "${name}需要 GPU 绘制。"
@@ -75,7 +85,7 @@ internal object IslandRuntimeStatus {
         val capturing = active && settings.desktopBackdrop == IslandBackgroundStyle.LIQUID_GLASS
         return buildList {
             add(IslandStatusEntry("背景材质", summary, detail,
-                active && glass.warning, IslandStatusGroup.RENDERING))
+                (active && glass.warning) || (settings.animateArtworkFlow && flowFailure != null), IslandStatusGroup.RENDERING))
             if (capturing && glass.framesPerSecond != null) add(IslandStatusEntry("桌面捕获",
                 "${glass.framesPerSecond} fps · 原生处理 ${glass.nativeTimeMs} ms",
                 "处理耗时不含界面等待与绘制。玻璃窗口从系统录屏中排除。",

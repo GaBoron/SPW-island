@@ -12,11 +12,13 @@ Copyright © 2026 GaBoron
 
 本项目独立实现了面向 SPW 的播放接入、歌词绘制、动画、窗口与屏幕位置控制。项目自有程序代码采用 [GPL-3.0-only](LICENSE)，文档采用 [CC BY-SA 4.0](licenses/CC-BY-SA-4.0.txt)。Creative Commons 将 GPLv3 列为 CC BY-SA 4.0 的单向兼容许可，原作仍适用 CC BY-SA 4.0。插件未包含 Lyricify 程序、标志、截图或非公开源码，也未获 Lyricify 或 WXRIW 认可或赞助。[CC BY-SA 4.0 兼容许可列表](https://creativecommons.org/compatible-licenses/)
 
-### AMLL 歌词动画
+### AMLL 歌词动画与流光背景
 
 Copyright 归 Apple Music-like Lyrics 各贡献者所有，包括 Steve-xmh。GaBoron 于 2026-09-04 从提交 `58ccd3ffae7ec4e9a6d1cdb0dd88ac8c767f68a8` 的 `packages/core/src/lyric-player/dom/lyric-line.ts` 将逐字抬升、长音强调曲线、持续时间缩放与末词增强移植到 Kotlin `AmllMotion.kt`，并适配 SPW 的单行歌词绘制。插件未内嵌 AMLL 的 DOM、WebGL 或弹簧库。[AMLL 原始实现](https://github.com/amll-dev/applemusic-like-lyrics/blob/58ccd3ffae7ec4e9a6d1cdb0dd88ac8c767f68a8/packages/core/src/lyric-player/dom/lyric-line.ts)
 
-`AmllMotion.kt` 采用 [AGPL-3.0-only](licenses/AGPL-3.0.txt)。插件依据 GPLv3 和 AGPLv3 第 13 条组合分发，并附两份许可和对应源码。
+`IslandArtworkFlow.kt` 改编自 GaBoron 的 [AMLL into SPW](https://github.com/GaBoron/AMLL-into-SPW/tree/e56035ab24482d08cc4d30c2dc251724c1f858ca/src/main/kotlin/io/github/gaboron/amllspw) 中的 `ui/ArtworkFlowRenderer.kt` 和 `cover/BlurredCoverArtwork.kt`，将普通流光的封面预处理、多层旋转和切歌过渡适配到词岛轮廓和播放进度。噪声和暗角来自 SteveXMH 及 AMLL 贡献者的 [Mesh 片段着色器](https://github.com/amll-dev/applemusic-like-lyrics/blob/832bad5f16ec2a7f96d06707ef927c9a4d3713d3/packages/core/src/bg-render/mesh-renderer/mesh.frag.glsl)。
+
+`AmllMotion.kt` 和 `IslandArtworkFlow.kt` 采用 [AGPL-3.0-only](licenses/AGPL-3.0.txt)。插件依据 GPLv3 和 AGPLv3 第 13 条组合分发，并附两份许可和对应源码。
 
 ### AndroidLiquidGlass / Backdrop
 

@@ -17,7 +17,7 @@ internal fun checkGaussianBlur() {
     check(IslandBackgroundStyle.fromStorage("liquid_glass") == IslandBackgroundStyle.LIQUID_GLASS)
     check(IslandBackgroundStyle.fromStorage("unknown") == IslandBackgroundStyle.CLASSIC)
     SwingUtilities.invokeAndWait {
-        blurPanel().use { panel ->
+        materialPanel().use { panel ->
             IslandGpuResources().use { resources ->
                 IslandGpuBackground(resources).use { background ->
                     checkForeground(background, panel)
@@ -28,7 +28,7 @@ internal fun checkGaussianBlur() {
     println("Gaussian backdrop settings, tint, border, playback fill and classic fallback checks passed")
 }
 
-internal fun blurPanel() = IslandPanel(object : PlaybackActions {
+internal fun materialPanel() = IslandPanel(object : PlaybackActions {
     override fun previous() {}
     override fun toggle() {}
     override fun next() {}

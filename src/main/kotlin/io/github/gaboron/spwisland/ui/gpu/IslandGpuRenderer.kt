@@ -51,6 +51,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
         "renderer" to rendererInfo,
         "awtCanvasGraphics" to AwtGraphicsDiagnostics.read(layer?.canvas?.graphicsConfiguration)
     )
+    val flowFailure get() = scene?.flowFailure
     val glassStatus get() = when {
         surface.island.settings.desktopBackdrop == IslandBackgroundStyle.GAUSSIAN_BLUR -> blur.status
         scene?.glassFailure != null -> GlassStatus("使用经典背景", scene?.glassFailure.orEmpty(), warning = true)

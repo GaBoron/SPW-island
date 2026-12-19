@@ -10,6 +10,7 @@ enum class PerformanceProfile(
     val detailedKaraoke: Boolean,
     val renderBackgroundProgress: Boolean,
     val renderDesktopBackdrop: Boolean,
+    val animateArtworkFlow: Boolean,
     val spectrumMode: SpectrumMode,
     val lyricLookAhead: Int,
     val maxBackdropFrameRate: Int,
@@ -26,7 +27,7 @@ enum class PerformanceProfile(
     val diagnosticStallTimeoutNs: Long,
     val performanceReportIntervalNs: Long
 ) {
-    STANDARD(120, true, true, true, true, SpectrumMode.LIVE,
+    STANDARD(120, true, true, true, true, animateArtworkFlow = true, spectrumMode = SpectrumMode.LIVE,
         lyricLookAhead = 3,
         maxBackdropFrameRate = 240,
         preciseFrameTiming = true,
@@ -41,7 +42,7 @@ enum class PerformanceProfile(
         diagnosticSampleIntervalNs = 1_000_000_000L,
         diagnosticStallTimeoutNs = 5_000_000_000L,
         performanceReportIntervalNs = 10_000_000_000L),
-    LOW(15, false, false, false, false, SpectrumMode.SYNTHETIC,
+    LOW(15, false, false, false, false, animateArtworkFlow = false, spectrumMode = SpectrumMode.SYNTHETIC,
         lyricLookAhead = 1,
         maxBackdropFrameRate = 15,
         preciseFrameTiming = false,
@@ -61,6 +62,13 @@ enum class PerformanceProfile(
 val IslandSettings.performance: PerformanceProfile
     get() = if (lowPerformance) PerformanceProfile.LOW else PerformanceProfile.STANDARD
 
-/** Both classic palettes work without a desktop backdrop, including in low-performance mode. */
+/** Only materials that actually sample the desktop should request a native surface. */
 internal val IslandSettings.desktopBackdrop: IslandBackgroundStyle?
-    get() = backgroundStyle.takeIf { performance.renderDesktopBackdrop && !it.isClassic }
+    get() = when (backgroundStyle) {
+        IslandBackgroundStyle.GAUSSIAN_BLUR, IslandBackgroundStyle.LIQUID_GLASS ->
+            backgroundStyle.takeIf { performance.renderDesktopBackdrop }
+        else -> null
+    }
+
+internal val IslandSettings.animateArtworkFlow: Boolean
+    get() = backgroundStyle == IslandBackgroundStyle.ARTWORK_FLOW && performance.animateArtworkFlow

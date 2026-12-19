@@ -31,7 +31,7 @@ internal fun checkWindowsBlur() {
         source = window()
         owner = window()
         popup = JWindow(source)
-        surface = IslandSurface(blurPanel())
+        surface = IslandSurface(materialPanel())
         renderer = IslandGpuRenderer(owner, surface) { errors.add(it) }
     }
     try {

@@ -14,6 +14,7 @@ internal class IslandGpuScene : AutoCloseable {
     private val background = IslandGpuBackground(resources)
     private val controls = IslandGpuControls(resources, lyrics)
     val glassFailure get() = background.glassFailure
+    val flowFailure get() = background.flowFailure
     val glassWaitingForCrop get() = background.waitingForCrop
 
     fun paint(canvas: Canvas, frame: IslandGpuFrame, hover: IslandHoverGeometry.Frame,

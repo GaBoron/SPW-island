@@ -8,17 +8,21 @@ import kotlin.math.roundToInt
 import kotlin.math.pow
 
 internal val IslandSettings.islandTheme: IslandTheme
-    get() = if (backgroundStyle == IslandBackgroundStyle.CLASSIC_LIGHT) IslandTheme.LIGHT else IslandTheme.DARK
+    get() = when (backgroundStyle) {
+        IslandBackgroundStyle.CLASSIC_LIGHT -> IslandTheme.LIGHT
+        IslandBackgroundStyle.ARTWORK_FLOW -> IslandTheme.FLOW
+        else -> IslandTheme.DARK
+    }
 
 /** Fixed colors are shared by the Swing and Skia paths and independent of the current cover. */
-internal enum class IslandTheme(val light: Boolean) {
-    DARK(false), LIGHT(true);
+internal enum class IslandTheme(val light: Boolean, val dim: Color, val translation: Color, val muted: Color) {
+    DARK(false, Color(126, 129, 138), Color(177, 182, 195), Color(165, 174, 192)),
+    LIGHT(true, Color(91, 96, 107), Color(68, 75, 90), Color(73, 82, 99)),
+    FLOW(false, Color(168, 176, 192), Color(211, 218, 233), Color(213, 220, 235));
 
     val background = if (light) Color(248, 249, 252) else Color(7, 8, 12)
     val border = if (light) Color(0, 0, 0, 42) else Color(255, 255, 255, 19)
     val foreground = if (light) Color(20, 23, 30) else Color.WHITE
-    val dim = if (light) Color(91, 96, 107) else Color(126, 129, 138)
-    val translation = if (light) Color(68, 75, 90) else Color(177, 182, 195)
     val outline = if (light) Color(255, 255, 255, 215) else Color(0, 0, 0, 200)
     val status = if (light) Color(70, 85, 103) else Color(115, 131, 149)
     val waiting = if (light) Color(39, 53, 72) else Color(190, 204, 221)
@@ -26,7 +30,6 @@ internal enum class IslandTheme(val light: Boolean) {
     val disabledButton = if (light) Color(128, 135, 148) else Color(110, 118, 132)
     val activeButton = if (light) Color(0, 87, 177) else Color(144, 196, 255)
     val track = if (light) Color(189, 194, 205) else Color(72, 77, 89)
-    val muted = if (light) Color(73, 82, 99) else Color(165, 174, 192)
     val info = LyricColors(muted, dim, null)
 }
 
@@ -48,6 +51,7 @@ internal data class IslandPalette(val theme: IslandTheme, val lyric: Color, val 
     }
 
     companion object {
+        private val FLOW_BACKGROUND = Color(31, 41, 67)
         private const val BACKGROUND_BRIGHTNESS = .11f
         private const val MAX_BACKGROUND_SATURATION = .65f
         private const val MAX_LYRIC_SATURATION = .42f
@@ -56,9 +60,11 @@ internal data class IslandPalette(val theme: IslandTheme, val lyric: Color, val 
 
         fun from(settings: IslandSettings, coverRgb: Int?): IslandPalette {
             val theme = settings.islandTheme
+            val flow = theme == IslandTheme.FLOW
             val cover = coverRgb?.let { Color(it) }
             val hsb = cover?.let { Color.RGBtoHSB(it.red, it.green, it.blue, null) }
             val background = when {
+                flow -> if (hsb == null) FLOW_BACKGROUND else Color.getHSBColor(hsb[0], hsb[1].coerceAtMost(.65f), .24f)
                 !settings.backgroundCoverColor || hsb == null -> theme.background
                 theme.light -> Color.getHSBColor(hsb[0], hsb[1] * .09f, .99f)
                 else -> Color.getHSBColor(hsb[0], hsb[1].coerceAtMost(MAX_BACKGROUND_SATURATION), BACKGROUND_BRIGHTNESS)
@@ -75,6 +81,7 @@ internal data class IslandPalette(val theme: IslandTheme, val lyric: Color, val 
             }
             // Test the least distinct lyric shade over the worst-case desktop for this palette.
             val outline = when {
+                flow -> true
                 theme.light -> contrast(theme.dim, composite(background, settings.opacity, 0)) < MIN_TRANSPARENT_CONTRAST
                 settings.lyricCoverColor && settings.backgroundCoverColor && cover != null -> {
                     val visible = composite(background, settings.opacity, 255)

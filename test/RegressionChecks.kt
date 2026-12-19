@@ -14,10 +14,15 @@ import io.github.gaboron.spwisland.ui.checkHoverIdle
 import io.github.gaboron.spwisland.ui.checkLyricPreparation
 import io.github.gaboron.spwisland.ui.checkWindowSpectrumCapture
 import io.github.gaboron.spwisland.ui.gpu.checkGaussianBlur
+import io.github.gaboron.spwisland.ui.gpu.checkArtworkFlow
 import io.github.gaboron.spwisland.ui.gpu.checkLineContrast
 
 object RegressionChecks {
     @JvmStatic fun main(args: Array<String>) {
+        if (args.contentEquals(arrayOf("--flow-gpu"))) {
+            checkArtworkFlow(gpu = true)
+            return
+        }
         if (args.contentEquals(arrayOf("--windows-blur"))) {
             io.github.gaboron.spwisland.ui.gpu.checkWindowsBlur()
             return
@@ -36,6 +41,7 @@ object RegressionChecks {
         checkQueueSelection()
         checkLineContrast()
         checkClassicLight()
+        checkArtworkFlow()
         checkGaussianBlur()
     }
 }
