@@ -6,13 +6,11 @@ import java.awt.geom.Path2D
 import java.awt.geom.Rectangle2D
 import java.awt.geom.RoundRectangle2D
 import io.github.gaboron.spwisland.core.PlaybackMode
-import javax.swing.Icon
 
 /** Matching filled transport symbols, independent of the selected font. */
-enum class PlaybackIcon : Icon {
+enum class PlaybackIcon {
     PREVIOUS, PLAY, PAUSE, NEXT, SEQUENTIAL, REPEAT_ALL, REPEAT_ONE, SHUFFLE, QUEUE;
 
-    /** The same filled geometry is used by Swing and Skia, including the stroked mode symbols. */
     val shape: Shape by lazy {
         val path = Path2D.Float()
         fun polygon(vararg points: Double) {
@@ -79,16 +77,5 @@ enum class PlaybackIcon : Icon {
             PlaybackMode.REPEAT_ONE -> REPEAT_ONE
             PlaybackMode.SHUFFLE -> SHUFFLE
         }
-    }
-    override fun getIconWidth() = 18
-    override fun getIconHeight() = 18
-    override fun paintIcon(c: Component, graphics: Graphics, x: Int, y: Int) {
-        val g = graphics.create() as Graphics2D
-        try {
-            g.translate(x, y)
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-            g.color = c.foreground
-            g.fill(shape)
-        } finally { g.dispose() }
     }
 }

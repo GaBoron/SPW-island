@@ -93,7 +93,7 @@ internal fun checkQueueInteraction() {
         }
         frame()
         val buttons = panel.components.filterIsInstance<JButton>().filter { it.isVisible }.sortedBy { it.x }
-        check(buttons.map { it.icon } == listOf(PlaybackIcon.SHUFFLE, PlaybackIcon.PREVIOUS,
+        check(panel.gpuFrame().controls.map { it.icon } == listOf(PlaybackIcon.SHUFFLE, PlaybackIcon.PREVIOUS,
             PlaybackIcon.PAUSE, PlaybackIcon.NEXT, PlaybackIcon.QUEUE))
         check(visibility.isEmpty())
         val button = buttons.last()
@@ -108,7 +108,7 @@ internal fun checkQueueInteraction() {
             previous = left
             check(state.retainsHover(start + button.width / 2 + state.main.x, button.y + 12, 18))
             if (i in listOf(7, 35, 43, 54, 77)) {
-                checkControlRenderers(panel) { pixel ->
+                checkControlPixels(panel) { pixel ->
                     check(pixel(button.x + 20, button.y + 12) ushr 24 > 0)
                 }
             }
@@ -119,7 +119,7 @@ internal fun checkQueueInteraction() {
         val point = Point(list.x + 56, list.y + 76)
         val target = SwingUtilities.getDeepestComponentAt(panel, point.x, point.y)
         check(target is QueuePanel)
-        checkControlRenderers(panel) { pixel ->
+        checkControlPixels(panel) { pixel ->
             check(pixel(list.x - 5, point.y) ushr 24 == 0)
             check(pixel(list.x + 24, point.y) and 255 > 190) // Current row marker
             check((list.x + 40..list.x + 100).any { x -> (point.y - 6..point.y + 6).any { y ->
@@ -130,7 +130,7 @@ internal fun checkQueueInteraction() {
         val original = panel.settings
         panel.settings = original.copy(backgroundStyle = IslandBackgroundStyle.CLASSIC_LIGHT)
         frame()
-        checkControlRenderers(panel) { pixel ->
+        checkControlPixels(panel) { pixel ->
             check((pixel(list.x + 24, point.y) ushr 16 and 255) < 80)
             check((pixel(list.x + 35, point.y) ushr 16 and 255) > 180)
         }

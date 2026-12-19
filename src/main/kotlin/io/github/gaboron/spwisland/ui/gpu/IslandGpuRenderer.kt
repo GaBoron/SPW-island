@@ -13,15 +13,28 @@ import io.github.gaboron.spwisland.core.IslandBackgroundStyle
 import io.github.gaboron.spwisland.core.GlassStatus
 import io.github.gaboron.spwisland.core.desktopBackdrop
 import io.github.gaboron.spwisland.ui.IslandSurface
+import org.jetbrains.skia.Canvas
 import org.jetbrains.skiko.*
 import javax.swing.SwingUtilities
 import java.awt.Window
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
+import java.awt.geom.AffineTransform
+
+/** A hidden frame still clears the previous image without sampling the desktop or preparing lyrics. */
+internal inline fun IslandSurface.drawOverlay(canvas: Canvas, scale: AffineTransform, content: () -> Unit) {
+    canvas.clear(0)
+    if (!hoverPose.fullyHidden) canvas.scoped {
+        canvas.scale(scale.scaleX.toFloat(), scale.scaleY.toFloat())
+        canvas.translate(island.x.toFloat(), island.y.toFloat())
+        content()
+    }
+}
 
 /** Owns the native GPU layer, bounded vector cache and input bridge for one overlay. */
 internal class IslandGpuRenderer(private val owner: Window, private val surface: IslandSurface,
-                                  private val report: (Throwable) -> Unit) : AutoCloseable {
+                                  private val report: (Throwable) -> Unit,
+                                  private val stop: (Throwable) -> Unit) : AutoCloseable {
     private var scene: IslandGpuScene? = null
     private var presentation: GlassPresentationTiming? = null
     private var layer: SkiaLayer? = null
@@ -32,24 +45,18 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
     private var inputSuppressed = false
     private var textureImport: WindowsGpuTextureImport? = null
     private val requiredRenderApi = GraphicsApi.DIRECT3D
-    private val requestedMode = System.getProperty("spw.island.renderer", "auto")
-    private var failed = requestedMode == "software"
     @Volatile var frames = 0L
         private set
     var cropRequests = 0L
         private set
     val active get() = layer != null
-    val fallbackRendering get() = failed
-    val rendererInfo get() = layer?.renderInfo ?: "Java2D 兼容绘制"
     fun diagnosticState(): Map<String, Any?> = mapOf(
         "requestedBackend" to requiredRenderApi,
-        "requestedMode" to requestedMode,
         "vsync" to layer?.properties?.isVsyncEnabled,
-        "actualBackend" to (layer?.renderApi?.name ?: "Java2D"),
-        "lyricMotion" to (scene?.motionBackend ?: "jvm"),
-        "gpuActive" to active, "compatibilityMode" to failed,
+        "actualBackend" to layer?.renderApi?.name,
+        "gpuActive" to active,
         "layerDisplayable" to layer?.isDisplayable, "layerShowing" to layer?.isShowing,
-        "renderer" to rendererInfo,
+        "renderer" to layer?.renderInfo,
         "awtCanvasGraphics" to AwtGraphicsDiagnostics.read(layer?.canvas?.graphicsConfiguration)
     )
     val flowFailure get() = scene?.flowFailure
@@ -73,7 +80,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
     init { owner.addComponentListener(visibility) }
 
     fun install() {
-        if (failed || layer != null || !owner.isDisplayable) return
+        if (layer != null || !owner.isDisplayable) return
         try {
             SkikoRuntime.load()
             val painter = IslandGpuScene().also { scene = it }
@@ -95,11 +102,8 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                         val paint = {
                             IslandLog.guard("IslandGpuRenderer", "SkikoRenderDelegate.callback_failed") {
                                 checkRenderApi(created)
-                                canvas.clear(0)
                                 val scale = owner.graphicsConfiguration.defaultTransform
-                                if (!surface.hoverPose.fullyHidden) canvas.scoped {
-                                    canvas.scale(scale.scaleX.toFloat(), scale.scaleY.toFloat())
-                                    canvas.translate(surface.island.x.toFloat(), surface.island.y.toFloat())
+                                surface.drawOverlay(canvas, scale) {
                                     val frame = surface.island.gpuFrame(blur.active)
                                     val sample = backdrop?.sample(surface.island.x, surface.island.y,
                                         scale.scaleX.toFloat(), scale.scaleY.toFloat())
@@ -116,13 +120,12 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                         IslandLog.failure("IslandGpuRenderer", "caught.error", error);
                         SwingUtilities.invokeLater {
                             IslandLog.guard("IslandGpuRenderer", "invokeLater.callback_failed") {
-                                if (layer === created) fallback(error)
+                                if (layer === created) stop(error)
                             }
                         }
                     }
                 }
             }
-            surface.island.releaseBuffers(); surface.island.gpuDrawing = true
             surface.gpuRedraw = ::draw
             surface.add(created); surface.setComponentZOrder(created, 0)
             IslandLog.attempt("rendering", "layer_sample.failed", ::diagnosticState)
@@ -133,7 +136,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
             nativeInput = WindowsGpuInput(owner)
             input = IslandGpuInput(nativeInput?.component ?: created.canvas, surface, ::draw)
         } catch (error: Throwable) {
-            IslandLog.failure("IslandGpuRenderer", "caught.error", error); fallback(error) }
+            IslandLog.failure("IslandGpuRenderer", "caught.error", error); stop(error) }
     }
 
     private fun checkRenderApi(current: SkiaLayer) {
@@ -176,7 +179,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                                 surface.island.settings.desktopBackdrop == IslandBackgroundStyle.LIQUID_GLASS)
                                 current.needRender()
                         } catch (error: Throwable) {
-                            IslandLog.failure("IslandGpuRenderer", "caught.error", error); fallback(error) }
+                            IslandLog.failure("IslandGpuRenderer", "caught.error", error); stop(error) }
                     }.also {
                         presentation?.resetInterval()
                         backdrop = it
@@ -207,21 +210,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                 current.needRender()
             }
         } catch (error: Throwable) {
-            IslandLog.failure("IslandGpuRenderer", "caught.error", error); fallback(error) }
-    }
-
-    private fun fallback(error: Throwable) {
-        if (failed) return
-        failed = true
-        IslandLog.event("rendering", "compatibility.enabled", mapOf(
-            "requestedBackend" to requiredRenderApi,
-            "actualBackend" to layer?.renderApi
-        ))
-        release()
-        surface.island.prepareBuffers(owner.graphicsConfiguration.defaultTransform)
-        surface.revalidate()
-        surface.repaint()
-        report(IllegalStateException("词岛 GPU 绘制不可用，已切换兼容绘制", error))
+            IslandLog.failure("IslandGpuRenderer", "caught.error", error); stop(error) }
     }
 
     fun release() {
@@ -234,7 +223,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
         input?.close(); input = null
         nativeInput?.close(); nativeInput = null
         val previous = layer
-        layer = null; surface.gpuRedraw = null; surface.island.gpuDrawing = false
+        layer = null; surface.gpuRedraw = null
         previous?.let { if (it.isDisplayable && it.parent != null) surface.remove(it)
             else { if (it.parent != null) surface.remove(it); it.detach() } }
         presentation?.close()

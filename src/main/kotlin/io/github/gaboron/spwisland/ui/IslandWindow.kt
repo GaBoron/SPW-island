@@ -50,7 +50,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
     }
     private val panel = IslandPanel(actions, report)
     private val surface = IslandSurface(panel, constructedAtNs)
-    private val renderer = IslandGpuRenderer(window, surface, report)
+    private val renderer = IslandGpuRenderer(window, surface, report, ::stopRendering)
     private val hoverVisibility = IslandHoverVisibility()
     private val spectrumCapture = setSpectrumEnabled?.let(::WindowSpectrumCapture)
     private val expandedMotion = IslandExpandedMotion()
@@ -60,7 +60,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             surface.hoverPose.reveal < .01, fullscreen, nativeAvailable,
             IslandLog.attempt("IslandWindow", "overlayGraphicsConfiguration.attempt2") { MouseInfo.getPointerInfo() != null }.getOrDefault(false),
             spectrumFallback(), spectrumStatus(),
-            renderer.active, renderer.fallbackRendering, renderer.glassStatus, renderer.flowFailure)
+            renderer.active, renderingStopped, renderer.glassStatus, renderer.flowFailure)
     }
     private var settings = store.read()
     private var nativeAvailable = true
@@ -95,12 +95,12 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
     private var dragOrigin: Point? = null
     private var dragging = false
     private var placementAnchor = settings.positionAnchor ?: IslandAnchor.TOP_CENTER
-    private val frameClock = IslandFrameClock()
+    private var renderingStopped = false
     private val diagnostics = WindowDiagnostics()
     private var frameInterval by surface::frameBudgetNs
     private val tickLatency = DiagnosticLatency("frame.tick")
     private val queueLatency = DiagnosticLatency("frame.edt.queue")
-    private val frameScheduler = IslandFrameScheduler(dispatch = ::dispatchFrame)
+    private lateinit var frameScheduler: IslandFrameScheduler
 
     init {
         check(SwingUtilities.isEventDispatchThread())
@@ -185,10 +185,15 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         })
         // Allocate a native peer while hidden, so full-screen checks also work before first show.
         IslandLog.timed("window.peer.create") { window.addNotify() }
-        IslandLog.timed("window.renderer.install") { if (settings.enabled) renderer.install() }
         try { IslandLog.timed("window.tray.install") { if (active()) menu.installTray() } } catch (error: Exception) {
             IslandLog.failure("IslandWindow", "caught.error", error); report(error) }
-        IslandLog.timed("window.first_tick") { refreshFrame() }
+        try {
+            frameScheduler = IslandFrameScheduler(::stopRendering, ::dispatchFrame)
+            IslandLog.timed("window.renderer.install") { if (settings.enabled) renderer.install() }
+            IslandLog.timed("window.first_tick") { refreshFrame() }
+        } catch (error: Throwable) {
+            stopRendering(error)
+        }
     }
     fun reload() {
         if (closed) return
@@ -200,19 +205,33 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         refreshFrame()
     }
     fun about() = menu.about()
-    internal val presentedFrames: Long get() = renderer.frames + surface.presentedFrames
+    private fun stopRendering(error: Throwable) {
+        if (closed || renderingStopped) return
+        renderingStopped = true
+        IslandLog.failure("window", "rendering.stopped", error)
+        if (::frameScheduler.isInitialized) frameScheduler.close()
+        window.isVisible = false
+        IslandLog.attempt("window", "rendering.system_ui_stop_failed") { systemUi?.close() }
+        IslandLog.attempt("window", "rendering.spectrum_stop_failed") { spectrumCapture?.stop() }
+        IslandLog.attempt("window", "rendering.input_stop_failed") { panel.cancelInteractions() }
+        IslandLog.attempt("window", "rendering.release_failed") { renderer.release() }
+        surface.pauseFrameDiagnostics()
+        diagnostics.close()
+        report(IllegalStateException("词岛绘制已停止，请检查原生引擎和 Direct3D 后重启插件", error))
+    }
 
     private fun refreshFrame() {
+        if (renderingStopped) return
         tick()
         scheduleNextFrame()
     }
 
     private fun wakeForInput() {
-        if (closed || !active() || !settings.performance.preciseFrameTiming ||
-            frameInterval != IslandFrameClock.PAUSED_INTERVAL_NS) return
+        if (closed || renderingStopped || !active() || !settings.performance.preciseFrameTiming ||
+            frameInterval != IslandFrameScheduler.PAUSED_INTERVAL_NS) return
         // Replace the outstanding idle wait. Dispatch after this event has updated the gesture.
         frameInterval = displayFrameInterval(window.graphicsConfiguration.device, settings.performance)
-        frameScheduler.schedule(0L, highResolution = false)
+        frameScheduler.schedule(lastFrame, 0L, precise = false)
     }
 
     private fun tick() {
@@ -227,7 +246,6 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         // Local optimistic edits must take effect even before the next host notification.
         settings = store.read()
         val now = System.nanoTime()
-        frameClock.frameStarted(now)
         val controlsBlocked = menu.aboutVisible
         val dt = ((now - lastFrame) / 1_000_000_000.0).coerceIn(0.0, .1)
         lastFrame = now
@@ -264,7 +282,6 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             // Avoid changing the native bounds or painting while the transparent peer is hidden.
             if (window.isVisible) window.isVisible = false
             if (!settings.enabled && !buffersReleased) {
-                panel.releaseBuffers()
                 renderer.release()
                 canvasWidth = 0; canvasHeight = 0
                 buffersReleased = true
@@ -300,6 +317,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         buffersReleased = false
         panel.settings = settings; panel.snapshot = snap
         renderer.install()
+        if (renderingStopped) return
         val levels = if (!snap.playing || !settings.sideContent.showsSpectrum) FloatArray(4)
             else when (performance.spectrumMode) {
                 SpectrumMode.LIVE -> if (spectrumFallback()) SyntheticSpectrum.levels(snap.positionMs) else spectrum()
@@ -382,12 +400,8 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             settings.fontSize * 4 + ControlIsland.EXTENT + 60)
         val canvasPadding = IslandHoverGeometry.padding(maxOf(settings.maxWidth, currentWidth), targetCanvasHeight, settings.notch)
         // Only the native window needs to keep its historical size for stable placement.
-        surface.renderCapacity.setSize(
-            maxOf(settings.maxWidth + canvasPadding.left + canvasPadding.right, presentationBounds.width),
-            maxOf(targetCanvasHeight + canvasPadding.top + canvasPadding.bottom, presentationBounds.height)
-        )
-        canvasWidth = maxOf(canvasWidth, surface.renderCapacity.width)
-        canvasHeight = maxOf(canvasHeight, surface.renderCapacity.height)
+        canvasWidth = maxOf(canvasWidth, settings.maxWidth + canvasPadding.left + canvasPadding.right, presentationBounds.width)
+        canvasHeight = maxOf(canvasHeight, targetCanvasHeight + canvasPadding.top + canvasPadding.bottom, presentationBounds.height)
         val preferredCanvas = IslandPlacement.bounds(screen, IslandPlacement.anchorPoint(presentationBounds, placementAnchor),
             canvasWidth, canvasHeight, placementAnchor)
         val bounds = IslandPlacement.stableCanvasBounds(screen, presentationBounds, preferredCanvas, window.bounds)
@@ -396,7 +410,6 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         if (resized) window.validate()
         surface.setSize(bounds.width, bounds.height)
         panel.setBounds(islandBounds.x - bounds.x, islandBounds.y - bounds.y, islandBounds.width, islandBounds.height)
-        panel.prepareBuffers(window.graphicsConfiguration.defaultTransform)
         panel.hoverSettled = surface.hoverPose.fullyShown
         panel.updateProgressTransition(dt)
         panel.doLayout()
@@ -423,8 +436,8 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             catch (error: Exception) {
                 IslandLog.failure("IslandWindow", "caught.error", error); nativeAvailable = false; report(error) }
         }
-        if (renderer.active) renderer.draw()
-        else surface.repaint()
+        renderer.draw()
+        if (renderingStopped) return
         sampleWindow(snap, when {
             systemHidden != null -> systemHidden
             playerHidden -> "host_player_foreground"
@@ -438,16 +451,16 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             press != null || panel.draggingControl || !performance.animateLayout -> displayInterval
             hoverVisibility.animating || panel.controlsAnimating || panel.progressAnimating -> displayInterval
             !snap.playing && panel.transition >= 1 && width == desired.width.toDouble() && height == desired.height.toDouble() ->
-                maxOf(displayInterval, IslandFrameClock.PAUSED_INTERVAL_NS)
+                maxOf(displayInterval, IslandFrameScheduler.PAUSED_INTERVAL_NS)
             else -> displayInterval
         }
     }
 
     private fun displayFrameInterval(device: GraphicsDevice, profile: PerformanceProfile): Long =
-        frameClock.interval(device, profile, desktopBackdrop = renderer.active && settings.desktopBackdrop != null)
+        frameScheduler.interval(device, profile, desktopBackdrop = renderer.active && settings.desktopBackdrop != null)
 
     private fun sampleWindow(snapshot: PlaybackSnapshot, reason: String, pointerValid: Boolean? = null) {
-        diagnostics.sample(window, reason, settings.performance, presentedFrames, renderer.cropRequests,
+        diagnostics.sample(window, reason, settings.performance, renderer.frames, renderer.cropRequests,
             renderer::diagnosticState, nativeAvailable,
             topmostAvailable, pointerValid, details = { diagnosticState(snapshot) })
     }
@@ -464,7 +477,6 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
                 "autoHideOnHover" to settings.autoHideOnHover, "lowPerformance" to settings.lowPerformance),
             "contentBounds" to listOf(panel.x, panel.y, panel.width, panel.height),
             "hoverReveal" to surface.hoverPose.reveal,
-            "frameQueue" to if (frameScheduler.nativeActive) "native" else "jvm",
             "screen" to window.graphicsConfiguration.device.iDstring,
             "screenScale" to listOf(scale.scaleX, scale.scaleY)
         )
@@ -472,9 +484,8 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
 
     /** Keep one outstanding frame and avoid adding rendering time to the target interval. */
     private fun scheduleNextFrame() {
-        if (closed || !active()) return
-        val precise = surface.preciseFrameTiming
-        frameScheduler.schedule(frameClock.delay(frameInterval, precise), precise)
+        if (closed || renderingStopped || !active()) return
+        frameScheduler.schedule(lastFrame, frameInterval, surface.preciseFrameTiming)
     }
 
     private fun dispatchFrame(submitted: Long) {
@@ -486,6 +497,8 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
                 frameFailed = false
                 IslandLog.event("window", "frame_tick.recovered")
             }
+        } catch (error: LinkageError) {
+            stopRendering(error)
         } catch (error: Throwable) {
             IslandLog.failure("IslandWindow", "frame_tick.failed", error)
             frameFailed = true
@@ -533,10 +546,15 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
                 IslandLog.attempt("window", "release.report_failed") { report(error) }
             }
         }
-        release("scheduler") { frameScheduler.close() }
+        if (::frameScheduler.isInitialized) release("scheduler") { frameScheduler.close() }
         release("spectrum") { spectrumCapture?.stop() }
-        release("systemUi") { systemUi?.close() }
-        release("metrics") { tickLatency.close(); queueLatency.close(); surface.closeDiagnostics(); diagnostics.close() }
+        if (!renderingStopped) release("systemUi") { systemUi?.close() }
+        release("metrics") {
+            tickLatency.close()
+            queueLatency.close()
+            surface.closeDiagnostics()
+            if (!renderingStopped) diagnostics.close()
+        }
         release("renderer") { renderer.close() }
         release("panel") { panel.close() }
         release("menu") { menu.close() }

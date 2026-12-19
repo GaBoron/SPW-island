@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include <windows.h>
 #include <jni.h>
+#include <algorithm>
 #include <chrono>
 #include <new>
 
@@ -20,6 +21,9 @@ class FrameQueue {
     SRWLOCK lock = SRWLOCK_INIT;
     Request latest{};
     HANDLE timer = nullptr; // Only the consumer touches the high-resolution timer.
+    // Producer only. Wrap like System.nanoTime() when comparing timestamps.
+    unsigned long long deadlineNs = 0;
+    jlong pacedInterval = 0;
 
     void releaseTimer() noexcept {
         if (timer) CloseHandle(timer);
@@ -34,16 +38,27 @@ public:
         if (changed) CloseHandle(changed);
     }
 
-    void replace(jlong ticket, jlong delayNs, bool precise) noexcept {
+    jlong replace(jlong ticket, jlong started, jlong now, jlong interval, bool precise) noexcept {
+        // Preserve phase across small dispatch delays. A stall or change of
+        // cadence rebases on this frame, avoiding bursts of catch-up ticks.
+        jlong delayNs = 0;
+        if (interval > 0) {
+            const jlong late = static_cast<jlong>(started - deadlineNs);
+            const bool keep = precise && pacedInterval == interval && late >= 0 && late <= interval / 4;
+            deadlineNs = (keep ? deadlineNs : static_cast<unsigned long long>(started)) + interval;
+            pacedInterval = precise ? interval : 0;
+            delayNs = std::max<jlong>(1'000'000, static_cast<jlong>(deadlineNs - now));
+        }
         const Request request{ticket, Clock::now() + nanoseconds(delayNs), precise};
         AcquireSRWLockExclusive(&lock);
         latest = request;
         SetEvent(changed);
         ReleaseSRWLockExclusive(&lock);
+        return delayNs;
     }
 
     // Positive tickets are delivered once. Zero stops the worker, negative
-    // values switch the scheduler to its JVM fallback on a Windows API error.
+    // values signal a Windows API error to the owner.
     jlong await() noexcept {
         for (;;) {
             if (WaitForSingleObject(changed, INFINITE) != WAIT_OBJECT_0) return -1;
@@ -95,10 +110,10 @@ Java_io_github_gaboron_spwisland_platform_WindowsFrameQueue_create(JNIEnv*, jobj
     return reinterpret_cast<jlong>(queue);
 }
 
-extern "C" JNIEXPORT void JNICALL
+extern "C" JNIEXPORT jlong JNICALL
 Java_io_github_gaboron_spwisland_platform_WindowsFrameQueue_replace(
-        JNIEnv*, jobject, jlong handle, jlong ticket, jlong delayNs, jboolean precise) {
-    reinterpret_cast<FrameQueue*>(handle)->replace(ticket, delayNs, precise == JNI_TRUE);
+        JNIEnv*, jobject, jlong handle, jlong ticket, jlong started, jlong now, jlong interval, jboolean precise) {
+    return reinterpret_cast<FrameQueue*>(handle)->replace(ticket, started, now, interval, precise == JNI_TRUE);
 }
 
 extern "C" JNIEXPORT jlong JNICALL

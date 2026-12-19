@@ -9,16 +9,9 @@ import java.awt.Color
 import java.awt.geom.Rectangle2D
 
 /** Draws cached native glyph paths directly, sharing the existing timing and font shaping. */
-internal class IslandGpuLyrics(
-    private val resources: IslandGpuResources,
-    private val motion: Lazy<LyricMotionBatch> = lazy { LyricMotionBatch() }
-) {
+internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
     val adaptiveContrast = IslandLyricContrast()
-    val motionBackend get() = when {
-        !motion.isInitialized() -> "unused"
-        motion.value.nativeActive -> "native"
-        else -> "jvm"
-    }
+    private val motion by lazy { LyricMotionBatch() }
 
     fun rows(canvas: Canvas, frame: IslandGpuFrame, width: Float, height: Float, inset: Float) {
         IslandLyricPresentation.rows(frame.lyrics, frame.previousLyrics, height, frame.transition, frame.settings.fontSize).forEach { pose ->
@@ -87,7 +80,7 @@ internal class IslandGpuLyrics(
     private fun words(canvas: Canvas, shaped: ShapedText, words: List<Word>, geometry: List<WordGeometry.Cell>,
                       time: Long, size: Float, colors: LyricColors, alpha: Float,
                       longTones: LongToneAnalysis?, adaptive: Boolean) {
-        val poses = motion.value
+        val poses = motion
         poses.sample(words, geometry, longTones?.forWords(words), time)
         var index = 0
         for ((wordIndex, word) in words.withIndex()) {

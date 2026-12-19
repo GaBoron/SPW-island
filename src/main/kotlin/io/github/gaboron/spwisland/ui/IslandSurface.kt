@@ -12,16 +12,13 @@ import io.github.gaboron.spwisland.platform.WindowsFramePower
 
 /** Stable translucent backing surface; animation changes the child silhouette, not the native bitmap. */
 class IslandSurface(val island: IslandPanel, private val constructedAtNs: Long = System.nanoTime()) : JPanel(null) {
-    var presentedFrames = 0L
-        private set
     internal var hoverPose = IslandHoverMotion.Pose.SHOWN
-    internal val renderCapacity = Dimension()
     internal var gpuRedraw: (() -> Unit)? = null
     @Volatile internal var frameBudgetNs = 16_666_666L
     private val framePower = WindowsFramePower()
     internal val preciseFrameTiming: Boolean
         get() = island.settings.performance.preciseFrameTiming && !hoverPose.fullyHidden &&
-            frameBudgetNs < IslandFrameClock.PAUSED_INTERVAL_NS
+            frameBudgetNs < IslandFrameScheduler.PAUSED_INTERVAL_NS
 
     internal fun <T> duringFrame(work: () -> T): T =
         if (preciseFrameTiming) framePower.duringFrame(island.settings.performance, work) else work()
@@ -63,26 +60,10 @@ class IslandSurface(val island: IslandPanel, private val constructedAtNs: Long =
     internal fun hoverFrame(): IslandHoverGeometry.Frame = island.frame(hoverPose)
 
     override fun paintChildren(graphics: Graphics) {
-        // paintComponent clears Java2D. The GPU gets its final clear directly from the window tick.
-        if (hoverPose.fullyHidden) return
-        gpuRedraw?.let { it(); return }
-        val started = System.nanoTime()
-        val g = graphics.create() as Graphics2D
-        try {
-            g.translate(island.x.toDouble(), island.y.toDouble())
-            duringFrame { island.paintPresentation(g, hoverFrame()) }
-            presentedFrames++
-            frameProduced(started, "Java2D")
-        } finally { g.dispose() }
+        // Skia owns the pixels. Swing children only supply layout and hit targets.
+        if (!hoverPose.fullyHidden) gpuRedraw?.invoke()
     }
-    override fun paintComponent(graphics: Graphics) {
-        if (gpuRedraw != null) return
-        val g = graphics.create() as Graphics2D
-        try {
-            g.composite = AlphaComposite.Clear
-            g.fillRect(0, 0, width, height)
-        } finally { g.dispose() }
-    }
+
     fun inputRegion(): Shape {
         val shape = hoverFrame().shape
         val edge = BasicStroke(2f).createStrokedShape(shape)

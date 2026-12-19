@@ -3,6 +3,10 @@ package io.github.gaboron.spwisland.ui
 
 import io.github.gaboron.spwisland.core.IslandSettings
 import io.github.gaboron.spwisland.core.performance
+import io.github.gaboron.spwisland.ui.gpu.IslandGpuScene
+import io.github.gaboron.spwisland.ui.gpu.drawOverlay
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.Surface
 import java.awt.Point
 import java.awt.Rectangle
 import java.awt.geom.AffineTransform
@@ -55,8 +59,11 @@ private fun checkTransparentFrames() {
         panel.setSize(280, 58)
         val surface = IslandSurface(panel)
         surface.setSize(panel.size)
-        val image = BufferedImage(280, 58, BufferedImage.TYPE_INT_ARGB_PRE)
-        val graphics = image.createGraphics()
+        val graphics = BufferedImage(280, 58, BufferedImage.TYPE_INT_ARGB_PRE).createGraphics()
+        val target = Surface.makeRasterN32Premul(280, 58)
+        val scene = IslandGpuScene()
+        val pixels = Bitmap().apply { check(allocN32Pixels(280, 58)) }
+        val scale = AffineTransform()
         val hover = IslandHoverVisibility()
         val pointer = Point(140, 29)
         val region = panel.bounds
@@ -66,14 +73,17 @@ private fun checkTransparentFrames() {
         fun render(point: Point?) {
             surface.hoverPose = hover.update(true, point, region, 1.0 / 60, false, false)
             capture.update(settings, true, surface.hoverPose, now)
-            surface.paint(graphics)
+            surface.drawOverlay(target.canvas, scale) {
+                check(!surface.hoverPose.fullyHidden)
+                scene.paint(target.canvas, panel.gpuFrame(), surface.hoverFrame())
+            }
             now += 1_000_000_000L / 60
         }
         try {
             render(null)
-            check(image.getRGB(140, 29) ushr 24 > 0)
+            check(target.readPixels(pixels, 0, 0) && pixels.getColor(140, 29) ushr 24 > 0)
             repeat(30) { render(pointer) }
-            check(image.getRGB(0, 0, 280, 58, null, 0, 280).all { it == 0 })
+            check(target.readPixels(pixels, 0, 0) && checkNotNull(pixels.readPixels()).all { it == 0.toByte() })
             var redraws = 0
             surface.gpuRedraw = { redraws++ }
             repeat(60) {
@@ -84,38 +94,17 @@ private fun checkTransparentFrames() {
             }
             check(redraws == 0 && audio == listOf(true, false))
             render(null)
+            surface.paint(graphics)
             check(redraws == 1 && surface.hoverPose.reveal == 0.0)
             surface.gpuRedraw = null
             repeat(42) { render(null) }
-            check(image.getRGB(140, 29) ushr 24 > 0 && audio.last())
-            checkMaskCapacity(surface)
+            check(target.readPixels(pixels, 0, 0) && pixels.getColor(140, 29) ushr 24 > 0 && audio.last())
         } finally {
+            pixels.close()
+            scene.close()
+            target.close()
             graphics.dispose()
             surface.closeDiagnostics()
         }
     }
-}
-
-private fun checkMaskCapacity(surface: IslandSurface) {
-    val mask = IslandAlphaMask()
-    val normal = AffineTransform()
-    val high = AffineTransform.getScaleInstance(2.0, 2.0)
-    fun prepare(second: Long, height: Int, scale: AffineTransform = normal): Long {
-        surface.renderCapacity.setSize(696, height)
-        mask.prepare(surface.island, scale, second * 1_000_000_000L)
-        return mask.capacityPixels
-    }
-    // The native parent keeps its peak even when the lyric returns to one line.
-    surface.setSize(696, 600)
-    val peak = prepare(0, 600, high)
-    check(peak == 1408L * 1216)
-    check(prepare(1, 250) == peak)
-    check(prepare(59, 600, high) == peak)
-    check(prepare(61, 250) == peak)
-    check(prepare(120, 350) == peak)
-    check(prepare(121, 250) == 704L * 384)
-    check(prepare(200, 250) == 704L * 384)
-    check(prepare(201, 600, high) == peak)
-    mask.release()
-    check(mask.capacityPixels == 0L)
 }

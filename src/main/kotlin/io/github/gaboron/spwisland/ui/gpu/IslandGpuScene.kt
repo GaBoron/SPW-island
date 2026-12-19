@@ -13,7 +13,6 @@ internal class IslandGpuScene : AutoCloseable {
     private val sides = IslandGpuSides(resources)
     private val background = IslandGpuBackground(resources)
     private val controls = IslandGpuControls(resources, lyrics)
-    val motionBackend get() = lyrics.motionBackend
     val glassFailure get() = background.glassFailure
     val flowFailure get() = background.flowFailure
     val glassWaitingForCrop get() = background.waitingForCrop

@@ -32,7 +32,7 @@ internal fun checkWindowsBlur() {
         owner = window()
         popup = JWindow(source)
         surface = IslandSurface(materialPanel())
-        renderer = IslandGpuRenderer(owner, surface) { errors.add(it) }
+        renderer = IslandGpuRenderer(owner, surface, { errors.add(it) }) { errors.add(it) }
     }
     try {
         SwingUtilities.invokeAndWait {

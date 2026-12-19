@@ -19,8 +19,6 @@ interface PlaybackActions {
 }
 
 class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> Unit = {}) : JPanel(null), AutoCloseable {
-    private val alphaMask = IslandAlphaMask()
-    private val expandedContent = IslandExpandedContentTransition()
     private val backgroundProgress = IslandProgressTransition()
     private val volumeFeedback = IslandVolumeFeedback(actions::adjustVolume, actions::setVolume)
     private val lyricLayouts = IslandLyricsLayout.Cache()
@@ -47,15 +45,6 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
 
     override fun contains(x: Int, y: Int) = super.contains(x, y) && frame().shape.contains(x.toDouble(), y.toDouble())
 
-    override fun paint(graphics: Graphics) = paintPresentation(graphics as Graphics2D, frame())
-
-    internal fun paintPresentation(target: Graphics2D, frame: IslandHoverGeometry.Frame) {
-        alphaMask.paint(target, this, frame,
-            drawBackground = { paintBackground(it, frame) },
-            drawContent = { paintContent(it, frame.lyrics) }
-        )
-    }
-    internal var gpuDrawing = false
     var settings = IslandSettings()
     var anchor = IslandAnchor.TOP_CENTER
     var snapshot = PlaybackSnapshot(null, null, 0, false, PlaybackStatus.IDLE)
@@ -116,7 +105,9 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
     private fun volumeInteractive() = controlsInteractive && settings.enabled && settings.scrollVolume &&
         !settings.clickThrough && !settings.autoHideOnHover
 
-    private fun control(label: String, glyph: Icon, clicked: () -> Unit) = JButton(glyph).apply {
+    private class PlaybackButton(var glyph: PlaybackIcon) : JButton()
+
+    private fun control(label: String, glyph: PlaybackIcon, clicked: () -> Unit) = PlaybackButton(glyph).apply {
         toolTipText = label; accessibleContext.accessibleName = label
         isFocusable = false; isContentAreaFilled = false; isBorderPainted = false
         margin = Insets(0, 0, 0, 0)
@@ -137,14 +128,6 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
         lyricsPreparation.update(snapshot, settings)
     }
 
-    internal fun prepareBuffers(scale: java.awt.geom.AffineTransform) {
-        if (gpuDrawing) return
-        alphaMask.prepare(this, scale)
-        if (settings.performance.animateLayout) expandedContent.prepare(scale)
-    }
-
-    internal fun releaseBuffers() { alphaMask.release(); expandedContent.release() }
-
     internal fun cancelInteractions() {
         progress.cancelGesture()
         volumeFeedback.reset()
@@ -159,7 +142,7 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
     internal fun gpuFrame(nativeBlur: Boolean = false): IslandGpuFrame {
         val animation = if (settings.performance.animateLayout) transition else 1.0
         val controls = if ((controlIsland?.opacity ?: 0f) > 0f) playbackControls.map {
-            IslandGpuFrame.Control(it.bounds, it.icon as PlaybackIcon, it.foreground.rgb,
+            IslandGpuFrame.Control(it.bounds, it.glyph, it.foreground.rgb,
                 it.model.isPressed && it.model.isArmed)
         } else emptyList()
         val info = if (controls.isNotEmpty()) trackInfo() else null
@@ -208,7 +191,6 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
         val palette = IslandPalette.from(settings, snapshot.metadata.coverRgb)
         val theme = palette.theme
         progress.foreground = palette.lyric
-        progress.background = theme.track
         val buttonWidth = minOf(44, (area.width - 12) / playbackControls.size).coerceAtLeast(1)
         val buttonGap = ((area.width - 12 - buttonWidth * playbackControls.size) /
             (playbackControls.size - 1)).coerceIn(0, 8)
@@ -223,7 +205,7 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
             button.setBounds(controlsLeft + index * (buttonWidth + buttonGap),
                 island.buttonTop, buttonWidth, ControlIsland.BUTTON_HEIGHT)
         }
-        play.icon = if (snapshot.playing) PlaybackIcon.PAUSE else PlaybackIcon.PLAY
+        play.glyph = if (snapshot.playing) PlaybackIcon.PAUSE else PlaybackIcon.PLAY
         if (queueButton.isVisible) {
             val label = if (queue.open) "收起播放队列" else "播放队列"
             if (queueButton.toolTipText != label) {
@@ -233,7 +215,7 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
         }
         val tooltip = if (snapshot.playing) "暂停" else "播放"
         if (play.toolTipText != tooltip) play.toolTipText = tooltip
-        mode.icon = PlaybackIcon.forMode(snapshot.playbackMode)
+        mode.glyph = PlaybackIcon.forMode(snapshot.playbackMode)
         mode.isEnabled = snapshot.playbackMode != null
         val modeTip = snapshot.playbackMode?.let { "${it.label}；点击切换为${it.next().label}" }
             ?: "当前来源不支持切换播放模式"
@@ -242,60 +224,10 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
             mode.accessibleContext.accessibleName = modeTip
         }
     }
-    private fun paintBackground(g: Graphics2D, frame: IslandHoverGeometry.Frame) {
-        val palette = IslandPalette.from(settings, snapshot.metadata.coverRgb)
-        val background = palette.background
-        g.color = Color(background.red, background.green, background.blue, settings.opacity * 255 / 100)
-        g.fill(frame.shape)
-        if (backgroundProgress.opacity > 0) {
-            val main = mainBounds
-            g.translate(main.x, main.y)
-            IslandBackgroundProgress.draw(g, IslandGeometry.silhouette(main.width, main.height, settings.notch,
-                settings.cornerRoundness), main.width, main.height, snapshot, settings, palette,
-                backgroundProgress.mode, backgroundProgress.opacity)
-            g.translate(-main.x, -main.y)
-        }
-        g.color = palette.theme.border
-        g.draw(frame.shape)
-    }
 
-    private fun paintContent(graphics: Graphics2D, lyricsShape: Shape) {
-        val g = graphics.create() as Graphics2D
-        try {
-            val palette = IslandPalette.from(settings, snapshot.metadata.coverRgb)
-            val (contentX, contentY, contentWidth, lyricAreaHeight) = lyricGeometry
-            g.clip(lyricsShape)
-            g.translate(contentX.toDouble(), contentY.toDouble())
-            val lyricLayout = lyricsLayout()
-            val lyricAreaTop = 0f
-            val animation = if (settings.performance.animateLayout) transition else 1.0
-            val layout = IslandContentLayout.from(
-                lyricLayout.blocks.first().mainLineHeight, settings.sideContent.showsSides
-            )
-            IslandLeadingContent.draw(g, settings.sideContent, snapshot.metadata.cover,
-                bands, layout.leadingCenterX, lyricAreaTop + lyricAreaHeight / 2f,
-                layout.leadingSize, palette.spectrum)
-            val lyrics = g.create() as Graphics2D
-            try {
-                lyrics.translate(0.0, lyricAreaTop.toDouble())
-                val previousLayout = outgoing?.takeIf { animation < 1.0 }
-                    ?.let { lyricLayouts.forSnapshot(it, settings) }
-                IslandLyricsPainter.draw(lyrics, snapshot, outgoing, settings, contentWidth,
-                    lyricAreaHeight, animation, layout.textInset, lyricLayout, previousLayout, longTones)
-            } finally { lyrics.dispose() }
-            IslandTrailingContent.draw(g, settings.sideContent, snapshot, bands,
-                layout.statusCenterX(contentWidth), lyricAreaTop + lyricAreaHeight / 2f,
-                layout.leadingSize, palette, settings.performance.animateLayout)
-        } finally { g.dispose() }
-        val controls = controlIsland ?: return
-        expandedContent.paint(graphics, controls) { layer ->
-            val shaped = trackInfo()
-            LyricPainter.draw(layer, infoLabel, emptyList(), 0, controls.infoX, controls.infoBaseline,
-                controls.infoWidth, infoFont, false, settings.islandTheme.info, fallbackFont = infoFont, shapedText = shaped)
-            super.paintChildren(layer)
-        }
-        controls.queue?.let { queue.content(it, settings.islandTheme)?.paint(graphics, it) }
+    override fun close() {
+        cancelInteractions()
+        lyricsPreparation.close()
+        longTones.clear()
     }
-
-    override fun close() { cancelInteractions(); lyricsPreparation.close(); longTones.clear(); releaseBuffers() }
 }

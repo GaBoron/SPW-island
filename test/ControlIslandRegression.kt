@@ -10,7 +10,6 @@ import java.awt.Point
 import java.awt.Rectangle
 import java.awt.event.MouseEvent
 import java.awt.event.MouseWheelEvent
-import java.awt.image.BufferedImage
 import javax.swing.JButton
 import javax.swing.SwingUtilities
 import kotlin.math.abs
@@ -130,7 +129,7 @@ private fun checkControls(anchor: VerticalAnchor, notch: Boolean, maxWidth: Int)
         checkRenderedGap(panel, gap)
 
         val buttons = panel.components.filterIsInstance<JButton>().filter { it.isVisible }
-        check(buttons.map { it.icon } == listOf(PlaybackIcon.PREVIOUS, PlaybackIcon.PAUSE, PlaybackIcon.NEXT,
+        check(panel.gpuFrame().controls.map { it.icon } == listOf(PlaybackIcon.PREVIOUS, PlaybackIcon.PAUSE, PlaybackIcon.NEXT,
             PlaybackIcon.REPEAT_ALL))
         for (button in buttons) {
             val center = Point(button.bounds.centerX.toInt(), button.bounds.centerY.toInt())
@@ -184,18 +183,20 @@ private fun checkInputRegion(surface: IslandSurface, island: ControlIsland) {
 }
 
 private fun checkRenderedGap(panel: IslandPanel, gap: Point) {
-    checkControlRenderers(panel) { pixel ->
+    checkControlPixels(panel) { pixel ->
         check((0 until panel.width).all { pixel(it, gap.y) ushr 24 == 0 })
         check(pixel(gap.x, panel.mainBounds.centerY.toInt()) ushr 24 > 0)
         check(pixel(gap.x, panel.progress.bounds.centerY.toInt()) ushr 24 > 0)
+        val pause = panel.gpuFrame().controls.single { it.icon == PlaybackIcon.PAUSE }.bounds
+        val x = pause.centerX.toInt()
+        val y = pause.centerY.toInt()
+        check(pixel(x - 3, y) == pixel(x + 3, y) && pixel(x, y) != pixel(x - 3, y)) {
+            "The pause icon must render two separate bars"
+        }
     }
 }
 
-internal fun checkControlRenderers(panel: IslandPanel, verify: ((Int, Int) -> Int) -> Unit) {
-    val image = BufferedImage(panel.width, panel.height, BufferedImage.TYPE_INT_ARGB_PRE)
-    val g = image.createGraphics()
-    try { panel.paint(g) } finally { g.dispose() }
-    verify(image::getRGB)
+internal fun checkControlPixels(panel: IslandPanel, verify: ((Int, Int) -> Int) -> Unit) {
     IslandGpuScene().use { scene ->
         Surface.makeRasterN32Premul(panel.width, panel.height).use { surface ->
             surface.canvas.clear(0)

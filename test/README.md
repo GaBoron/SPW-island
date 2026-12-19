@@ -1,6 +1,6 @@
 # 回归检查
 
-安装 JDK 25 后，在仓库根目录运行：
+按[开发指南](../docs/development.md#构建与分发)准备 Windows 构建环境，在仓库根目录运行以下命令。
 
 ```powershell
 .\gradlew.bat regressionTest --no-daemon
@@ -12,9 +12,9 @@
 - 多行歌词对照逐行扫描结果，验证重叠、空档、回调领先、跳转和歌词替换。
 - 歌词预热检查当前行优先级、同一时间开始的行序、性能档限制，以及跳转后能否及时停止旧任务。
 - 频谱使用模拟时钟，验证窗口隐藏与恢复、暂停、设置切换和关闭时的采集启停。
-- 帧调度和逐字动效可用 `.\gradlew.bat regressionTest --args="--engine" --no-daemon` 单独检查。测试加载随包的 C++ 引擎，检查原生和 JVM 调度、等待替换、关闭唤醒、长音曲线和 Skia 离屏像素。支持 Direct3D 12 的 Windows 设备还可用 `--args="--engine-gpu"` 比较两种动效实现在 GPU 离屏画面中的逐帧输出。
+- 帧调度和逐字动效可用 `.\gradlew.bat regressionTest --args="--engine" --no-daemon` 单独检查。测试加载随包的 C++ 引擎，检查帧节奏补偿、等待替换、关闭唤醒、长音曲线与 Skia 离屏像素。支持 Direct3D 12 的 Windows 设备还可用 `--args="--engine-gpu"` 检查 GPU 离屏逐字动效、跳转与稳定后的画面。
 - 悬停隐藏使用离屏绘制，检查透明清屏、指针失联、快速反向与恢复预热。
-- 背景材质通过 Swing 和 Skia 离屏绘制检查浅色经典背景的逐字高亮、翻译、进度和队列配色。Skia 还检查高斯模糊的前景透明度、描边与播放进度，以及液态玻璃的填充和歌词对比度。这些检查无需 GPU 或桌面采集权限。
+- 背景材质通过 Skia 离屏绘制检查浅色经典背景的逐字高亮、翻译、进度和队列配色。另检查高斯模糊的前景透明度、描边与播放进度，以及液态玻璃的填充和歌词对比度。这些检查无需 GPU 或桌面采集权限。
 - 流光背景通过合成封面检查普通模式的居中裁切、连续帧、快速切歌、注水透明度和静态回退。默认使用 Skia 软件离屏绘制。Windows 上可运行 `.\gradlew.bat regressionTest --args="--flow-gpu" --no-daemon`，在 Direct3D 12 离屏环境检查相同行为。
 
 Windows 11 上开启系统透明效果后，可单独运行 `.\gradlew.bat regressionTest --args="--windows-blur" --no-daemon`。测试会短暂显示黑白底图和透明词岛，读取测试区域的像素，检查原生模糊范围、隐藏恢复和桌面裁片请求数。运行时请勿遮挡测试窗口。

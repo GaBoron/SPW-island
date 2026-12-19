@@ -5,8 +5,6 @@ import io.github.gaboron.spwisland.core.*
 import java.awt.*
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
-import java.awt.geom.Ellipse2D
-import java.awt.geom.RoundRectangle2D
 import javax.swing.JComponent
 import kotlin.math.roundToInt
 
@@ -21,7 +19,6 @@ class PlaybackProgress internal constructor(private val seek: (Long) -> Unit,
     private var preview: Long? = null
     private var seekAvailable = false
     internal var presentationInteractive = true
-    private val timeFont = SystemUiFont.derive(Font.PLAIN, 10f)
     private var positionSeconds = Long.MIN_VALUE
     private var durationSeconds = Long.MIN_VALUE
     private var positionLabel = "0:00"
@@ -108,37 +105,5 @@ class PlaybackProgress internal constructor(private val seek: (Long) -> Unit,
     private fun positionAt(x: Int): Long = (fractionAt(x) * snapshot.metadata.durationMs).toLong()
     private fun overBar(x: Int, y: Int) = x >= 42 && x <= width - 42 && y in 4..24
 
-    override fun paintComponent(graphics: Graphics) {
-        val g = graphics.create() as Graphics2D
-        try {
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-            val view = presentation()
-            val span = (width - 96).coerceAtLeast(1)
-            val filled = span * view.fraction
-            g.color = background
-            g.fillRoundRect(48, 12, span, 4, 4, 4)
-            g.color = Color(view.color, true)
-            g.fill(RoundRectangle2D.Double(48.0, 12.0, filled, 4.0, 4.0, 4.0))
-            if (view.knobOpacity > 0f) {
-                val knob = g.create() as Graphics2D
-                try {
-                    knob.composite = AlphaComposite.SrcOver.derive(view.knobOpacity)
-                    knob.fill(Ellipse2D.Double(45 + filled, 9.0, 10.0, 10.0))
-                } finally { knob.dispose() }
-            }
-            g.font = timeFont
-            labels(g, view.positionLabel, view.durationLabel, 1f - view.volumeMix, -5f * view.volumeMix)
-            labels(g, "音量", view.volumeLabel, view.volumeMix, 5f * (1f - view.volumeMix))
-        } finally { g.dispose() }
-    }
-    private fun labels(target: Graphics2D, left: String, right: String, opacity: Float, offset: Float) {
-        if (opacity <= 0f) return
-        val g = target.create() as Graphics2D
-        try {
-            g.composite = AlphaComposite.SrcOver.derive(opacity)
-            g.drawString(left, 0f, 18f + offset)
-            g.drawString(right, (width - g.fontMetrics.stringWidth(right)).toFloat(), 18f + offset)
-        } finally { g.dispose() }
-    }
     private fun time(seconds: Long): String = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }

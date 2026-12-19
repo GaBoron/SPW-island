@@ -29,11 +29,7 @@ internal class IslandGpuControls(private val resources: IslandGpuResources, priv
                 val shiftIcon = if (control.pressed) 1 else 0
                 canvas.translate((control.bounds.x + (control.bounds.width - 18) / 2 + shiftIcon).toFloat(),
                     (control.bounds.y + (control.bounds.height - 18) / 2 + shiftIcon).toFloat())
-                val paint = resources.fill(control.color)
-                if (control.icon == PlaybackIcon.PAUSE) {
-                    canvas.drawRRect(RRect.makeXYWH(4f, 3f, 4f, 12f, .5f), paint)
-                    canvas.drawRRect(RRect.makeXYWH(11f, 3f, 4f, 12f, .5f), paint)
-                } else canvas.drawPath(resources.path(control.icon.shape), paint)
+                canvas.drawPath(resources.path(control.icon.shape), resources.fill(control.color))
             }
             val progress = frame.progress
             val bounds = frame.progressBounds

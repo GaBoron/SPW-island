@@ -2,17 +2,15 @@
 package io.github.gaboron.spwisland.ui
 
 import io.github.gaboron.spwisland.core.PlaybackQueue
-import java.awt.AlphaComposite
 import java.awt.Color
 import java.awt.Font
-import java.awt.Graphics2D
 import java.awt.Shape
 import java.awt.geom.Path2D
 import java.awt.geom.RoundRectangle2D
 import java.text.BreakIterator
 import java.util.Locale
 
-/** Cache the same text outlines, row highlights and scrollbar for Swing and Skia. */
+/** Cache text outlines, row highlights and the scrollbar until the visible rows change. */
 internal class QueueContent(width: Int, rows: Int, queue: PlaybackQueue?, first: Int, hovered: Int,
                             scrollbar: QueueScrollbar?, active: Boolean, val theme: IslandTheme) {
     data class Part(val shape: Shape, val x: Float, val y: Float, val color: Color)
@@ -63,21 +61,6 @@ internal class QueueContent(width: Int, rows: Int, queue: PlaybackQueue?, first:
             add(Part(RoundRectangle2D.Float(0f, 0f, size, scrollbar.length, size, size),
                 width - 7.5f - size / 2, scrollbar.thumbTop(first), if (active) primary else thumb))
         }
-    }
-
-    fun paint(target: Graphics2D, island: QueueIsland) {
-        val layer = target.create() as Graphics2D
-        try {
-            layer.translate(island.contentX, island.contentY)
-            layer.scale(island.scale, island.scale)
-            layer.composite = AlphaComposite.SrcOver.derive(island.opacity)
-            for (part in parts) {
-                layer.translate(part.x.toDouble(), part.y.toDouble())
-                layer.color = part.color
-                layer.fill(part.shape)
-                layer.translate(-part.x.toDouble(), -part.y.toDouble())
-            }
-        } finally { layer.dispose() }
     }
 
     private companion object {

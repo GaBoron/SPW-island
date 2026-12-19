@@ -9,23 +9,7 @@ import java.util.concurrent.TimeUnit
 import javax.swing.SwingUtilities
 
 internal fun checkFrameTiming() {
-    var now = 0L
-    val clock = IslandFrameClock { now }
-    fun next(startMs: Long, workMs: Long, intervalMs: Long, precise: Boolean = true): Long {
-        clock.frameStarted(startMs * 1_000_000)
-        now = (startMs + workMs) * 1_000_000
-        return now + clock.delay(intervalMs * 1_000_000, precise)
-    }
-    check(next(0, 2, 8) == 8_000_000L)
-    // Repeated 1 ms wake latency must not turn an 8 ms display interval into 9 ms.
-    check(next(9, 2, 8) == 16_000_000L)
-    check(next(17, 1, 8) == 24_000_000L)
-    check(next(43, 2, 8) == 51_000_000L)
-    check(next(52, 1, 4) == 56_000_000L)
-    check(next(57, 6, 4) > 63_000_000L)
-    check(next(66, 1, 50, precise = false) == 116_000_000L)
-    check(next(117, 2, 8) == 125_000_000L)
-
+    checkNativePacing()
     SwingUtilities.invokeAndWait {
         val actions = object : PlaybackActions {
             override fun next() {}
@@ -46,16 +30,34 @@ internal fun checkFrameTiming() {
             surface.closeDiagnostics()
         }
     }
-    checkDispatch(useNative = false)
-    checkDispatch(useNative = true)
+    checkDispatch()
     checkNativeWaits()
-    println("Frame pacing, native and JVM scheduling, idle replacement and low performance checks passed")
+    println("Native pacing, dispatch, idle replacement and low performance checks passed")
 }
 
-private fun checkDispatch(useNative: Boolean) {
+private fun checkNativePacing() {
+    WindowsFrameQueue({}, { throw it }).use { queue ->
+        var ticket = 0L
+        fun next(startMs: Long, workMs: Long, intervalMs: Long, precise: Boolean = true): Long {
+            val now = (startMs + workMs) * 1_000_000
+            return now + queue.schedule(++ticket, startMs * 1_000_000, intervalMs * 1_000_000, precise, now)
+        }
+        check(next(0, 2, 8) == 8_000_000L)
+        // Small delays stay in phase. Stalls and cadence changes rebase the clock.
+        check(next(9, 2, 8) == 16_000_000L)
+        check(next(17, 1, 8) == 24_000_000L)
+        check(next(43, 2, 8) == 51_000_000L)
+        check(next(52, 1, 4) == 56_000_000L)
+        check(next(57, 6, 4) == 64_000_000L)
+        check(next(66, 1, 50, precise = false) == 116_000_000L)
+        check(next(117, 2, 8) == 125_000_000L)
+    }
+}
+
+private fun checkDispatch() {
     val delivered = CountDownLatch(1)
     var calls = 0
-    val scheduler = IslandFrameScheduler(useNative) {
+    val scheduler = IslandFrameScheduler({ throw it }) {
         check(SwingUtilities.isEventDispatchThread())
         calls++
         delivered.countDown()
@@ -63,14 +65,14 @@ private fun checkDispatch(useNative: Boolean) {
     try {
         SwingUtilities.invokeAndWait {
             // Replace both a ready callback and an idle wait before the EDT can dispatch them.
-            scheduler.schedule(0, highResolution = false)
-            scheduler.schedule(TimeUnit.MINUTES.toNanos(1), highResolution = false)
-            scheduler.schedule(4_000_000L, highResolution = true)
+            scheduler.schedule(System.nanoTime(), 0, precise = false)
+            scheduler.schedule(System.nanoTime(), TimeUnit.MINUTES.toNanos(1), precise = false)
+            scheduler.schedule(System.nanoTime(), 4_000_000L, precise = true)
         }
         check(delivered.await(5, TimeUnit.SECONDS))
         SwingUtilities.invokeAndWait {
-            check(calls == 1 && scheduler.nativeActive == useNative)
-            scheduler.schedule(0, highResolution = false)
+            check(calls == 1)
+            scheduler.schedule(System.nanoTime(), 0, precise = false)
             scheduler.close()
         }
         SwingUtilities.invokeAndWait { check(calls == 1) }
@@ -89,15 +91,15 @@ private fun checkNativeWaits() {
     queue.use {
         for (i in 1L..16L) {
             val precise = i % 2 == 0L
-            check(queue.schedule(100 + i, TimeUnit.MINUTES.toNanos(1), !precise))
+            check(queue.schedule(100 + i, System.nanoTime(), TimeUnit.MINUTES.toNanos(1), !precise) > 0)
             val start = System.nanoTime()
-            check(queue.schedule(i, 3_000_000L, precise))
+            check(queue.schedule(i, start, 3_000_000L, precise) > 0)
             check(tickets.poll(2, TimeUnit.SECONDS) == i)
             if (precise) check(System.nanoTime() - start >= 2_000_000L)
         }
-        check(queue.schedule(200, TimeUnit.MINUTES.toNanos(1), true))
+        check(queue.schedule(200, System.nanoTime(), TimeUnit.MINUTES.toNanos(1), true) > 0)
     }
     worker.join(2_000)
     check(!worker.isAlive && tickets.isEmpty())
-    check(!queue.schedule(201, 0, false))
+    check(queue.schedule(201, 0, 0, false) < 0)
 }

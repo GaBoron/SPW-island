@@ -6,10 +6,10 @@ import io.github.gaboron.spwisland.diagnostics.IslandLog
 /** The JVM owns the worker thread. Only that thread frees the queue after the last native wait. */
 internal class WindowsFrameQueue(
     private val post: (Long) -> Unit,
-    private val failed: () -> Unit
+    private val failed: (Throwable) -> Unit
 ) : AutoCloseable {
     private external fun create(): Long
-    private external fun replace(handle: Long, ticket: Long, delayNs: Long, precise: Boolean)
+    private external fun replace(handle: Long, ticket: Long, started: Long, now: Long, interval: Long, precise: Boolean): Long
     private external fun await(handle: Long): Long
     private external fun destroy(handle: Long)
 
@@ -18,7 +18,7 @@ internal class WindowsFrameQueue(
     private val worker = IslandLog.thread("SPW Island native frame queue") { consume() }
 
     init {
-        check(WindowsEngine.available)
+        WindowsEngine.ensureLoaded()
         handle = create()
         check(handle != 0L) { "Cannot create the frame queue" }
         try {
@@ -29,11 +29,11 @@ internal class WindowsFrameQueue(
         }
     }
 
-    @Synchronized fun schedule(ticket: Long, delayNs: Long, precise: Boolean): Boolean {
-        if (closed) return false
-        require(ticket > 0 && delayNs in 0..MAX_DELAY_NS)
-        replace(handle, ticket, delayNs, precise)
-        return true
+    @Synchronized fun schedule(ticket: Long, started: Long, interval: Long, precise: Boolean,
+                               now: Long = System.nanoTime()): Long {
+        if (closed) return -1
+        require(ticket > 0 && interval in 0..MAX_DELAY_NS)
+        return replace(handle, ticket, started, now, interval, precise)
     }
 
     private fun consume() {
@@ -46,7 +46,7 @@ internal class WindowsFrameQueue(
             }
         } catch (error: Throwable) {
             IslandLog.failure("engine", "frame_queue.failed", error)
-            failed()
+            failed(error)
         } finally {
             synchronized(this) {
                 closed = true
@@ -59,7 +59,7 @@ internal class WindowsFrameQueue(
     @Synchronized override fun close() {
         if (closed) return
         closed = true
-        replace(handle, 0L, 0L, false)
+        replace(handle, 0L, 0L, 0L, 0L, false)
     }
 
     private companion object {

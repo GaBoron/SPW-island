@@ -9,7 +9,7 @@ import java.awt.event.MouseEvent
 import javax.swing.JComponent
 import javax.swing.SwingUtilities
 
-/** Swing hit target for both renderers. Only visible rows are shaped and retained. */
+/** Swing hit target for the Skia queue. Only visible rows are shaped and retained. */
 internal class QueuePanel(private val actions: PlaybackActions) : JComponent() {
     private val motion = IslandTransitionMotion(false, 0.0,
         timing = IslandTransitionMotion.Timing(open = .44, pillClose = .34, notchClose = .34))

@@ -1,35 +1,40 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.ui
 
-import io.github.gaboron.spwisland.diagnostics.DiagnosticExecutors
-import io.github.gaboron.spwisland.diagnostics.IslandLog
-import io.github.gaboron.spwisland.platform.WindowsEngine
+import io.github.gaboron.spwisland.core.PerformanceProfile
 import io.github.gaboron.spwisland.platform.WindowsFrameQueue
-import io.github.gaboron.spwisland.platform.WindowsFrameTimer
-import java.util.concurrent.Future
-import java.util.concurrent.TimeUnit
+import java.awt.GraphicsDevice
 import javax.swing.SwingUtilities
 
-/** EDT-owned requests, one worker for waits. Replacing a wait also invalidates an already posted tick. */
-internal class IslandFrameScheduler(
-    useNative: Boolean = WindowsEngine.available,
-    private val dispatch: (Long) -> Unit
-) : AutoCloseable {
+/** The EDT selects the display and budget. The native queue maintains phase and waits. */
+internal class IslandFrameScheduler(failed: (Throwable) -> Unit, private val dispatch: (Long) -> Unit) : AutoCloseable {
+    companion object {
+        const val PAUSED_INTERVAL_NS = 50_000_000L
+    }
+
+    private var device: GraphicsDevice? = null
+    private var nextDisplayCheck = 0L
+    private var refreshRate = 60
     private var generation = 0L
     private var closed = false
-    private var fallback: JvmFrameQueue? = null
-    private var native = if (useNative) IslandLog.attempt("engine", "frame_queue.unavailable") {
-        WindowsFrameQueue(::post) { SwingUtilities.invokeLater(::recover) }
-    }.getOrNull() else null
-    val nativeActive get() = native != null
+    private val queue = WindowsFrameQueue(::post) { error ->
+        SwingUtilities.invokeLater { if (!closed) failed(error) }
+    }
 
-    fun schedule(delayNs: Long, highResolution: Boolean) {
-        if (closed) return
-        val ticket = ++generation
-        if (native?.schedule(ticket, delayNs, highResolution) == true) return
-        native = null
-        val queue = fallback ?: JvmFrameQueue(::post).also { fallback = it }
-        queue.schedule(ticket, delayNs, highResolution)
+    fun interval(display: GraphicsDevice, profile: PerformanceProfile, desktopBackdrop: Boolean): Long {
+        val now = System.nanoTime()
+        if (device !== display || now >= nextDisplayCheck) {
+            device = display
+            refreshRate = runCatching { display.displayMode.refreshRate }.getOrDefault(0)
+                .takeIf { it > 0 } ?: 60
+            nextDisplayCheck = now + 2_000_000_000L
+        }
+        val limit = if (desktopBackdrop) profile.maxBackdropFrameRate else profile.maxFrameRate
+        return 1_000_000_000L / minOf(refreshRate, limit)
+    }
+
+    fun schedule(started: Long, interval: Long, precise: Boolean) {
+        if (!closed) queue.schedule(++generation, started, interval, precise)
     }
 
     private fun post(ticket: Long) {
@@ -39,44 +44,8 @@ internal class IslandFrameScheduler(
         }
     }
 
-    private fun recover() {
-        if (closed || native == null) return
-        native = null
-        schedule(0L, highResolution = false)
-    }
-
     override fun close() {
         closed = true
-        native?.close()
-        native = null
-        fallback?.close()
-    }
-}
-
-private class JvmFrameQueue(private val post: (Long) -> Unit) : AutoCloseable {
-    private val timer = WindowsFrameTimer()
-    private val worker = DiagnosticExecutors.scheduled { task ->
-        IslandLog.thread("SPW Island frame scheduler") { timer.use { task.run() } }
-    }.apply { removeOnCancelPolicy = true }
-    private var pending: Future<*>? = null
-    private var precise = false
-
-    fun schedule(ticket: Long, delayNs: Long, highResolution: Boolean) {
-        if (worker.isShutdown) return
-        pending?.cancel(false)
-        val deadline = System.nanoTime() + delayNs
-        val submit = Runnable {
-            if (highResolution) timer.await(deadline)
-            if (!worker.isShutdown) post(ticket)
-        }
-        if (precise && !highResolution) worker.execute(timer::close)
-        precise = highResolution
-        pending = if (highResolution) worker.submit(submit)
-            else worker.schedule(submit, delayNs, TimeUnit.NANOSECONDS)
-    }
-
-    override fun close() {
-        pending = null
-        worker.shutdownNow()
+        queue.close()
     }
 }

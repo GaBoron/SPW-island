@@ -14,7 +14,7 @@ internal val IslandSettings.islandTheme: IslandTheme
         else -> IslandTheme.DARK
     }
 
-/** Fixed colors are shared by the Swing and Skia paths and independent of the current cover. */
+/** Fixed theme colors are independent of the current cover. */
 internal enum class IslandTheme(val light: Boolean, val dim: Color, val translation: Color, val muted: Color) {
     DARK(false, Color(126, 129, 138), Color(177, 182, 195), Color(165, 174, 192)),
     LIGHT(true, Color(91, 96, 107), Color(68, 75, 90), Color(73, 82, 99)),
@@ -40,7 +40,7 @@ internal data class IslandPalette(val theme: IslandTheme, val lyric: Color, val 
     fun colors(text: Color, forceOutline: Boolean = false) =
         LyricColors(text, theme.dim, theme.outline.takeIf { lyricOutline || forceOutline })
 
-    /** Replace the base tint at the same opacity in both renderers. */
+    /** Replace the base tint at the same opacity. */
     fun progressFill(alpha: Int, amount: Double, base: Color = background): Color {
         val hsb = Color.RGBtoHSB(base.red, base.green, base.blue, null)
         val brightness = if (theme.light) hsb[2] - .10f

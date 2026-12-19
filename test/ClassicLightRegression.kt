@@ -36,7 +36,7 @@ internal fun checkClassicLight() {
             for (low in listOf(false, true)) {
                 panel.settings = light.copy(lowPerformance = low)
                 repeat(3) { panel.updateProgressTransition(.25) }
-                checkControlRenderers(panel) { pixel ->
+                checkControlPixels(panel) { pixel ->
                     val played = pixel(80, 48)
                     val remaining = pixel(240, 48)
                     check(played ushr 24 == remaining ushr 24 && remaining ushr 24 in 244..245)
@@ -50,5 +50,5 @@ internal fun checkClassicLight() {
             }
         }
     }
-    println("Classic light palette, cover accents, karaoke, translation and progress passed in both renderers")
+    println("Classic light palette, cover accents, karaoke, translation and progress passed in Skia")
 }

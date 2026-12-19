@@ -16,15 +16,18 @@ internal object IslandRuntimeStatus {
                  hoverHidden: Boolean, fullscreen: Boolean, inputAvailable: Boolean,
                  pointerReady: Boolean, fallback: Boolean,
                  spectrumStatus: String, gpuActive: Boolean = false,
-                 gpuFallback: Boolean = false, glassStatus: GlassStatus = GlassStatus("等待桌面捕获"),
+                 renderingStopped: Boolean = false, glassStatus: GlassStatus = GlassStatus("等待桌面捕获"),
                  flowFailure: String? = null): List<IslandStatusEntry> = buildList {
-        add(display(settings, snapshot, visible, hoverHidden, fullscreen))
+        add(if (renderingStopped) IslandStatusEntry("词岛显示", "绘制已停止", "检查原生引擎与 Direct3D 后重启插件。",
+            true, IslandStatusGroup.PLAYBACK) else display(settings, snapshot, visible, hoverHidden, fullscreen))
         add(lyrics(settings, snapshot))
         add(IslandStatusEntry("性能模式", if (settings.lowPerformance) "低性能模式" else "标准模式",
             if (settings.lowPerformance) "降低刷新率与动效，使用模拟频谱。" else "完整动效，支持实时频谱。",
             group = IslandStatusGroup.RENDERING))
-        add(rendering(settings, gpuActive, gpuFallback))
-        addAll(material(settings, gpuFallback, glassStatus, flowFailure))
+        if (!renderingStopped) {
+            add(rendering(settings, gpuActive))
+            addAll(material(settings, glassStatus, flowFailure))
+        }
         add(spectrum(settings, snapshot, visible && !hoverHidden, fallback, spectrumStatus))
         add(interaction(settings, visible, inputAvailable, pointerReady))
     }
@@ -42,17 +45,16 @@ internal object IslandRuntimeStatus {
         return IslandStatusEntry("歌词高亮", summary, detail, group = IslandStatusGroup.PLAYBACK)
     }
 
-    private fun rendering(settings: IslandSettings, active: Boolean, fallback: Boolean): IslandStatusEntry {
+    private fun rendering(settings: IslandSettings, active: Boolean): IslandStatusEntry {
         val (summary, detail) = when {
             !settings.enabled -> "待启用" to "显示词岛后启用绘制。"
-            fallback -> "兼容绘制" to "GPU 不可用，重启插件后重试。"
             active -> "GPU 绘制" to ""
             else -> "初始化中" to "等待窗口初始化。"
         }
-        return IslandStatusEntry("词岛绘制", summary, detail, settings.enabled && fallback, IslandStatusGroup.RENDERING)
+        return IslandStatusEntry("词岛绘制", summary, detail, group = IslandStatusGroup.RENDERING)
     }
 
-    private fun material(settings: IslandSettings, fallback: Boolean, glass: GlassStatus,
+    private fun material(settings: IslandSettings, glass: GlassStatus,
                          flowFailure: String?): List<IslandStatusEntry> {
         val name = when (settings.backgroundStyle) {
             IslandBackgroundStyle.CLASSIC -> "经典背景"
@@ -66,13 +68,11 @@ internal object IslandRuntimeStatus {
             settings.backgroundStyle == IslandBackgroundStyle.ARTWORK_FLOW -> when {
                 !settings.animateArtworkFlow -> "$name · 静态" to "低性能模式使用静态底色。"
                 !settings.enabled -> "$name · 待启用" to ""
-                fallback -> "$name · 静态" to "兼容绘制使用静态底色。"
                 flowFailure != null -> "$name · 静态" to flowFailure
                 else -> name to "封面色彩缓慢流动，切歌时平滑过渡。"
             }
             settings.desktopBackdrop == null -> "经典背景" to "低性能模式停用${name}。"
             !settings.enabled -> "$name · 待启用" to "显示词岛后启用背景材质。"
-            fallback -> "经典背景" to "${name}需要 GPU 绘制。"
             settings.backgroundStyle == IslandBackgroundStyle.GAUSSIAN_BLUR -> "$name · ${glass.summary}" to glass.detail
             glass.hdrWhiteNits != null -> {
                 val mapping = if (glass.hdrWhiteNits == 0) "无法读取 SDR 白位，按 80 尼特映射。"
@@ -81,7 +81,7 @@ internal object IslandRuntimeStatus {
             }
             else -> "$name · ${glass.summary}" to glass.detail
         }
-        val active = settings.desktopBackdrop != null && settings.enabled && !fallback
+        val active = settings.desktopBackdrop != null && settings.enabled
         val capturing = active && settings.desktopBackdrop == IslandBackgroundStyle.LIQUID_GLASS
         return buildList {
             add(IslandStatusEntry("背景材质", summary, detail,

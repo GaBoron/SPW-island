@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.ui
 
-/** Shared row motion for native GPU drawing and the compatibility painter. */
+import io.github.gaboron.spwisland.platform.WindowsEngine
+
+/** Position incoming, retained and outgoing rows on the same native spring curve. */
 internal object IslandLyricPresentation {
     data class Row(val layout: IslandLyricsLayout.Row, val previous: Boolean,
                    val offset: Double, val opacity: Float, val scale: Double)
 
     fun rows(current: IslandLyricsLayout, previous: IslandLyricsLayout?, height: Float,
              transition: Double, fontSize: Int): List<Row> {
-        val progress = if (transition >= 1) 1.0 else AmllMotion.line(transition * .65)
+        val progress = if (transition >= 1) 1.0 else WindowsEngine.lineProgress(transition)
         val outgoingAlpha = (1 - transition * 3).coerceIn(0.0, 1.0).toFloat()
         val currentRows = current.rows(height)
         val previousRows = previous?.rows(height).orEmpty()

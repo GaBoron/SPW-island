@@ -21,7 +21,7 @@ internal data class ControlIsland(val main: Rectangle, val bounds: Rectangle, va
     val opacity = smooth((expansion - CONTENT_START) / (1 - CONTENT_START)).toFloat()
     val cornerBlend = smooth((expansion - PINCH) / (CONTENT_START - PINCH))
 
-    // The falling drop gains height before it spreads. Keep both renderers' content inside it.
+    // The falling drop gains height before it spreads. Keep the controls inside it.
     private val travel = ((expansion - PINCH) / (1 - PINCH)).coerceIn(0.0, 1.0)
     private val spread = smooth(travel)
     val width = DIAMETER + (bounds.width - 1 - DIAMETER) * spread
