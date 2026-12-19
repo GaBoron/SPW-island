@@ -20,7 +20,8 @@ internal class IslandLyricContrast : AutoCloseable {
     private val paint = Paint().apply { blendMode = BlendMode.SRC }
     private val sampling = FilterMipmap(FilterMode.NEAREST, MipmapMode.NONE)
     private val decisions = LineContrastCache()
-    private var lineShader: Shader? = null
+    var lineShader: Shader? = null
+        private set
     private var unavailable = false
 
     val active: Boolean get() = background != null && inverseBase != null && context != null && !unavailable

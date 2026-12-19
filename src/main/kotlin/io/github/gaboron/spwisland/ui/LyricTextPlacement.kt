@@ -24,18 +24,23 @@ internal object LyricTextPlacement {
             else caret(it.start) + (caret(it.end) - caret(it.start)) * it.progress.toFloat()
         } ?: shaped.left
         val geometry = if (karaoke && words.isNotEmpty() && detailed) WordGeometry.ready(shaped, text, words) else null
-        var character = 0
-        var activeX = if (layout.isLeftToRight) boundary - shaped.left else shaped.right - boundary
-        if (!lightweight) for ((index, word) in words.withIndex()) {
-            val end = (character + word.text.length).coerceAtMost(text.length)
-            val progress = word.progress(position)
-            if (end > character && progress > 0) {
-                val bounds = geometry?.get(index)?.bounds ?: layout.getLogicalHighlightShape(character, end).bounds2D
-                activeX = (bounds.x + bounds.width * progress).toFloat()
-            }
-            character = end
-        }
         val overflow = (shaped.width - available).coerceAtLeast(0f)
+        var activeX = if (layout.isLeftToRight) boundary - shaped.left else shaped.right - boundary
+        // Only the last nonempty word with progress determines the scroll position.
+        if (!lightweight && overflow > 0f) {
+            var end = text.length
+            for (index in words.indices.reversed()) {
+                val word = words[index]
+                val start = end - word.text.length
+                val progress = word.progress(position)
+                if (end > start && progress > 0) {
+                    val bounds = geometry?.get(index)?.bounds ?: layout.getLogicalHighlightShape(start, end).bounds2D
+                    activeX = (bounds.x + bounds.width * progress).toFloat()
+                    break
+                }
+                end = start
+            }
+        }
         val scroll = if (words.isNotEmpty()) (activeX - available * .65).coerceIn(0.0, overflow.toDouble()).toFloat()
             else if (overflow > 0) (position.coerceAtLeast(0) / 45.0).coerceAtMost(overflow.toDouble()).toFloat() else 0f
         return Placement((if (overflow == 0f) x + (available - shaped.width) / 2 else x - scroll) - shaped.left,

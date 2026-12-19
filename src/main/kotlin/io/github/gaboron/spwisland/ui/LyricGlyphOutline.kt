@@ -12,7 +12,7 @@ internal class LyricGlyphOutline private constructor(private val contours: List<
     private data class Contour(val path: Path2D.Double, val bounds: Rectangle2D, val segments: Int)
     private var work = 0
 
-    fun clipped(bounds: Rectangle2D): Shape? {
+    fun nearby(bounds: Rectangle2D): Shape? {
         val selected = Path2D.Double(winding)
         var segments = 0
         for (contour in contours) {
@@ -22,8 +22,11 @@ internal class LyricGlyphOutline private constructor(private val contours: List<
             selected.append(contour.path, false)
         }
         work += segments
-        return Area(selected).apply { intersect(Area(bounds)) }
+        return selected
     }
+
+    fun clipped(bounds: Rectangle2D): Shape? =
+        nearby(bounds)?.let { Area(it).apply { intersect(Area(bounds)) } }
 
     companion object {
         fun from(shape: Shape): LyricGlyphOutline? {

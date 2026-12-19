@@ -6,12 +6,12 @@ import io.github.gaboron.spwisland.longtone.LongToneAnalysis
 import io.github.gaboron.spwisland.ui.*
 import org.jetbrains.skia.*
 import java.awt.Color
-import java.awt.geom.Rectangle2D
 
 /** Draws cached native glyph paths directly, sharing the existing timing and font shaping. */
 internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
     val adaptiveContrast = IslandLyricContrast()
     private val motion by lazy { LyricMotionBatch() }
+    private val hsb = FloatArray(3)
 
     fun rows(canvas: Canvas, frame: IslandGpuFrame, width: Float, height: Float, inset: Float) {
         IslandLyricPresentation.rows(frame.lyrics, frame.previousLyrics, height, frame.transition, frame.settings.fontSize).forEach { pose ->
@@ -70,55 +70,50 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
                         canvas.drawPath(path, resources.fill(color, alpha))
                     }
                 }
-                placement.geometry == null -> timed(canvas, shaped, words, time, size, colors, alpha, adaptiveLine)
+                placement.geometry == null -> timed(canvas, shaped, words, time, size, colors, alpha, adaptiveLine,
+                    x - placement.origin - size * .16f, x - placement.origin + available + size * .16f)
                 else -> words(canvas, shaped, words, placement.geometry, time, size, colors, alpha,
-                    longTones.takeIf { allowLongTone }, adaptiveLine)
+                    longTones.takeIf { allowLongTone }, adaptiveLine, x - placement.origin - size * .16f,
+                    x - placement.origin + available + size * .16f)
             }
         }
     }
 
     private fun words(canvas: Canvas, shaped: ShapedText, words: List<Word>, geometry: List<WordGeometry.Cell>,
                       time: Long, size: Float, colors: LyricColors, alpha: Float,
-                      longTones: LongToneAnalysis?, adaptive: Boolean) {
-        val poses = motion
-        poses.sample(words, geometry, longTones?.forWords(words), time)
-        var index = 0
-        for ((wordIndex, word) in words.withIndex()) {
-            val cell = geometry[wordIndex]
-            val paint = highlight(shaped.layout.isLeftToRight, cell.bounds, word.progress(time), size, colors, alpha)
-            for (cluster in cell.clusters) {
-                val path = resources.path(cluster.shape)
-                val bounds = cluster.bounds
-                val scale = poses.scale(index).toFloat()
-                canvas.scoped {
-                    canvas.translate((poses.xEm(index) * size + bounds.centerX).toFloat(),
-                        (poses.yEm(index) * size + bounds.centerY).toFloat())
-                    canvas.scale(scale, scale)
-                    canvas.translate(-bounds.centerX.toFloat(), -bounds.centerY.toFloat())
-                    glow(canvas, path, size, colors.text.rgb, poses.glow(index), alpha)
-                    outline(canvas, path, size, colors.outline, alpha, adaptive)
-                    canvas.drawPath(path, paint)
-                }
-                index++
-            }
+                      longTones: LongToneAnalysis?, adaptive: Boolean, left: Float, right: Float) {
+        val batch = motion
+        batch.sample(words, geometry, longTones?.forWords(words), time)
+        val run = resources.glyphRun(geometry)
+        val shader = if (adaptive) adaptiveContrast.lineShader else null
+        val outline = if (shader == null && colors.outline == null) null else
+            resources.stroke((colors.outline ?: IslandTheme.DARK.outline).rgb, (size * .09f).coerceAtLeast(1.5f), alpha)
+        val color = colors.text
+        Color.RGBtoHSB(color.red, color.green, color.blue, hsb)
+        val tint = Color.HSBtoRGB(hsb[0], minOf(hsb[1], .18f), 1f)
+        if (shader != null) outline?.shader = shader
+        try {
+            NativeDraw.glyphs(canvas, resources, run.paths, run.layout, batch.input, batch.poses, words.size,
+                time, size, left, right, shaped.layout.isLeftToRight, color.rgb, colors.dim.rgb, tint, alpha,
+                resources.glyphFill, resources.glyphGlow, outline, null, null)
+        } finally {
+            if (shader != null) outline?.shader = null
         }
     }
 
     private fun timed(canvas: Canvas, shaped: ShapedText, words: List<Word>, time: Long, size: Float,
-                      colors: LyricColors, alpha: Float, adaptive: Boolean) {
-        outline(canvas, resources.path(shaped.outline), size, colors.outline, alpha, adaptive)
+                      colors: LyricColors, alpha: Float, adaptive: Boolean, left: Float, right: Float) {
+        val source = resources.path(shaped.outline)
+        outline(canvas, source, size, colors.outline, alpha, adaptive)
+        var first = 0
         var start = 0
-        for (word in words) {
-            val end = start + word.text.length
-            canvas.scoped {
-                val region = resources.region(shaped, start, end)
-                canvas.clipPath(region, ClipMode.INTERSECT, true)
-                val paint = highlight(shaped.layout.isLeftToRight,
-                    shaped.layout.getLogicalHighlightShape(start, end).bounds2D, word.progress(time), size, colors, alpha)
-                // Region lookups can evict the outline from the bounded native path cache.
-                canvas.drawPath(resources.path(shaped.outline), paint)
-            }
-            start = end
+        while (first < words.size) {
+            val run = resources.timedRun(shaped, words, first, start)
+            NativeDraw.glyphs(canvas, resources, run.paths, run.bounds, run.timings, null, run.count,
+                time, size, left, right, shaped.layout.isLeftToRight, colors.text.rgb, colors.dim.rgb, 0, alpha,
+                resources.glyphFill, resources.glyphGlow, null, source, run.ink)
+            first += run.count
+            start = run.end
         }
     }
 
@@ -128,26 +123,5 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
         val paint = resources.stroke((color ?: IslandTheme.DARK.outline).rgb, (size * .09f).coerceAtLeast(1.5f), alpha)
         if (adaptive && adaptiveContrast.draw(canvas, path, paint)) return
         if (color != null) canvas.drawPath(path, paint)
-    }
-
-    private fun highlight(ltr: Boolean, bounds: Rectangle2D, progress: Double, size: Float, colors: LyricColors, alpha: Float): Paint {
-        val color = colors.text.rgb
-        val dim = colors.dim.rgb
-        if (progress <= 0) return resources.fill(dim, alpha)
-        if (progress >= 1) return resources.fill(color, alpha)
-        val boundary = (if (ltr) bounds.x + bounds.width * progress else bounds.maxX - bounds.width * progress).toFloat()
-        val feather = minOf(size * .45, bounds.width * .6).toFloat().coerceAtLeast(.01f)
-        return resources.gradient(boundary - feather / 2, boundary + feather / 2,
-            if (ltr) intArrayOf(color, dim) else intArrayOf(dim, color), floatArrayOf(0f, 1f), alpha)
-    }
-
-    private fun glow(canvas: Canvas, path: Path, size: Float, color: Int, emphasis: Double, alpha: Float) {
-        val strength = emphasis.coerceIn(0.0, 1.0)
-        if (strength <= .001) return
-        val hsb = Color.RGBtoHSB(color ushr 16 and 255, color ushr 8 and 255, color and 255, null)
-        val tint = Color.HSBtoRGB(hsb[0], minOf(hsb[1], .18f), 1f) and 0xffffff
-        val wide = (strength * 58).toInt(); val narrow = (strength * 124).toInt()
-        if (wide > 0) canvas.drawPath(path, resources.stroke(tint or (wide shl 24), (size * .16f).coerceAtLeast(1f), alpha))
-        if (narrow > 0) canvas.drawPath(path, resources.stroke(tint or (narrow shl 24), (size * .06f).coerceAtLeast(1f), alpha))
     }
 }

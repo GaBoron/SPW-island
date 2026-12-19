@@ -8,11 +8,11 @@ import io.github.gaboron.spwisland.ui.WordGeometry
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** One render-thread scratch area per scene. No text, glyphs or Java objects cross the JNI boundary. */
+/** Native sampling and drawing share these buffers on the render thread. */
 internal class LyricMotionBatch {
     // Per word: start, end, cluster count, emphasis. Per cluster: x/em, y/em, scale, glow.
-    private val input = buffer().asLongBuffer()
-    private val poses = buffer().asDoubleBuffer()
+    val input = buffer().asLongBuffer()
+    val poses = buffer().asDoubleBuffer()
     private var lastWords: List<Word>? = null
     private var lastGeometry: List<WordGeometry.Cell>? = null
     private var lastFlags: BooleanArray? = null

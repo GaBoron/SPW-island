@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "Skiko.h"
+#include <algorithm>
+#include <cstdint>
+
+// The command stream uses PathIterator's MOVETO, LINETO, QUADTO, CUBICTO, CLOSE.
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_gaboron_spwisland_ui_gpu_NativeDraw_append(
+        JNIEnv* env, jobject, jobject builder, jobject commands, jint count) {
+    using namespace skiko;
+    const auto path = api.ptr(env, builder);
+    const auto* data = commands ? static_cast<const double*>(env->GetDirectBufferAddress(commands)) : nullptr;
+    if (!path || !data || count < 0 || count > env->GetDirectBufferCapacity(commands))
+        return fail(env, "Invalid path data");
+    auto type = env->FindClass("org/jetbrains/skia/PathBuilderKt");
+    if (!type) return;
+    for (int offset = 0; offset < count;) {
+        const double verb = data[offset++];
+        if (!(verb >= 0 && verb <= 4) || verb != static_cast<int>(verb))
+            return fail(env, "Invalid path verb");
+        const int code = static_cast<int>(verb);
+        constexpr int sizes[] = {2, 2, 4, 6, 0};
+        if (count - offset < sizes[code]) return fail(env, "Truncated path");
+        float p[6]{};
+        for (int i = 0; i < sizes[code]; ++i) p[i] = static_cast<float>(data[offset++]);
+        switch (code) {
+            case 0: api.moveTo(env, type, path, p[0], p[1]); break;
+            case 1: api.lineTo(env, type, path, p[0], p[1]); break;
+            case 2: api.quadTo(env, type, path, p[0], p[1], p[2], p[3]); break;
+            case 3: api.cubicTo(env, type, path, p[0], p[1], p[2], p[3], p[4], p[5]); break;
+            case 4: api.close(env, type, path); break;
+        }
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_gaboron_spwisland_ui_gpu_NativeDraw_premultiply(
+        JNIEnv* env, jobject, jintArray argb, jbyteArray bgra) {
+    const auto count = env->GetArrayLength(argb);
+    if (env->GetArrayLength(bgra) != 4LL * count) return skiko::fail(env, "Invalid image dimensions");
+    // Copy bounded chunks without pinning either heap array during Skia work.
+    jint pixels[1024];
+    for (int offset = 0; offset < count;) {
+        const int size = std::min(1024, count - offset);
+        env->GetIntArrayRegion(argb, offset, size, pixels);
+        if (env->ExceptionCheck()) return;
+        for (int i = 0; i < size; ++i) {
+            const auto pixel = static_cast<uint32_t>(pixels[i]);
+            const auto alpha = pixel >> 24;
+            if (alpha == 255) continue;
+            const auto red = ((pixel >> 16) & 255) * alpha / 255;
+            const auto green = ((pixel >> 8) & 255) * alpha / 255;
+            const auto blue = (pixel & 255) * alpha / 255;
+            pixels[i] = static_cast<jint>(alpha << 24 | red << 16 | green << 8 | blue);
+        }
+        env->SetByteArrayRegion(bgra, offset * 4, size * 4, reinterpret_cast<jbyte*>(pixels));
+        if (env->ExceptionCheck()) return;
+        offset += size;
+    }
+}

@@ -6,7 +6,7 @@ import io.github.gaboron.spwisland.ui.*
 import org.jetbrains.skia.*
 import io.github.gaboron.spwisland.platform.WindowsDesktopBackdrop
 
-/** Native Canvas scene: no Swing painting, Graphics2D objects or per-primitive translation adapter. */
+/** Compose the background, lyrics and controls on the same Skia canvas. */
 internal class IslandGpuScene : AutoCloseable {
     private val resources = IslandGpuResources()
     private val lyrics = IslandGpuLyrics(resources)

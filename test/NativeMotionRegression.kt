@@ -9,6 +9,7 @@ import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.PathBuilder
 import org.jetbrains.skia.Surface
 import org.jetbrains.skiko.ExperimentalSkikoApi
 import org.jetbrains.skiko.Library
@@ -59,7 +60,51 @@ internal fun checkNativeMotion() {
     check(WindowsEngine.sampleMotion(input, 1, 0, output) < 0)
     check(WindowsEngine.sampleMotion(input, 2, 0, output) < 0)
     Surface.makeRasterN32Premul(260, 88).use(::checkRenderedMotion)
+    checkDrawingBuffers()
+    checkClippedLyrics()
     println("Native word motion, buffer bounds, seeks and offscreen lyric frames passed")
+}
+
+private fun checkClippedLyrics() {
+    val words = List(130) { i -> Word(i * 100L, (i + 1) * 100L, if (i == 129) "B" + " ".repeat(2049) else "A") }
+    val text = words.joinToString("") { it.text }
+    val shaped = LyricTypography.shape(text, Font("Dialog", Font.PLAIN, 24))
+    IslandGpuResources().use { resources ->
+        val lyrics = IslandGpuLyrics(resources)
+        try {
+            Surface.makeRasterN32Premul(280, 72).use { surface ->
+                Bitmap().use { bitmap ->
+                    check(bitmap.allocN32Pixels(280, 72))
+                    fun draw(time: Long): ByteArray {
+                        surface.canvas.clear(0)
+                        lyrics.line(surface.canvas, shaped, text, words, time, 8f, 44f, 264f, 24f,
+                            true, true, IslandTheme.DARK.info, 1f)
+                        check(surface.readPixels(bitmap, 0, 0))
+                        return checkNotNull(bitmap.readPixels())
+                    }
+                    val first = draw(50)
+                    val last = draw(12900)
+                    check(last.any { it != 0.toByte() } && !first.contentEquals(last))
+                    check(draw(50).contentEquals(first))
+                }
+            }
+        } finally {
+            lyrics.adaptiveContrast.close()
+        }
+    }
+}
+
+private fun checkDrawingBuffers() {
+    val source = intArrayOf(0x00ff88aa, 0x8001ff7f.toInt(), 0xff123456.toInt())
+    val result = ByteArray(12)
+    NativeDraw.premultiply(source, result)
+    check(result.contentEquals(byteArrayOf(0, 0, 0, 0, 63, -128, 0, -128, 86, 52, 18, -1)))
+    check(runCatching { NativeDraw.premultiply(source, ByteArray(11)) }.exceptionOrNull() is IllegalStateException)
+    val shortCurve = ByteBuffer.allocateDirect(24).order(ByteOrder.nativeOrder()).asDoubleBuffer()
+    shortCurve.put(0, 3.0)
+    PathBuilder().use { builder ->
+        check(runCatching { NativeDraw.append(builder, shortCurve, 3) }.exceptionOrNull() is IllegalStateException)
+    }
 }
 
 @OptIn(ExperimentalSkikoApi::class)
