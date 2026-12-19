@@ -6,11 +6,12 @@ import io.github.gaboron.spwisland.diagnostics.IslandLog
 import io.github.gaboron.spwisland.platform.AwtGraphicsDiagnostics
 import io.github.gaboron.spwisland.platform.SkikoRuntime
 import io.github.gaboron.spwisland.platform.WindowsGpuInput
+import io.github.gaboron.spwisland.platform.WindowsGaussianBlur
 import io.github.gaboron.spwisland.platform.WindowsDesktopBackdrop
 import io.github.gaboron.spwisland.platform.WindowsGpuTextureImport
 import io.github.gaboron.spwisland.core.IslandBackgroundStyle
 import io.github.gaboron.spwisland.core.GlassStatus
-import io.github.gaboron.spwisland.core.performance
+import io.github.gaboron.spwisland.core.desktopBackdrop
 import io.github.gaboron.spwisland.ui.IslandSurface
 import org.jetbrains.skiko.*
 import javax.swing.SwingUtilities
@@ -27,6 +28,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
     private var input: IslandGpuInput? = null
     private var nativeInput: WindowsGpuInput? = null
     private var backdrop: WindowsDesktopBackdrop? = null
+    private val blur = WindowsGaussianBlur(owner)
     private var inputSuppressed = false
     private var textureImport: WindowsGpuTextureImport? = null
     private val requiredRenderApi = GraphicsApi.DIRECT3D
@@ -49,13 +51,21 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
         "renderer" to rendererInfo,
         "awtCanvasGraphics" to AwtGraphicsDiagnostics.read(layer?.canvas?.graphicsConfiguration)
     )
-    val glassStatus get() = scene?.glassFailure?.let { GlassStatus("使用经典背景", it, warning = true) } ?: when {
+    val glassStatus get() = when {
+        surface.island.settings.desktopBackdrop == IslandBackgroundStyle.GAUSSIAN_BLUR -> blur.status
+        scene?.glassFailure != null -> GlassStatus("使用经典背景", scene?.glassFailure.orEmpty(), warning = true)
         scene?.glassWaitingForCrop == true -> GlassStatus("等待桌面图像", "等待完整的单屏后景，暂用经典背景。")
         else -> backdrop?.status ?: GlassStatus("等待桌面捕获")
     }
     private val visibility = object : ComponentAdapter() {
         override fun componentHidden(event: ComponentEvent) {
-            IslandLog.guard("IslandGpuRenderer", "componentHidden.callback_failed") { if (!owner.isVisible) { backdrop?.close(); backdrop = null } }
+            IslandLog.guard("IslandGpuRenderer", "componentHidden.callback_failed") {
+                if (!owner.isVisible) {
+                    blur.close()
+                    backdrop?.close()
+                    backdrop = null
+                }
+            }
         }
     }
     init { owner.addComponentListener(visibility) }
@@ -88,7 +98,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                                 if (!surface.hoverPose.fullyHidden) canvas.scoped {
                                     canvas.scale(scale.scaleX.toFloat(), scale.scaleY.toFloat())
                                     canvas.translate(surface.island.x.toFloat(), surface.island.y.toFloat())
-                                    val frame = surface.island.gpuFrame()
+                                    val frame = surface.island.gpuFrame(blur.active)
                                     val sample = backdrop?.sample(surface.island.x, surface.island.y,
                                         scale.scaleX.toFloat(), scale.scaleY.toFloat())
                                     painter.paint(canvas, frame, surface.hoverFrame(), sample, gpu.context)
@@ -152,17 +162,17 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                 nativeInput?.update(listOf(surface.island.bounds, surface.hoverFrame().maskKey, scale.scaleX, scale.scaleY),
                     inputSuppressed || settings.clickThrough || settings.autoHideOnHover ||
                         !surface.hoverPose.fullyShown, surface::inputRegion)
-                // The native session keeps publishing its last crop until explicitly closed.
-                if (!surface.hoverPose.fullyHidden && !inputSuppressed &&
-                    settings.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS &&
-                    settings.performance.renderLiquidGlass && owner.isVisible && scene?.glassFailure == null) {
+                val style = settings.desktopBackdrop.takeIf { !surface.hoverPose.fullyHidden && owner.isVisible }
+                if (style != IslandBackgroundStyle.GAUSSIAN_BLUR) blur.close()
+                // Only the refractive lens needs to read desktop pixels.
+                if (style == IslandBackgroundStyle.LIQUID_GLASS && !inputSuppressed && scene?.glassFailure == null) {
                     val source = backdrop ?: WindowsDesktopBackdrop(report, textureImport,
                         wakeRenderer = textureImport?.backdropWake()) {
                         try {
                             if (layer === current && owner.isVisible && !surface.hoverPose.fullyHidden &&
                                 scene?.glassFailure == null &&
-                                surface.island.settings.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS &&
-                                surface.island.settings.performance.renderLiquidGlass) current.needRender()
+                                surface.island.settings.desktopBackdrop == IslandBackgroundStyle.LIQUID_GLASS)
+                                current.needRender()
                         } catch (error: Throwable) {
                             IslandLog.failure("IslandGpuRenderer", "caught.error", error); fallback(error) }
                     }.also {
@@ -186,6 +196,11 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                     }
                 } else {
                     backdrop?.close(); backdrop = null
+                    if (style == IslandBackgroundStyle.GAUSSIAN_BLUR) {
+                        val frame = surface.hoverFrame()
+                        blur.update(frame.shape, surface.island.x, surface.island.y,
+                            scale.scaleX.toFloat(), scale.scaleY.toFloat(), frame.opacity.toFloat())
+                    }
                 }
                 current.needRender()
             }
@@ -208,6 +223,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
     }
 
     fun release() {
+        blur.close()
         val closeResources = {
             backdrop?.close(); backdrop = null
             scene?.close(); scene = null

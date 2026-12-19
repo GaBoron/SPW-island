@@ -45,6 +45,12 @@ internal class IslandGpuResources : AutoCloseable {
         return stroke
     }
 
+    /** Call inside the silhouette clip. A light hairline and a dark inner edge work on either desktop tone. */
+    fun blurBorder(canvas: Canvas, path: Path) {
+        canvas.drawPath(path, stroke(0x48000000, 4f))
+        canvas.drawPath(path, stroke(0x66ffffff, 2f))
+    }
+
     fun gradient(start: Float, end: Float, colors: IntArray, stops: FloatArray, alpha: Float = 1f): NativePaint {
         val next = Shader.makeLinearGradient(start, 0f, end, 0f, Gradient(Gradient.Colors(
             colors.map { Color4f((it ushr 16 and 255) / 255f, (it ushr 8 and 255) / 255f,

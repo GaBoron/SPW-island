@@ -17,6 +17,8 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
             val snapshot = if (pose.previous) frame.outgoing ?: return@forEach else frame.snapshot
             val block = pose.layout.block
             val palette = IslandPalette.from(frame.settings, snapshot.metadata.coverRgb)
+            // Host backdrop pixels stay in DWM, so per-line contrast sampling is unavailable.
+            val outline = frame.nativeBlur || palette.lyricOutline
             val time = snapshot.positionMs + frame.settings.offsetMs
             canvas.scoped {
                 canvas.clipRect(Rect.makeXYWH(inset - 8, 2f, width - inset * 2 + 16, height - 4f), ClipMode.INTERSECT, true)
@@ -26,12 +28,12 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
                     if (block.timedWords.isNotEmpty()) time else (time - (block.line?.startMs ?: 0)).coerceAtLeast(0),
                     inset, pose.layout.mainBaseline, width - inset * 2, block.mainFont.size2D,
                     frame.settings.karaoke, frame.settings.performance.detailedKaraoke, palette.lyric.rgb,
-                    palette.lyricOutline, pose.opacity, frame.longTones, adaptive = true,
+                    outline, pose.opacity, frame.longTones, adaptive = true,
                     allowLongTone = block.allowLongTone)
                 block.shapedSub?.let { shaped -> line(canvas, shaped, block.sub.orEmpty(), emptyList(),
                     (time - (block.line?.startMs ?: 0)).coerceAtLeast(0), inset, pose.layout.subBaseline,
                     width - inset * 2, block.subFont.size2D, false, false, 0xffb1b6c3.toInt(),
-                    palette.lyricOutline, pose.opacity, frame.longTones, adaptive = true) }
+                    outline, pose.opacity, frame.longTones, adaptive = true) }
             }
         }
     }

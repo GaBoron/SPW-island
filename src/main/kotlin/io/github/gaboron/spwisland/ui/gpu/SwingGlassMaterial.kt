@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.ui.gpu
 
+import io.github.gaboron.spwisland.core.IslandBackgroundStyle
 import io.github.gaboron.spwisland.core.PerformanceProfile
 import io.github.gaboron.spwisland.platform.SkikoRuntime
 import io.github.gaboron.spwisland.platform.WindowsDesktopBackdrop
+import io.github.gaboron.spwisland.platform.WindowsGaussianBlur
 import io.github.gaboron.spwisland.platform.WindowsGpuInput
 import io.github.gaboron.spwisland.platform.WindowsGpuTextureImport
 import io.github.gaboron.spwisland.ui.LiquidGlassSurface
@@ -29,7 +31,7 @@ import kotlin.math.floor
 internal class SwingGlassMaterial(private val owner: Window, private val surface: LiquidGlassSurface,
                                   private val changed: () -> Unit,
                                   private val report: (Throwable) -> Unit) : AutoCloseable {
-    data class Request(val width: Int, val height: Int, val arc: Double, val tint: Int,
+    data class Request(val width: Int, val height: Int, val arc: Double, val tint: Int, val style: IslandBackgroundStyle,
                        val scaleX: Float, val scaleY: Float, val screenX: Int, val screenY: Int)
     private val maintenance = Timer(
         TimeUnit.NANOSECONDS.toMillis(PerformanceProfile.STANDARD.screenCheckIntervalNs).toInt()
@@ -41,6 +43,7 @@ internal class SwingGlassMaterial(private val owner: Window, private val surface
     private var inputPeer: WindowsGpuInput? = null
     private var input: SwingGlassInput? = null
     private var content: SwingGlassContent? = null
+    private val blur = WindowsGaussianBlur(owner)
     private var optics: SwingGlassOptics? = null
     private var resources: IslandGpuResources? = null
     private var request: Request? = null
@@ -69,7 +72,6 @@ internal class SwingGlassMaterial(private val owner: Window, private val surface
     private fun install() {
         SkikoRuntime.load()
         resources = IslandGpuResources()
-        optics = SwingGlassOptics()
         content = SwingGlassContent(surface::paintGpuContent)
         val created = SkiaLayer(isVsyncEnabled = true, isVsyncFramelimitFallbackEnabled = true,
             frameBuffering = FrameBuffering.DOUBLE, renderApi = GraphicsApi.DIRECT3D)
@@ -90,7 +92,6 @@ internal class SwingGlassMaterial(private val owner: Window, private val surface
         resize()
         // Stock Skiko creates the D3D context during playback. Warm it while the owner is hidden.
         created.renderImmediately()
-        backdrop = WindowsDesktopBackdrop(::failLater, gpu, filterUnchanged = true) { backdropChanged() }
         inputPeer = WindowsGpuInput(owner)
         input = SwingGlassInput(listOf(checkNotNull(inputPeer).component, created.canvas),
             surface, owner, ::invalidateContent)
@@ -121,13 +122,30 @@ internal class SwingGlassMaterial(private val owner: Window, private val surface
                 RoundRectangle2D.Double(0.0, 0.0, next.width.toDouble(), next.height.toDouble(), next.arc, next.arc)
             }
             val p = SwingUtilities.convertPoint(surface, Point(), owner)
-            val padding = IslandGlassShaders.CAPTURE_PADDING
-            val left = floor((p.x - padding) * next.scaleX).toInt()
-            val top = floor((p.y - padding) * next.scaleY).toInt()
-            val right = ceil((p.x + next.width + padding) * next.scaleX).toInt()
-            val bottom = ceil((p.y + next.height + padding) * next.scaleY).toInt()
-            backdrop?.request(owner, inputPeer?.captureWindow,
-                left, top, right - left, bottom - top, allowHidden = true)
+            val nextGeometry = Triple(next.width, next.height, next.arc)
+            if (geometry != nextGeometry) {
+                geometry = nextGeometry
+                shape = RoundRectangle2D.Double(.5, .5, next.width - 1.0, next.height - 1.0, next.arc, next.arc)
+            }
+            if (next.style == IslandBackgroundStyle.GAUSSIAN_BLUR) {
+                backdrop?.close()
+                backdrop = null
+                optics?.close()
+                optics = null
+                blur.update(checkNotNull(shape), p.x, p.y, next.scaleX, next.scaleY)
+            } else {
+                blur.close()
+                val source = backdrop ?: WindowsDesktopBackdrop(::failLater, bridge, filterUnchanged = true) {
+                    backdropChanged()
+                }.also { backdrop = it }
+                val padding = IslandGlassShaders.CAPTURE_PADDING
+                val left = floor((p.x - padding) * next.scaleX).toInt()
+                val top = floor((p.y - padding) * next.scaleY).toInt()
+                val right = ceil((p.x + next.width + padding) * next.scaleX).toInt()
+                val bottom = ceil((p.y + next.height + padding) * next.scaleY).toInt()
+                source.request(owner, inputPeer?.captureWindow,
+                    left, top, right - left, bottom - top, allowHidden = true)
+            }
             if (owner.isVisible) current.needRender() else current.renderImmediately()
         } catch (error: Throwable) { failLater(error) }
     }
@@ -137,24 +155,26 @@ internal class SwingGlassMaterial(private val owner: Window, private val surface
         val cache = checkNotNull(resources)
         val foreground = checkNotNull(content)
         foreground.update(next.width, next.height, next.scaleX, next.scaleY)
-        val nextGeometry = Triple(next.width, next.height, next.arc)
-        if (geometry != nextGeometry) {
-            geometry = nextGeometry
-            shape = RoundRectangle2D.Double(.5, .5, next.width - 1.0, next.height - 1.0, next.arc, next.arc)
-        }
-        val path = cache.path(checkNotNull(shape))
+        val path = cache.path(shape ?: return)
         val p = SwingUtilities.convertPoint(surface, Point(), owner)
         val sample = backdrop?.sample(p.x, p.y, next.scaleX, next.scaleY)
         canvas.clear(0)
         var glass = false
         canvas.scoped {
             canvas.scale(next.scaleX, next.scaleY)
-            // A missing or incomplete crop must not freeze the previous monitor's background.
-            glass = checkNotNull(optics).draw(canvas, path, sample, next.arc, next.tint)
-            if (!glass) canvas.drawPath(path, cache.fill(next.tint))
-            canvas.drawPath(path, cache.stroke(surface.surfaceBorder.rgb, 1f))
+            if (next.style == IslandBackgroundStyle.GAUSSIAN_BLUR) {
+                // Native blur and the opaque fallback are both immediately presentable.
+                canvas.drawPath(path, cache.fill(next.tint, if (blur.active) .82f else 1f))
+                glass = true
+            } else {
+                val lens = optics ?: SwingGlassOptics().also { optics = it }
+                glass = lens.draw(canvas, path, sample, next.arc, next.tint)
+                if (!glass) canvas.drawPath(path, cache.fill(next.tint))
+            }
+            if (!blur.active) canvas.drawPath(path, cache.stroke(surface.surfaceBorder.rgb, 1f))
             canvas.scoped {
                 canvas.clipPath(path, org.jetbrains.skia.ClipMode.INTERSECT, true)
+                if (blur.active) cache.blurBorder(canvas, path)
                 foreground.image?.let { image -> canvas.drawImageRect(image,
                     Rect.makeWH(image.width.toFloat(), image.height.toFloat()),
                     Rect.makeWH(next.width.toFloat(), next.height.toFloat()), SamplingMode.LINEAR, null, true) }
@@ -196,7 +216,7 @@ internal class SwingGlassMaterial(private val owner: Window, private val surface
     }
 
     fun initializationTimedOut() {
-        if (!ready && !closed) fail(IllegalStateException("辅助窗口液态玻璃初始化超时，本次使用经典背景"))
+        if (!ready && !closed) fail(IllegalStateException("辅助窗口背景材质初始化超时，本次使用经典背景"))
     }
 
     private fun failLater(error: Throwable) {
@@ -216,6 +236,7 @@ internal class SwingGlassMaterial(private val owner: Window, private val surface
 
     private fun release() {
         maintenance.stop()
+        blur.close()
         val releaseScene = {
             backdrop?.close(); backdrop = null
             optics?.close(); optics = null

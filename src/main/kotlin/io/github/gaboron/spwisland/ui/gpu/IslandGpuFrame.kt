@@ -14,7 +14,7 @@ internal data class IslandGpuFrame(
     val longTones: LongToneAnalysis, val bands: FloatArray, val transition: Double,
     val progressMode: BackgroundProgressMode, val progressOpacity: Double,
     val info: ShapedText?, val infoText: String?, val controls: List<Control>, val progress: PlaybackProgress.Presentation?,
-    val progressBounds: Rectangle?, val queue: QueueContent?
+    val progressBounds: Rectangle?, val queue: QueueContent?, val nativeBlur: Boolean
 ) {
     data class Control(val bounds: Rectangle, val icon: PlaybackIcon, val color: Int, val pressed: Boolean)
 }

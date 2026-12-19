@@ -10,7 +10,9 @@ enum class SideContent(val showsSpectrum: Boolean, val showsSides: Boolean) {
 enum class BackgroundProgressMode { OFF, FILL, TOP_LINE }
 
 enum class IslandBackgroundStyle(val storageName: String) {
-    CLASSIC("classic"), LIQUID_GLASS("liquid_glass");
+    CLASSIC("classic"),
+    GAUSSIAN_BLUR("gaussian_blur"),
+    LIQUID_GLASS("liquid_glass");
 
     companion object {
         fun fromStorage(value: String): IslandBackgroundStyle =

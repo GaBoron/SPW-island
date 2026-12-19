@@ -52,23 +52,29 @@ internal object IslandRuntimeStatus {
     }
 
     private fun material(settings: IslandSettings, fallback: Boolean, glass: GlassStatus): List<IslandStatusEntry> {
+        val name = when (settings.backgroundStyle) {
+            IslandBackgroundStyle.CLASSIC -> "经典背景"
+            IslandBackgroundStyle.LIQUID_GLASS -> "液态玻璃"
+            IslandBackgroundStyle.GAUSSIAN_BLUR -> "高斯模糊"
+        }
         val (summary, detail) = when {
-            settings.backgroundStyle != IslandBackgroundStyle.LIQUID_GLASS -> "经典背景" to ""
-            settings.lowPerformance -> "经典背景" to "低性能模式停用液态玻璃。"
-            !settings.enabled -> "液态玻璃 · 待启用" to "显示词岛后开始桌面捕获。"
-            fallback -> "经典背景" to "词岛液态玻璃需要 GPU 绘制。"
+            settings.backgroundStyle == IslandBackgroundStyle.CLASSIC -> name to ""
+            settings.desktopBackdrop == null -> "经典背景" to "低性能模式停用${name}。"
+            !settings.enabled -> "$name · 待启用" to "显示词岛后启用背景材质。"
+            fallback -> "经典背景" to "${name}需要 GPU 绘制。"
+            settings.backgroundStyle == IslandBackgroundStyle.GAUSSIAN_BLUR -> "$name · ${glass.summary}" to glass.detail
             glass.hdrWhiteNits != null -> {
                 val mapping = if (glass.hdrWhiteNits == 0) "无法读取 SDR 白位，按 80 尼特映射。"
                     else "HDR 后景已映射到 SDR，白位 ${glass.hdrWhiteNits} 尼特。"
-                "液态玻璃 · HDR · ${glass.summary}" to (mapping + glass.detail)
+                "$name · HDR · ${glass.summary}" to (mapping + glass.detail)
             }
-            else -> "液态玻璃 · ${glass.summary}" to glass.detail
+            else -> "$name · ${glass.summary}" to glass.detail
         }
-        val capturing = settings.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS &&
-            !settings.lowPerformance && settings.enabled && !fallback
+        val active = settings.desktopBackdrop != null && settings.enabled && !fallback
+        val capturing = active && settings.desktopBackdrop == IslandBackgroundStyle.LIQUID_GLASS
         return buildList {
             add(IslandStatusEntry("背景材质", summary, detail,
-                capturing && glass.warning, IslandStatusGroup.RENDERING))
+                active && glass.warning, IslandStatusGroup.RENDERING))
             if (capturing && glass.framesPerSecond != null) add(IslandStatusEntry("桌面捕获",
                 "${glass.framesPerSecond} fps · 原生处理 ${glass.nativeTimeMs} ms",
                 "处理耗时不含界面等待与绘制。玻璃窗口从系统录屏中排除。",

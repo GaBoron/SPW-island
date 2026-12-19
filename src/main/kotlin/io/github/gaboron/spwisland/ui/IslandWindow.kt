@@ -444,8 +444,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
     }
 
     private fun displayFrameInterval(device: GraphicsDevice, profile: PerformanceProfile): Long =
-        frameClock.interval(device, profile, liquidGlass = renderer.active &&
-            settings.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS)
+        frameClock.interval(device, profile, desktopBackdrop = renderer.active && settings.desktopBackdrop != null)
 
     private fun sampleWindow(snapshot: PlaybackSnapshot, reason: String, pointerValid: Boolean? = null) {
         diagnostics.sample(window, reason, settings.performance, presentedFrames, renderer.cropRequests,

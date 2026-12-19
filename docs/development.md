@@ -32,7 +32,7 @@ SPW → host/ → core/ → ui/
 | 歌词布局与逐字动效 | `ActiveLyrics`、`IslandLyricsLayout`、`LyricPainter`、`AmllMotion`、`longtone/` |
 | 窗口、轮廓与拖动 | `IslandWindow`、`IslandPlacement`、`IslandGeometry`、`IslandHoverGeometry` |
 | GPU 绘制 | `ui/gpu/IslandGpuRenderer`、`IslandGpuScene`、`IslandGpuResources` |
-| Windows 玻璃 | `IslandGlassShaders`、`LiquidGlassSurface`、`native/glass/` |
+| 桌面背景材质 | `WindowsGaussianBlur`、`IslandGlassShaders`、`LiquidGlassSurface`、`native/glass/` |
 | 播放控制、队列与音量 | `PlaybackProgress`、`HostPlaybackQueue`、`HostQueueEntries`、`IslandVolumeFeedback`、`HostVolumeControl` |
 | 封面、频谱与配色 | `LocalTrackMetadata`、`SpectrumSource`、`ProcessSpectrum`、`IslandPalette` |
 | 设置与字体 | `IslandSettings`、`HostSettings`、`IslandConfigFile`、`ComposeFontPickerWindow` |
@@ -51,9 +51,13 @@ SPW → host/ → core/ → ui/
 
 ## 平台集成
 
+### 高斯模糊
+
+`WindowsGaussianBlur` 将词岛轮廓转换为窗口内的物理像素坐标。`GaussianBackdrop.cpp` 用同一路径裁剪 Windows 合成器的 HostBackdropBrush，放在 Skiko 子窗口下方。桌面变化由系统处理，轮廓和透明度不变时无需提交。原生画刷不提供像素回读，歌词使用固定描边。
+
 ### 液态玻璃
 
-Windows 的 `WindowsDesktopBackdrop` 对接 `native/glass/` 中的原生桌面采样。`DesktopDisplay` 按屏幕读取 HDR 状态和 SDR 白位。SDR 直接复制 BGRA8 裁片，HDR 采集线性 scRGB FP16，由 `DesktopToneMap` 在 D3D11 上将裁片映射到 sRGB 编码的 BGRA8。共享纹理、CPU 中转、玻璃材质和歌词对比度使用相同的颜色约定。
+Windows 的 `WindowsDesktopBackdrop` 对接 `native/glass/` 中的原生桌面采样。`DesktopDisplay` 按屏幕读取 HDR 状态和 SDR 白位。SDR 直接复制 BGRA8 裁片，HDR 采集线性 scRGB FP16，由 `DesktopToneMap` 在 D3D11 上将裁片映射到 sRGB 编码的 BGRA8。共享纹理、CPU 中转、背景材质和歌词对比度使用相同的颜色约定。
 
 GPU 路径按槽位复用同尺寸共享纹理。D3D12 复制队列等待 D3D11 写完，再复制到独立快照，完成后才能复用槽位。`WindowsGpuTextureImport` 只将快照交给 Skia。归还原生句柄时，Skia 可能仍在读取快照，因此每份快照只写一次。辅助窗口复用 `LiquidGlassSurface` 和 `SwingGlassMaterial`。
 

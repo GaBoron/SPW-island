@@ -6,7 +6,7 @@ import com.sun.jna.platform.win32.User32
 import com.sun.jna.platform.win32.WinDef.HWND
 import io.github.gaboron.spwisland.platform.GlobalMenuDismisser
 import io.github.gaboron.spwisland.core.IslandSettings
-import io.github.gaboron.spwisland.core.IslandBackgroundStyle
+import io.github.gaboron.spwisland.core.desktopBackdrop
 import java.awt.*
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
@@ -227,9 +227,7 @@ internal class LightweightPopupMenu(private val owner: Window, private val repor
             bounds.width - insets.left - insets.right, bounds.height - insets.top - insets.bottom)
     }
 
-    private fun usesGlass() = settings().let {
-        it.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS && !it.lowPerformance
-    }
+    private fun usesGlass() = settings().desktopBackdrop != null
 
     private fun palette(useDark: Boolean) = if (useDark) Palette(
         Color(0x20, 0x20, 0x20), Color(0xF5, 0xF5, 0xF5), if (usesGlass()) Color(0xC6, 0xC6, 0xC6) else Color(0x9D, 0x9D, 0x9D),

@@ -9,10 +9,10 @@ enum class PerformanceProfile(
     val animateLayout: Boolean,
     val detailedKaraoke: Boolean,
     val renderBackgroundProgress: Boolean,
-    val renderLiquidGlass: Boolean,
+    val renderDesktopBackdrop: Boolean,
     val spectrumMode: SpectrumMode,
     val lyricLookAhead: Int,
-    val maxLiquidGlassFrameRate: Int,
+    val maxBackdropFrameRate: Int,
     val preciseFrameTiming: Boolean,
     val hiddenPointerIntervalNs: Long,
     val screenCheckIntervalNs: Long,
@@ -28,7 +28,7 @@ enum class PerformanceProfile(
 ) {
     STANDARD(120, true, true, true, true, SpectrumMode.LIVE,
         lyricLookAhead = 3,
-        maxLiquidGlassFrameRate = 240,
+        maxBackdropFrameRate = 240,
         preciseFrameTiming = true,
         hiddenPointerIntervalNs = 1_000_000_000L / 30,
         screenCheckIntervalNs = 400_000_000L,
@@ -43,7 +43,7 @@ enum class PerformanceProfile(
         performanceReportIntervalNs = 10_000_000_000L),
     LOW(15, false, false, false, false, SpectrumMode.SYNTHETIC,
         lyricLookAhead = 1,
-        maxLiquidGlassFrameRate = 15,
+        maxBackdropFrameRate = 15,
         preciseFrameTiming = false,
         hiddenPointerIntervalNs = 1_000_000_000L / 15,
         screenCheckIntervalNs = 1_500_000_000L,
@@ -60,3 +60,7 @@ enum class PerformanceProfile(
 
 val IslandSettings.performance: PerformanceProfile
     get() = if (lowPerformance) PerformanceProfile.LOW else PerformanceProfile.STANDARD
+
+/** A null style disables desktop capture without changing the saved preference. */
+internal val IslandSettings.desktopBackdrop: IslandBackgroundStyle?
+    get() = backgroundStyle.takeIf { performance.renderDesktopBackdrop && it != IslandBackgroundStyle.CLASSIC }

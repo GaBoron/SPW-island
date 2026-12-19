@@ -20,8 +20,7 @@ internal class IslandGpuBackground(private val resources: IslandGpuResources) : 
         val path = resources.path(shape.shape)
         val duration = frame.snapshot.metadata.durationMs
         val progress = if (duration > 0) (frame.snapshot.positionMs.toDouble() / duration).coerceIn(0.0, 1.0) else 0.0
-        val attempted = frame.settings.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS &&
-            frame.settings.performance.renderLiquidGlass && backdrop != null
+        val attempted = frame.settings.desktopBackdrop == IslandBackgroundStyle.LIQUID_GLASS && backdrop != null
         val fill = frame.progressMode == BackgroundProgressMode.FILL && frame.snapshot.track != null &&
             frame.snapshot.status != PlaybackStatus.IDLE && frame.settings.performance.renderBackgroundProgress
         val key = shape.maskKey
@@ -32,7 +31,7 @@ internal class IslandGpuBackground(private val resources: IslandGpuResources) : 
             panelProgress.toFloat(), if (fill) frame.progressOpacity.toFloat() else 0f, frame.width, context = context)
         waitingForCrop = attempted && !liquid && glass.failure == null
         drawMaterial(canvas, frame, shape, palette, path, progress, liquid, replace = attempted && !liquid)
-        if (!liquid) canvas.drawPath(path, resources.stroke(0x13ffffff, 1f))
+        if (!liquid && !frame.nativeBlur) canvas.drawPath(path, resources.stroke(0x13ffffff, 1f))
         return liquid
     }
 
@@ -42,40 +41,39 @@ internal class IslandGpuBackground(private val resources: IslandGpuResources) : 
     private fun drawMaterial(canvas: Canvas, frame: IslandGpuFrame, shape: IslandHoverGeometry.Frame,
                              palette: IslandPalette, path: Path, progress: Double, liquid: Boolean,
                              replace: Boolean = false) {
-        val alpha = frame.settings.opacity * 255 / 100
-        val background = palette.background
+        // The desktop is already blurred below our transparent canvas. Only tint the foreground.
+        val alpha = if (frame.nativeBlur) (frame.settings.opacity * .5f * 255 / 100).roundToInt()
+            else frame.settings.opacity * 255 / 100
+        val background = if (frame.nativeBlur) Color.BLACK else palette.background
         val base = background.rgb and 0xffffff
         if (!liquid) canvas.drawPath(path, resources.fill(base or (alpha shl 24),
             blend = if (replace) BlendMode.SRC else BlendMode.SRC_OVER))
-        if (progress > 0 && frame.snapshot.track != null && frame.snapshot.status != PlaybackStatus.IDLE &&
-            frame.settings.performance.renderBackgroundProgress && frame.progressOpacity > 0) {
-            val main = shape.maskKey
-            val left = frame.controlIsland?.main?.x ?: 0
-            when (frame.progressMode) {
-                BackgroundProgressMode.FILL -> canvas.scoped {
-                    if (liquid) return@scoped // Optical shader already applies the existing fill progress.
-                    canvas.clipRect(Rect.makeXYWH(left.toFloat(), (frame.controlIsland?.main?.y ?: 0).toFloat(),
-                        (main.width * progress).toFloat(), main.height.toFloat()), ClipMode.INTERSECT, true)
-                    val bg = Color.RGBtoHSB(background.red, background.green, background.blue, null)
-                    val fg = Color.RGBtoHSB(palette.lyric.red, palette.lyric.green, palette.lyric.blue, null)
-                    val filled = Color(Color.HSBtoRGB(bg[0], bg[1] * .82f, (bg[2] + .10f).coerceAtMost(fg[2] * .35f)))
-                    fun mix(a: Int, b: Int) = (a + (b - a) * frame.progressOpacity).roundToInt().coerceIn(0, 255)
-                    val color = (alpha shl 24) or (mix(background.red, filled.red) shl 16) or
-                        (mix(background.green, filled.green) shl 8) or mix(background.blue, filled.blue)
-                    canvas.drawPath(path, resources.fill(color, blend = BlendMode.SRC))
-                }
-                BackgroundProgressMode.TOP_LINE -> {
-                    val inset = IslandGeometry.progressEdgeInset(main.width, main.height, frame.settings.notch, frame.settings.cornerRoundness)
-                    val start = left + inset.coerceAtLeast(2.0).toFloat()
-                    val end = (left + main.width - inset).coerceAtLeast(start.toDouble()).toFloat()
-                    val y = if (frame.settings.notch) shape.lyrics.bounds2D.maxY - .75 else shape.lyrics.bounds2D.minY + .75
-                    edge(canvas, start, end, end, y.toFloat(), palette.lyric.rgb,
-                        (42 * frame.progressOpacity).roundToInt())
-                    edge(canvas, start, end, start + (end - start) * progress.toFloat(), y.toFloat(), palette.lyric.rgb,
-                        (palette.lyric.alpha * frame.progressOpacity).roundToInt())
-                }
-                BackgroundProgressMode.OFF -> Unit
-            }
+        val showProgress = progress > 0 && frame.snapshot.track != null && frame.snapshot.status != PlaybackStatus.IDLE &&
+            frame.settings.performance.renderBackgroundProgress && frame.progressOpacity > 0
+        val main = shape.maskKey
+        val left = frame.controlIsland?.main?.x ?: 0
+        if (showProgress && !liquid && frame.progressMode == BackgroundProgressMode.FILL) canvas.scoped {
+            canvas.clipRect(Rect.makeXYWH(left.toFloat(), (frame.controlIsland?.main?.y ?: 0).toFloat(),
+                (main.width * progress).toFloat(), main.height.toFloat()), ClipMode.INTERSECT, true)
+            val bg = Color.RGBtoHSB(background.red, background.green, background.blue, null)
+            val fg = Color.RGBtoHSB(palette.lyric.red, palette.lyric.green, palette.lyric.blue, null)
+            val filled = Color(Color.HSBtoRGB(bg[0], bg[1] * .82f, (bg[2] + .10f).coerceAtMost(fg[2] * .35f)))
+            fun mix(a: Int, b: Int) = (a + (b - a) * frame.progressOpacity).roundToInt().coerceIn(0, 255)
+            val color = (alpha shl 24) or (mix(background.red, filled.red) shl 16) or
+                (mix(background.green, filled.green) shl 8) or mix(background.blue, filled.blue)
+            canvas.drawPath(path, resources.fill(color, blend = BlendMode.SRC))
+        }
+        // SRC fill replaces the base tint. Draw the rim above it, but below the progress line.
+        if (frame.nativeBlur) resources.blurBorder(canvas, path)
+        if (showProgress && frame.progressMode == BackgroundProgressMode.TOP_LINE) {
+            val inset = IslandGeometry.progressEdgeInset(main.width, main.height, frame.settings.notch, frame.settings.cornerRoundness)
+            val start = left + inset.coerceAtLeast(2.0).toFloat()
+            val end = (left + main.width - inset).coerceAtLeast(start.toDouble()).toFloat()
+            val y = if (frame.settings.notch) shape.lyrics.bounds2D.maxY - .75 else shape.lyrics.bounds2D.minY + .75
+            edge(canvas, start, end, end, y.toFloat(), palette.lyric.rgb,
+                (42 * frame.progressOpacity).roundToInt())
+            edge(canvas, start, end, start + (end - start) * progress.toFloat(), y.toFloat(), palette.lyric.rgb,
+                (palette.lyric.alpha * frame.progressOpacity).roundToInt())
         }
     }
 

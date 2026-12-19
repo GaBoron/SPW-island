@@ -155,7 +155,7 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
 
     internal val queueAnimating get() = queue.animating
 
-    internal fun gpuFrame(): IslandGpuFrame {
+    internal fun gpuFrame(nativeBlur: Boolean = false): IslandGpuFrame {
         val animation = if (settings.performance.animateLayout) transition else 1.0
         val controls = if ((controlIsland?.opacity ?: 0f) > 0f) playbackControls.map {
             IslandGpuFrame.Control(it.bounds, it.icon as PlaybackIcon, it.foreground.rgb,
@@ -167,7 +167,7 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
             longTones, bands, animation, backgroundProgress.mode, backgroundProgress.opacity,
             info, if (info != null) infoLabel else null, controls,
             if (controls.isNotEmpty()) progress.presentation() else null,
-            if (controls.isNotEmpty()) progress.bounds else null, queue.content(controlIsland?.queue))
+            if (controls.isNotEmpty()) progress.bounds else null, queue.content(controlIsland?.queue), nativeBlur)
     }
 
     private fun trackInfo(): ShapedText {

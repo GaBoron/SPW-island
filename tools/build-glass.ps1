@@ -28,11 +28,12 @@ foreach ($part in @('ucrt', 'shared', 'um', 'winrt', 'cppwinrt')) {
     $arguments += '/I' + (Join-Path $sdk.FullName $part)
 }
 $arguments += @((Join-Path $PSScriptRoot '..\native\glass\DesktopCapture.cpp'),
-    ('/Fo' + (Join-Path $targetDirectory 'DesktopCapture.obj')), ('/Fe' + $target), '/link', '/INCREMENTAL:NO',
+    (Join-Path $PSScriptRoot '..\native\glass\GaussianBackdrop.cpp'),
+    ('/Fo' + $targetDirectory + '/'), ('/Fe' + $target), '/link', '/INCREMENTAL:NO',
     ('/LIBPATH:' + (Join-Path $runtimeRoot 'lib\x64')),
     ('/LIBPATH:' + (Join-Path $compilerRoot.FullName 'lib\onecore\x64')),
     ('/LIBPATH:' + (Join-Path $sdkRoot ('Lib\' + $sdk.Name + '\um\x64'))),
     ('/LIBPATH:' + (Join-Path $sdkRoot ('Lib\' + $sdk.Name + '\ucrt\x64'))),
-    'windowsapp.lib', 'd3d11.lib', 'd3d12.lib', 'dxgi.lib', 'user32.lib')
+    'windowsapp.lib', 'd3d11.lib', 'd3d12.lib', 'dxgi.lib', 'user32.lib', 'dwmapi.lib', 'd2d1.lib')
 & (Join-Path $compilerRoot.FullName 'bin\Hostx64\x64\cl.exe') @arguments
 if ($LASTEXITCODE -ne 0) { throw "Desktop capture build failed: $LASTEXITCODE" }

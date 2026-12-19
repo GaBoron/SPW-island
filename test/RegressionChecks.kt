@@ -12,10 +12,15 @@ import io.github.gaboron.spwisland.ui.checkFrameTiming
 import io.github.gaboron.spwisland.ui.checkHoverIdle
 import io.github.gaboron.spwisland.ui.checkLyricPreparation
 import io.github.gaboron.spwisland.ui.checkWindowSpectrumCapture
+import io.github.gaboron.spwisland.ui.gpu.checkGaussianBlur
 import io.github.gaboron.spwisland.ui.gpu.checkLineContrast
 
 object RegressionChecks {
     @JvmStatic fun main(args: Array<String>) {
+        if (args.contentEquals(arrayOf("--windows-blur"))) {
+            io.github.gaboron.spwisland.ui.gpu.checkWindowsBlur()
+            return
+        }
         check(externalModes["unknown"] == null)
         check(externalModes.keys.toList() == listOf("sequential", "repeatAll", "repeatOne", "shuffle"))
         check(externalModes.values.toList() == PlaybackMode.entries)
@@ -29,5 +34,6 @@ object RegressionChecks {
         checkControlIsland()
         checkQueueSelection()
         checkLineContrast()
+        checkGaussianBlur()
     }
 }

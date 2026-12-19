@@ -193,14 +193,16 @@
           "title": "背景样式",
           "entries": [
             "经典背景",
+            "高斯模糊",
             "液态玻璃（实验性）"
           ],
           "entry_values": [
             "classic",
+            "gaussian_blur",
             "liquid_glass"
           ],
           "default_value": "classic",
-          "summary": "液态玻璃需要 Windows 11 和 GPU 绘制，支持 SDR 与 HDR。低性能模式下使用经典背景。"
+          "summary": "高斯模糊和液态玻璃需要 Windows 11 和 GPU 绘制。高斯模糊跟随系统透明效果。低性能模式下使用经典背景。"
         },
         {
           "type": "seekbar",

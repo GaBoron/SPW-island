@@ -2,7 +2,7 @@
 package io.github.gaboron.spwisland.ui
 
 import io.github.gaboron.spwisland.platform.SystemTheme
-import io.github.gaboron.spwisland.core.IslandBackgroundStyle
+import io.github.gaboron.spwisland.core.desktopBackdrop
 import io.github.gaboron.spwisland.core.IslandSettings
 import java.awt.*
 import java.awt.event.ComponentAdapter
@@ -272,9 +272,7 @@ internal class AboutDialog(private val owner: Window, private val report: (Throw
         attach(component)
     }
 
-    private fun usesGlass(): Boolean = settings().let {
-        it.backgroundStyle == IslandBackgroundStyle.LIQUID_GLASS && !it.lowPerformance
-    }
+    private fun usesGlass(): Boolean = settings().desktopBackdrop != null
 
     private fun palette(useDark: Boolean, glass: Boolean): Palette {
         val base = if (useDark) Palette(
