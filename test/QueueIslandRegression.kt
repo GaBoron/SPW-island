@@ -126,6 +126,18 @@ internal fun checkQueueInteraction() {
                 pixel(x, y) and 255 > 170
             } })
         }
+        // A palette change must refresh an already visible queue without changing the track or scroll position.
+        val original = panel.settings
+        panel.settings = original.copy(backgroundStyle = IslandBackgroundStyle.CLASSIC_LIGHT)
+        frame()
+        checkControlRenderers(panel) { pixel ->
+            check((pixel(list.x + 24, point.y) ushr 16 and 255) < 80)
+            check((pixel(list.x + 35, point.y) ushr 16 and 255) > 180)
+        }
+        check(buttons.all { it.foreground.red < 90 })
+        panel.settings = original
+        frame()
+        check(buttons.all { it.foreground.red > 100 })
         fun mouse(id: Int) = target.dispatchEvent(MouseEvent(target, id, 0, 0, 56, 76, 1, false, MouseEvent.BUTTON1))
         fun click() {
             mouse(MouseEvent.MOUSE_PRESSED)

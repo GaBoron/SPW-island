@@ -31,7 +31,7 @@ internal class IslandGpuBackground(private val resources: IslandGpuResources) : 
             panelProgress.toFloat(), if (fill) frame.progressOpacity.toFloat() else 0f, frame.width, context = context)
         waitingForCrop = attempted && !liquid && glass.failure == null
         drawMaterial(canvas, frame, shape, palette, path, progress, liquid, replace = attempted && !liquid)
-        if (!liquid && !frame.nativeBlur) canvas.drawPath(path, resources.stroke(0x13ffffff, 1f))
+        if (!liquid && !frame.nativeBlur) canvas.drawPath(path, resources.stroke(palette.theme.border.rgb, 1f))
         return liquid
     }
 
@@ -55,13 +55,8 @@ internal class IslandGpuBackground(private val resources: IslandGpuResources) : 
         if (showProgress && !liquid && frame.progressMode == BackgroundProgressMode.FILL) canvas.scoped {
             canvas.clipRect(Rect.makeXYWH(left.toFloat(), (frame.controlIsland?.main?.y ?: 0).toFloat(),
                 (main.width * progress).toFloat(), main.height.toFloat()), ClipMode.INTERSECT, true)
-            val bg = Color.RGBtoHSB(background.red, background.green, background.blue, null)
-            val fg = Color.RGBtoHSB(palette.lyric.red, palette.lyric.green, palette.lyric.blue, null)
-            val filled = Color(Color.HSBtoRGB(bg[0], bg[1] * .82f, (bg[2] + .10f).coerceAtMost(fg[2] * .35f)))
-            fun mix(a: Int, b: Int) = (a + (b - a) * frame.progressOpacity).roundToInt().coerceIn(0, 255)
-            val color = (alpha shl 24) or (mix(background.red, filled.red) shl 16) or
-                (mix(background.green, filled.green) shl 8) or mix(background.blue, filled.blue)
-            canvas.drawPath(path, resources.fill(color, blend = BlendMode.SRC))
+            val color = palette.progressFill(alpha, frame.progressOpacity, background)
+            canvas.drawPath(path, resources.fill(color.rgb, blend = BlendMode.SRC))
         }
         // SRC fill replaces the base tint. Draw the rim above it, but below the progress line.
         if (frame.nativeBlur) resources.blurBorder(canvas, path)

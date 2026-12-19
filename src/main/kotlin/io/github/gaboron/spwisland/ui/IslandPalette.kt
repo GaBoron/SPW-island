@@ -1,17 +1,53 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.ui
 
+import io.github.gaboron.spwisland.core.IslandBackgroundStyle
 import io.github.gaboron.spwisland.core.IslandSettings
 import java.awt.Color
 import kotlin.math.roundToInt
 import kotlin.math.pow
 
-data class IslandPalette(val lyric: Color, val background: Color, val spectrum: Color,
-                         val lyricOutline: Boolean) {
+internal val IslandSettings.islandTheme: IslandTheme
+    get() = if (backgroundStyle == IslandBackgroundStyle.CLASSIC_LIGHT) IslandTheme.LIGHT else IslandTheme.DARK
+
+/** Fixed colors are shared by the Swing and Skia paths and independent of the current cover. */
+internal enum class IslandTheme(val light: Boolean) {
+    DARK(false), LIGHT(true);
+
+    val background = if (light) Color(248, 249, 252) else Color(7, 8, 12)
+    val border = if (light) Color(0, 0, 0, 42) else Color(255, 255, 255, 19)
+    val foreground = if (light) Color(20, 23, 30) else Color.WHITE
+    val dim = if (light) Color(91, 96, 107) else Color(126, 129, 138)
+    val translation = if (light) Color(68, 75, 90) else Color(177, 182, 195)
+    val outline = if (light) Color(255, 255, 255, 215) else Color(0, 0, 0, 200)
+    val status = if (light) Color(70, 85, 103) else Color(115, 131, 149)
+    val waiting = if (light) Color(39, 53, 72) else Color(190, 204, 221)
+    val button = if (light) Color(36, 43, 56) else Color(223, 228, 237)
+    val disabledButton = if (light) Color(128, 135, 148) else Color(110, 118, 132)
+    val activeButton = if (light) Color(0, 87, 177) else Color(144, 196, 255)
+    val track = if (light) Color(189, 194, 205) else Color(72, 77, 89)
+    val muted = if (light) Color(73, 82, 99) else Color(165, 174, 192)
+    val info = LyricColors(muted, dim, null)
+}
+
+data class LyricColors(val text: Color, val dim: Color, val outline: Color?)
+
+internal data class IslandPalette(val theme: IslandTheme, val lyric: Color, val background: Color,
+                                  val spectrum: Color, val lyricOutline: Boolean) {
+    fun colors(text: Color, forceOutline: Boolean = false) =
+        LyricColors(text, theme.dim, theme.outline.takeIf { lyricOutline || forceOutline })
+
+    /** Replace the base tint at the same opacity in both renderers. */
+    fun progressFill(alpha: Int, amount: Double, base: Color = background): Color {
+        val hsb = Color.RGBtoHSB(base.red, base.green, base.blue, null)
+        val brightness = if (theme.light) hsb[2] - .10f
+            else (hsb[2] + .10f).coerceAtMost(maxOf(lyric.red, lyric.green, lyric.blue) / 255f * .35f)
+        val filled = Color.getHSBColor(hsb[0], hsb[1] * .82f, brightness)
+        fun mix(a: Int, b: Int) = (a + (b - a) * amount).roundToInt().coerceIn(0, 255)
+        return Color(mix(base.red, filled.red), mix(base.green, filled.green), mix(base.blue, filled.blue), alpha)
+    }
+
     companion object {
-        private val DEFAULT_BACKGROUND = Color(7, 8, 12)
-        private val DIM_LYRIC = Color(126, 129, 138)
-        private val SUB_LYRIC = Color(177, 182, 195)
         private const val BACKGROUND_BRIGHTNESS = .11f
         private const val MAX_BACKGROUND_SATURATION = .65f
         private const val MAX_LYRIC_SATURATION = .42f
@@ -19,26 +55,35 @@ data class IslandPalette(val lyric: Color, val background: Color, val spectrum: 
         private const val MIN_TRANSPARENT_CONTRAST = 4.5
 
         fun from(settings: IslandSettings, coverRgb: Int?): IslandPalette {
+            val theme = settings.islandTheme
             val cover = coverRgb?.let { Color(it) }
             val hsb = cover?.let { Color.RGBtoHSB(it.red, it.green, it.blue, null) }
-            // The sampled hue is only an accent: keep the background dark and the lyric light.
-            val dark = hsb?.let {
-                Color.getHSBColor(it[0], it[1].coerceAtMost(MAX_BACKGROUND_SATURATION), BACKGROUND_BRIGHTNESS)
+            val background = when {
+                !settings.backgroundCoverColor || hsb == null -> theme.background
+                theme.light -> Color.getHSBColor(hsb[0], hsb[1] * .09f, .99f)
+                else -> Color.getHSBColor(hsb[0], hsb[1].coerceAtMost(MAX_BACKGROUND_SATURATION), BACKGROUND_BRIGHTNESS)
             }
-            val background = if (settings.backgroundCoverColor) dark ?: DEFAULT_BACKGROUND else DEFAULT_BACKGROUND
-            val sampledBright = hsb?.let { Color.getHSBColor(it[0], it[1].coerceAtMost(.55f), 1f) }
-            val lyric = if (settings.lyricCoverColor && hsb != null)
-                brightCoverColor(hsb[0], hsb[1], background) else Color.WHITE
-            val lyricOutline = settings.lyricCoverColor && settings.backgroundCoverColor && cover != null && run {
-                // White content behind a translucent island is the hard case for pale lyric colors.
-                val visibleBackground = overWhite(background, settings.opacity)
-                minOf(contrast(lyric, visibleBackground), contrast(DIM_LYRIC, visibleBackground),
-                    contrast(SUB_LYRIC, visibleBackground)) < MIN_TRANSPARENT_CONTRAST
+            val lyric = when {
+                !settings.lyricCoverColor || hsb == null -> theme.foreground
+                theme.light -> Color.getHSBColor(hsb[0], hsb[1].coerceAtMost(.8f), .21f)
+                else -> brightCoverColor(hsb[0], hsb[1], background)
             }
-            return IslandPalette(
-                lyric, background,
-                if (settings.spectrumCoverColor) sampledBright ?: Color.WHITE else Color.WHITE,
-                lyricOutline)
+            val spectrum = when {
+                !settings.spectrumCoverColor || hsb == null -> theme.foreground
+                theme.light -> Color.getHSBColor(hsb[0], hsb[1].coerceAtMost(.85f), .35f)
+                else -> Color.getHSBColor(hsb[0], hsb[1].coerceAtMost(.55f), 1f)
+            }
+            // Test the least distinct lyric shade over the worst-case desktop for this palette.
+            val outline = when {
+                theme.light -> contrast(theme.dim, composite(background, settings.opacity, 0)) < MIN_TRANSPARENT_CONTRAST
+                settings.lyricCoverColor && settings.backgroundCoverColor && cover != null -> {
+                    val visible = composite(background, settings.opacity, 255)
+                    minOf(contrast(lyric, visible), contrast(theme.dim, visible),
+                        contrast(theme.translation, visible)) < MIN_TRANSPARENT_CONTRAST
+                }
+                else -> false
+            }
+            return IslandPalette(theme, lyric, background, spectrum, outline)
         }
 
         private fun brightCoverColor(hue: Float, saturation: Float, background: Color): Color {
@@ -55,16 +100,16 @@ data class IslandPalette(val lyric: Color, val background: Color, val spectrum: 
             return Color.getHSBColor(hue, low, 1f)
         }
 
-        private fun overWhite(color: Color, opacity: Int): Color {
+        private fun composite(color: Color, opacity: Int, desktop: Int): Color {
             val alpha = opacity.coerceIn(0, 100) / 100.0
-            fun channel(value: Int) = (value * alpha + 255 * (1 - alpha)).roundToInt()
+            fun channel(value: Int) = (value * alpha + desktop * (1 - alpha)).roundToInt()
             return Color(channel(color.red), channel(color.green), channel(color.blue))
         }
 
         private fun contrast(first: Color, second: Color): Double {
-            val lighter = maxOf(luminance(first), luminance(second))
-            val darker = minOf(luminance(first), luminance(second))
-            return (lighter + .05) / (darker + .05)
+            val a = luminance(first)
+            val b = luminance(second)
+            return (maxOf(a, b) + .05) / (minOf(a, b) + .05)
         }
 
         private fun luminance(color: Color): Double {

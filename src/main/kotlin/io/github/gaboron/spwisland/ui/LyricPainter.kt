@@ -9,10 +9,10 @@ import io.github.gaboron.spwisland.longtone.LongToneAnalysis
 /** Shapes the whole line together, so combining marks and bidirectional scripts stay intact. */
 object LyricPainter {
     fun draw(g: Graphics2D, text: String, words: List<Word>, position: Long, x: Float, baseline: Float,
-             available: Float, font: Font, karaoke: Boolean, color: Color = Color.WHITE,
+             available: Float, font: Font, karaoke: Boolean, colors: LyricColors,
              detailedKaraoke: Boolean = true,
              fallbackFont: Font = SystemUiFont.derive(font.style, font.size2D),
-             contrastOutline: Boolean = false, shapedText: ShapedText? = null,
+             shapedText: ShapedText? = null,
              longToneAnalysis: LongToneAnalysis? = null, allowLongTone: Boolean = true) {
         if (text.isEmpty() || available <= 0) return
         val shaped = shapedText ?: LyricTypography.shape(text, font, fallbackFont)
@@ -23,35 +23,33 @@ object LyricPainter {
         try {
             copy.clip(Rectangle2D.Float(x - font.size2D * .16f, baseline - layout.ascent - font.size2D * .3f,
                 available + font.size2D * .32f, layout.ascent + layout.descent + font.size2D * .6f))
-            if (contrastOutline && (!karaoke || words.isEmpty()))
-                LyricContrastOutline.draw(copy, shaped.outline, font.size2D, origin.toDouble(), baseline.toDouble())
             if (karaoke && words.isNotEmpty()) {
                 if (lightweight) drawLightweightKaraoke(copy, shaped, boundary, origin, baseline,
-                    font.size2D, color, contrastOutline)
+                    font.size2D, colors)
                 else AmllWordPainter.draw(copy, shaped, text, words, position, origin, baseline,
-                    font.size2D, true, color, contrastOutline, geometry,
+                    font.size2D, true, colors, geometry,
                     if (allowLongTone && geometry != null) longToneAnalysis?.forWords(words) else null,
                     allowLongTone)
                 return
             }
-            copy.color = color
+            LyricContrastOutline.draw(copy, shaped, font.size2D, colors.outline, origin, baseline)
+            copy.color = colors.text
             drawShaped(copy, shaped, origin, baseline)
         } finally { copy.dispose() }
     }
 
     private fun drawLightweightKaraoke(g: Graphics2D, shaped: ShapedText, boundary: Float,
                                        origin: Float, baseline: Float, fontSize: Float,
-                                       color: Color, contrastOutline: Boolean) {
+                                       colors: LyricColors) {
         val width = if (shaped.layout.isLeftToRight) boundary - shaped.left else shaped.right - boundary
-        if (contrastOutline)
-            LyricContrastOutline.draw(g, shaped.outline, fontSize, origin.toDouble(), baseline.toDouble())
-        g.color = Color(126, 129, 138)
+        LyricContrastOutline.draw(g, shaped, fontSize, colors.outline, origin, baseline)
+        g.color = colors.dim
         drawShaped(g, shaped, origin, baseline)
         if (width <= 0) return
         val clipX = if (shaped.layout.isLeftToRight) origin + shaped.left else origin + boundary
         g.clip(Rectangle2D.Float(clipX, baseline - shaped.layout.ascent, width,
             shaped.layout.ascent + shaped.layout.descent))
-        g.color = color
+        g.color = colors.text
         drawShaped(g, shaped, origin, baseline)
     }
 

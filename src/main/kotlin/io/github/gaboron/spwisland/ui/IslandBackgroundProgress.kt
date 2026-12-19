@@ -48,11 +48,7 @@ internal object IslandBackgroundProgress {
             // Replace the base fill instead of stacking alpha, so completed areas do not become opaquer.
             g.composite = AlphaComposite.Src
             val alpha = settings.opacity * 255 / 100
-            val base = palette.background
-            val filled = progressColor(palette, alpha)
-            fun mix(start: Int, end: Int) = (start + (end - start) * opacity).roundToInt().coerceIn(0, 255)
-            g.color = Color(mix(base.red, filled.red), mix(base.green, filled.green),
-                mix(base.blue, filled.blue), alpha)
+            g.color = palette.progressFill(alpha, opacity)
             g.fill(shape)
         } finally {
             g.composite = composite
@@ -91,13 +87,4 @@ internal object IslandBackgroundProgress {
 
     private fun withAlpha(color: Color, alpha: Int) =
         Color(color.red, color.green, color.blue, alpha.coerceIn(0, 255))
-
-    private fun progressColor(palette: IslandPalette, alpha: Int): Color {
-        val backgroundHsb = Color.RGBtoHSB(
-            palette.background.red, palette.background.green, palette.background.blue, null)
-        val lyricHsb = Color.RGBtoHSB(palette.lyric.red, palette.lyric.green, palette.lyric.blue, null)
-        val brightness = (backgroundHsb[2] + .10f).coerceAtMost(lyricHsb[2] * .35f)
-        val rgb = Color.getHSBColor(backgroundHsb[0], backgroundHsb[1] * .82f, brightness)
-        return Color(rgb.red, rgb.green, rgb.blue, alpha)
-    }
 }

@@ -47,7 +47,7 @@ internal class IslandGpuScene : AutoCloseable {
                 layout.leadingCenterX, lyricHeight / 2, layout.leadingSize, palette.spectrum.rgb)
             lyrics.rows(canvas, frame, contentWidth, lyricHeight, layout.textInset)
             sides.trailing(canvas, frame.settings.sideContent, frame.snapshot, frame.bands, layout.statusCenterX(contentWidth),
-                lyricHeight / 2, layout.leadingSize, palette.spectrum.rgb, frame.settings.performance.animateLayout)
+                lyricHeight / 2, layout.leadingSize, palette, frame.settings.performance.animateLayout)
         }
         controls.draw(canvas, frame)
     }

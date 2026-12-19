@@ -23,7 +23,7 @@ internal class IslandGpuControls(private val resources: IslandGpuResources, priv
             canvas.translate(-island.bounds.centerX.toFloat(), -island.bounds.centerY.toFloat())
             frame.info?.let { info ->
                 lyrics.line(canvas, info, frame.infoText.orEmpty(), emptyList(), 0, island.infoX, island.infoBaseline,
-                    island.infoWidth, 12f, false, false, 0xffa5aec0.toInt(), false, 1f)
+                    island.infoWidth, 12f, false, false, frame.settings.islandTheme.info, 1f)
             }
             for (control in frame.controls) canvas.scoped {
                 val shiftIcon = if (control.pressed) 1 else 0
@@ -41,7 +41,7 @@ internal class IslandGpuControls(private val resources: IslandGpuResources, priv
                 canvas.translate(bounds.x.toFloat(), bounds.y.toFloat())
                 val span = (bounds.width - 96).coerceAtLeast(1)
                 val filled = (span * progress.fraction).toFloat()
-                canvas.drawRRect(RRect.makeXYWH(48f, 12f, span.toFloat(), 4f, 2f), resources.fill(0xff484d59.toInt()))
+                canvas.drawRRect(RRect.makeXYWH(48f, 12f, span.toFloat(), 4f, 2f), resources.fill(frame.settings.islandTheme.track.rgb))
                 if (filled > 0) canvas.drawRRect(RRect.makeXYWH(48f, 12f, filled, 4f, 2f), resources.fill(progress.color))
                 if (progress.knobOpacity > 0f) canvas.drawCircle(50f + filled, 14f, 5f,
                     resources.fill(opacity(progress.color, progress.knobOpacity)))

@@ -40,8 +40,9 @@ internal class AboutDialog(private val owner: Window, private val report: (Throw
 
     fun show() {
         check(SwingUtilities.isEventDispatchThread())
-        val useDark = !SystemTheme.isLight()
-        val useGlass = usesGlass()
+        val current = settings()
+        val useDark = useDarkPalette(current)
+        val useGlass = current.desktopBackdrop != null
         if (window == null || dark != useDark || glass != useGlass) {
             window?.dispose()
             dark = useDark
@@ -63,9 +64,15 @@ internal class AboutDialog(private val owner: Window, private val report: (Throw
         }
     }
 
+    private fun useDarkPalette(options: IslandSettings) = !options.islandTheme.light && !SystemTheme.isLight()
+
     private fun refreshStatus() {
         if (window == null) return
-        if (dark != !SystemTheme.isLight() || glass != usesGlass()) { show(); return }
+        val options = settings()
+        if (dark != useDarkPalette(options) || glass != (options.desktopBackdrop != null)) {
+            show()
+            return
+        }
         val current = status()
         if (current == displayedStatus) return
         displayedStatus = current
@@ -271,8 +278,6 @@ internal class AboutDialog(private val owner: Window, private val report: (Throw
         }
         attach(component)
     }
-
-    private fun usesGlass(): Boolean = settings().desktopBackdrop != null
 
     private fun palette(useDark: Boolean, glass: Boolean): Palette {
         val base = if (useDark) Palette(

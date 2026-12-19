@@ -11,8 +11,11 @@ enum class BackgroundProgressMode { OFF, FILL, TOP_LINE }
 
 enum class IslandBackgroundStyle(val storageName: String) {
     CLASSIC("classic"),
+    CLASSIC_LIGHT("classic_light"),
     GAUSSIAN_BLUR("gaussian_blur"),
     LIQUID_GLASS("liquid_glass");
+
+    val isClassic get() = this == CLASSIC || this == CLASSIC_LIGHT
 
     companion object {
         fun fromStorage(value: String): IslandBackgroundStyle =

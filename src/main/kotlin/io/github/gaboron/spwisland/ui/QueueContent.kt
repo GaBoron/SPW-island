@@ -14,9 +14,15 @@ import java.util.Locale
 
 /** Cache the same text outlines, row highlights and scrollbar for Swing and Skia. */
 internal class QueueContent(width: Int, rows: Int, queue: PlaybackQueue?, first: Int, hovered: Int,
-                            scrollbar: QueueScrollbar?, active: Boolean) {
+                            scrollbar: QueueScrollbar?, active: Boolean, val theme: IslandTheme) {
     data class Part(val shape: Shape, val x: Float, val y: Float, val color: Color)
     val parts = buildList {
+        val primary = if (theme.light) theme.button else Color(230, 234, 242)
+        val muted = theme.muted
+        val accent = if (theme.light) theme.activeButton else Color(174, 212, 255)
+        val selection = if (theme.light) Color(19, 105, 212, 28) else Color(130, 182, 255, 36)
+        val highlight = if (theme.light) Color(0, 0, 0, 24) else Color(255, 255, 255, 45)
+        val thumb = if (theme.light) Color(0, 0, 0, 96) else Color(255, 255, 255, 96)
         fun label(text: ShapedText, x: Float, baseline: Float, color: Color) {
             add(Part(text.outline, x, baseline, color))
         }
@@ -79,12 +85,6 @@ internal class QueueContent(width: Int, rows: Int, queue: PlaybackQueue?, first:
         val title = SystemUiFont.derive(Font.PLAIN, 13f)
         val detail = SystemUiFont.derive(Font.PLAIN, 11f)
         val numberFont = SystemUiFont.derive(Font.PLAIN, 10f)
-        val primary = Color(230, 234, 242)
-        val muted = Color(165, 174, 192)
-        val accent = Color(174, 212, 255)
-        val selection = Color(130, 182, 255, 36)
-        val highlight = Color(255, 255, 255, 45)
-        val thumb = Color(255, 255, 255, 96)
         val triangle = Path2D.Float().apply {
             moveTo(0f, 0f)
             lineTo(8f, 5f)

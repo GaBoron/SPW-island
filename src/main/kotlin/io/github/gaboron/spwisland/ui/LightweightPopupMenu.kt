@@ -114,9 +114,11 @@ internal class LightweightPopupMenu(private val owner: Window, private val repor
         }
     }
 
-    private fun update(entries: List<PopupMenuEntry>, useDark: Boolean) {
+    private fun update(entries: List<PopupMenuEntry>, systemDark: Boolean) {
         val nextKey = entries.map { LayoutKey(it.kind, it.id, it.label) }
-        val useGlass = usesGlass()
+        val current = settings()
+        val useDark = systemDark && !current.islandTheme.light
+        val useGlass = current.desktopBackdrop != null
         if (dark != useDark || glass != useGlass || layoutKey != nextKey) {
             dark = useDark
             glass = useGlass

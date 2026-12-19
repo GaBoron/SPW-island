@@ -2,6 +2,7 @@
 package io.github.gaboron.spwisland.ui.gpu
 
 import io.github.gaboron.spwisland.core.*
+import io.github.gaboron.spwisland.ui.IslandPalette
 import org.jetbrains.skia.*
 import kotlin.math.sin
 
@@ -34,19 +35,20 @@ internal class IslandGpuSides(private val resources: IslandGpuResources) {
     }
 
     fun trailing(canvas: Canvas, mode: SideContent, snapshot: PlaybackSnapshot, bands: FloatArray,
-                 x: Float, y: Float, size: Float, color: Int, animate: Boolean) {
+                 x: Float, y: Float, size: Float, palette: IslandPalette, animate: Boolean) {
+        val theme = palette.theme
         when (mode) {
-            SideContent.COVER_SPECTRUM -> spectrum(canvas, bands, x, y, size, color)
+            SideContent.COVER_SPECTRUM -> spectrum(canvas, bands, x, y, size, palette.spectrum.rgb)
             SideContent.SPECTRUM, SideContent.COVER -> {
                 if (snapshot.line == null && snapshot.lyrics.isEmpty() && snapshot.playing) {
                     for (i in 0..2) {
                         val alpha = if (animate) (150 + 90 * sin(snapshot.positionMs / 350.0 - i)).toInt() else 150
-                        canvas.drawCircle(x - 6 + i * 7, y, 2f, resources.fill((alpha shl 24) or 0xbeccdd))
+                        canvas.drawCircle(x - 6 + i * 7, y, 2f, resources.fill(theme.waiting.rgb, alpha / 255f))
                     }
-                } else if (snapshot.playing) canvas.drawCircle(x, y, 3f, resources.fill(0xff738395.toInt()))
+                } else if (snapshot.playing) canvas.drawCircle(x, y, 3f, resources.fill(theme.status.rgb))
                 else {
-                    canvas.drawRRect(RRect.makeXYWH(x - 6, y - 5, 3f, 10f, 1f), resources.fill(0xff738395.toInt()))
-                    canvas.drawRRect(RRect.makeXYWH(x, y - 5, 3f, 10f, 1f), resources.fill(0xff738395.toInt()))
+                    canvas.drawRRect(RRect.makeXYWH(x - 6, y - 5, 3f, 10f, 1f), resources.fill(theme.status.rgb))
+                    canvas.drawRRect(RRect.makeXYWH(x, y - 5, 3f, 10f, 1f), resources.fill(theme.status.rgb))
                 }
             }
             SideContent.NONE -> Unit

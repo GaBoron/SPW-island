@@ -115,7 +115,8 @@ class PlaybackProgress internal constructor(private val seek: (Long) -> Unit,
             val view = presentation()
             val span = (width - 96).coerceAtLeast(1)
             val filled = span * view.fraction
-            g.color = Color(72, 77, 89); g.fillRoundRect(48, 12, span, 4, 4, 4)
+            g.color = background
+            g.fillRoundRect(48, 12, span, 4, 4, 4)
             g.color = Color(view.color, true)
             g.fill(RoundRectangle2D.Double(48.0, 12.0, filled, 4.0, 4.0, 4.0))
             if (view.knobOpacity > 0f) {

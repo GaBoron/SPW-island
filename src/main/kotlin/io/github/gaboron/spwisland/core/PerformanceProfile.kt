@@ -61,6 +61,6 @@ enum class PerformanceProfile(
 val IslandSettings.performance: PerformanceProfile
     get() = if (lowPerformance) PerformanceProfile.LOW else PerformanceProfile.STANDARD
 
-/** A null style disables desktop capture without changing the saved preference. */
+/** Both classic palettes work without a desktop backdrop, including in low-performance mode. */
 internal val IslandSettings.desktopBackdrop: IslandBackgroundStyle?
-    get() = backgroundStyle.takeIf { performance.renderDesktopBackdrop && it != IslandBackgroundStyle.CLASSIC }
+    get() = backgroundStyle.takeIf { performance.renderDesktopBackdrop && !it.isClassic }

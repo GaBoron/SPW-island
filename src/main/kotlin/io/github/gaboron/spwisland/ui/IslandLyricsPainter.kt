@@ -33,15 +33,14 @@ object IslandLyricsPainter {
             LyricPainter.draw(copy, block.main, block.timedWords,
                 if (block.timedWords.isNotEmpty()) time else (time - (line?.startMs ?: 0)).coerceAtLeast(0),
                 inset, row.mainBaseline, available, block.mainFont, settings.karaoke,
-                color = palette.lyric,
+                colors = palette.colors(palette.lyric),
                 detailedKaraoke = settings.performance.detailedKaraoke,
                 fallbackFont = block.mainFallbackFont,
-                contrastOutline = palette.lyricOutline, shapedText = block.shapedMain, longToneAnalysis = longTones,
+                shapedText = block.shapedMain, longToneAnalysis = longTones,
                 allowLongTone = block.allowLongTone)
             block.sub?.let { LyricPainter.draw(copy, it, emptyList(), (time - (line?.startMs ?: 0)).coerceAtLeast(0),
-                inset, row.subBaseline, available, block.subFont, false, Color(177, 182, 195),
-                fallbackFont = block.subFallbackFont,
-                contrastOutline = palette.lyricOutline, shapedText = block.shapedSub) }
+                inset, row.subBaseline, available, block.subFont, false, palette.colors(palette.theme.translation),
+                fallbackFont = block.subFallbackFont, shapedText = block.shapedSub) }
         } finally { copy.dispose() }
     }
 }

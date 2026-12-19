@@ -68,7 +68,7 @@
           "key": "reduced_motion",
           "title": "低性能模式",
           "default_value": false,
-          "summary": "降低刷新率并简化动效，使用模拟频谱和经典背景。"
+          "summary": "降低刷新率并简化动效，使用模拟频谱，停用高斯模糊和液态玻璃。"
         }
       ]
     },
@@ -193,16 +193,18 @@
           "title": "背景样式",
           "entries": [
             "经典背景",
+            "经典（浅色）",
             "高斯模糊",
             "液态玻璃（实验性）"
           ],
           "entry_values": [
             "classic",
+            "classic_light",
             "gaussian_blur",
             "liquid_glass"
           ],
           "default_value": "classic",
-          "summary": "高斯模糊和液态玻璃需要 Windows 11 和 GPU 绘制。高斯模糊跟随系统透明效果。低性能模式下使用经典背景。"
+          "summary": "高斯模糊和液态玻璃需要 Windows 11 和 GPU 绘制，低性能模式下停用。高斯模糊跟随系统透明效果。"
         },
         {
           "type": "seekbar",
@@ -217,7 +219,7 @@
           "key": "background_cover_color",
           "title": "背景使用封面颜色",
           "default_value": false,
-          "summary": "仅经典背景生效。"
+          "summary": "适用于经典背景和经典（浅色）。"
         },
         {
           "type": "list",

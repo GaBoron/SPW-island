@@ -54,11 +54,12 @@ internal object IslandRuntimeStatus {
     private fun material(settings: IslandSettings, fallback: Boolean, glass: GlassStatus): List<IslandStatusEntry> {
         val name = when (settings.backgroundStyle) {
             IslandBackgroundStyle.CLASSIC -> "经典背景"
+            IslandBackgroundStyle.CLASSIC_LIGHT -> "经典（浅色）"
             IslandBackgroundStyle.LIQUID_GLASS -> "液态玻璃"
             IslandBackgroundStyle.GAUSSIAN_BLUR -> "高斯模糊"
         }
         val (summary, detail) = when {
-            settings.backgroundStyle == IslandBackgroundStyle.CLASSIC -> name to ""
+            settings.backgroundStyle.isClassic -> name to ""
             settings.desktopBackdrop == null -> "经典背景" to "低性能模式停用${name}。"
             !settings.enabled -> "$name · 待启用" to "显示词岛后启用背景材质。"
             fallback -> "经典背景" to "${name}需要 GPU 绘制。"

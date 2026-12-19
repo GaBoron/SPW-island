@@ -17,8 +17,6 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
             val snapshot = if (pose.previous) frame.outgoing ?: return@forEach else frame.snapshot
             val block = pose.layout.block
             val palette = IslandPalette.from(frame.settings, snapshot.metadata.coverRgb)
-            // Host backdrop pixels stay in DWM, so per-line contrast sampling is unavailable.
-            val outline = frame.nativeBlur || palette.lyricOutline
             val time = snapshot.positionMs + frame.settings.offsetMs
             canvas.scoped {
                 canvas.clipRect(Rect.makeXYWH(inset - 8, 2f, width - inset * 2 + 16, height - 4f), ClipMode.INTERSECT, true)
@@ -27,22 +25,23 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
                 line(canvas, block.shapedMain, block.main, block.timedWords,
                     if (block.timedWords.isNotEmpty()) time else (time - (block.line?.startMs ?: 0)).coerceAtLeast(0),
                     inset, pose.layout.mainBaseline, width - inset * 2, block.mainFont.size2D,
-                    frame.settings.karaoke, frame.settings.performance.detailedKaraoke, palette.lyric.rgb,
-                    outline, pose.opacity, frame.longTones, adaptive = true,
+                    frame.settings.karaoke, frame.settings.performance.detailedKaraoke,
+                    palette.colors(palette.lyric, frame.nativeBlur), pose.opacity, frame.longTones, adaptive = true,
                     allowLongTone = block.allowLongTone)
                 block.shapedSub?.let { shaped -> line(canvas, shaped, block.sub.orEmpty(), emptyList(),
                     (time - (block.line?.startMs ?: 0)).coerceAtLeast(0), inset, pose.layout.subBaseline,
-                    width - inset * 2, block.subFont.size2D, false, false, 0xffb1b6c3.toInt(),
-                    outline, pose.opacity, frame.longTones, adaptive = true) }
+                    width - inset * 2, block.subFont.size2D, false, false,
+                    palette.colors(palette.theme.translation, frame.nativeBlur), pose.opacity, frame.longTones, adaptive = true) }
             }
         }
     }
 
     fun line(canvas: Canvas, shaped: ShapedText, text: String, words: List<Word>, time: Long,
              x: Float, baseline: Float, available: Float, size: Float, karaoke: Boolean, detailed: Boolean,
-             color: Int, contrast: Boolean, alpha: Float, longTones: LongToneAnalysis? = null,
+             colors: LyricColors, alpha: Float, longTones: LongToneAnalysis? = null,
              adaptive: Boolean = false, allowLongTone: Boolean = true) {
         if (text.isEmpty() || available <= 0) return
+        val color = colors.text.rgb
         val adaptiveLine = adaptive && adaptiveContrast.active
         val placement = LyricTextPlacement.calculate(shaped, text, words, time, x, available, karaoke, detailed)
         canvas.scoped {
@@ -56,13 +55,13 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
                 !karaoke || words.isEmpty() -> {
                     val path = resources.path(shaped.outline)
                     val paint = resources.fill(color, alpha)
-                    outline(canvas, path, size, contrast, alpha, adaptiveLine)
+                    outline(canvas, path, size, colors.outline, alpha, adaptiveLine)
                     canvas.drawPath(path, paint)
                 }
                 placement.lightweight -> {
                     val path = resources.path(shaped.outline)
-                    outline(canvas, path, size, contrast, alpha, adaptiveLine)
-                    canvas.drawPath(path, resources.fill(DIM, alpha))
+                    outline(canvas, path, size, colors.outline, alpha, adaptiveLine)
+                    canvas.drawPath(path, resources.fill(colors.dim.rgb, alpha))
                     val width = if (shaped.layout.isLeftToRight) placement.boundary - shaped.left else shaped.right - placement.boundary
                     if (width > 0) {
                         val start = if (shaped.layout.isLeftToRight) shaped.left else placement.boundary
@@ -70,20 +69,20 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
                         canvas.drawPath(path, resources.fill(color, alpha))
                     }
                 }
-                placement.geometry == null -> timed(canvas, shaped, words, time, size, color, contrast, alpha, adaptiveLine)
-                else -> words(canvas, shaped, words, placement.geometry, time, size, color, contrast, alpha,
+                placement.geometry == null -> timed(canvas, shaped, words, time, size, colors, alpha, adaptiveLine)
+                else -> words(canvas, shaped, words, placement.geometry, time, size, colors, alpha,
                     longTones.takeIf { allowLongTone }, adaptiveLine)
             }
         }
     }
 
     private fun words(canvas: Canvas, shaped: ShapedText, words: List<Word>, geometry: List<WordGeometry.Cell>,
-                      time: Long, size: Float, color: Int, contrast: Boolean, alpha: Float,
+                      time: Long, size: Float, colors: LyricColors, alpha: Float,
                       longTones: LongToneAnalysis?, adaptive: Boolean) {
         val flags = longTones?.forWords(words)
         for ((wordIndex, word) in words.withIndex()) {
             val cell = geometry[wordIndex]
-            val paint = highlight(shaped.layout.isLeftToRight, cell.bounds, word.progress(time), size, color, alpha)
+            val paint = highlight(shaped.layout.isLeftToRight, cell.bounds, word.progress(time), size, colors, alpha)
             for ((index, cluster) in cell.clusters.withIndex()) {
                 val pose = AmllMotion.word(word, time, index, cell.clusters.size, wordIndex == words.lastIndex, flags?.get(wordIndex) ?: false)
                 val path = resources.path(cluster.shape)
@@ -92,8 +91,8 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
                     canvas.translate((pose.xEm * size + bounds.centerX).toFloat(), (pose.yEm * size + bounds.centerY).toFloat())
                     canvas.scale(pose.scale.toFloat(), pose.scale.toFloat())
                     canvas.translate(-bounds.centerX.toFloat(), -bounds.centerY.toFloat())
-                    glow(canvas, path, size, color, pose.glow, alpha)
-                    outline(canvas, path, size, contrast, alpha, adaptive)
+                    glow(canvas, path, size, colors.text.rgb, pose.glow, alpha)
+                    outline(canvas, path, size, colors.outline, alpha, adaptive)
                     canvas.drawPath(path, paint)
                 }
             }
@@ -101,8 +100,8 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
     }
 
     private fun timed(canvas: Canvas, shaped: ShapedText, words: List<Word>, time: Long, size: Float,
-                      color: Int, contrast: Boolean, alpha: Float, adaptive: Boolean) {
-        outline(canvas, resources.path(shaped.outline), size, contrast, alpha, adaptive)
+                      colors: LyricColors, alpha: Float, adaptive: Boolean) {
+        outline(canvas, resources.path(shaped.outline), size, colors.outline, alpha, adaptive)
         var start = 0
         for (word in words) {
             val end = start + word.text.length
@@ -110,7 +109,7 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
                 val region = resources.region(shaped, start, end)
                 canvas.clipPath(region, ClipMode.INTERSECT, true)
                 val paint = highlight(shaped.layout.isLeftToRight,
-                    shaped.layout.getLogicalHighlightShape(start, end).bounds2D, word.progress(time), size, color, alpha)
+                    shaped.layout.getLogicalHighlightShape(start, end).bounds2D, word.progress(time), size, colors, alpha)
                 // Region lookups can evict the outline from the bounded native path cache.
                 canvas.drawPath(resources.path(shaped.outline), paint)
             }
@@ -119,23 +118,23 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
     }
 
     private fun outline(canvas: Canvas, path: Path, size: Float,
-                        contrast: Boolean, alpha: Float, adaptive: Boolean) {
-        if (adaptive && adaptiveContrast.draw(canvas, path,
-                resources.stroke(0xc8000000.toInt(), (size * .09f).coerceAtLeast(1.5f), alpha))) return
-        if (contrast) outline(canvas, path, size, alpha)
+                        color: Color?, alpha: Float, adaptive: Boolean) {
+        if (!adaptive && color == null) return
+        val paint = resources.stroke((color ?: IslandTheme.DARK.outline).rgb, (size * .09f).coerceAtLeast(1.5f), alpha)
+        if (adaptive && adaptiveContrast.draw(canvas, path, paint)) return
+        if (color != null) canvas.drawPath(path, paint)
     }
 
-    private fun highlight(ltr: Boolean, bounds: Rectangle2D, progress: Double, size: Float, color: Int, alpha: Float): Paint {
-        if (progress <= 0) return resources.fill(DIM, alpha)
+    private fun highlight(ltr: Boolean, bounds: Rectangle2D, progress: Double, size: Float, colors: LyricColors, alpha: Float): Paint {
+        val color = colors.text.rgb
+        val dim = colors.dim.rgb
+        if (progress <= 0) return resources.fill(dim, alpha)
         if (progress >= 1) return resources.fill(color, alpha)
         val boundary = (if (ltr) bounds.x + bounds.width * progress else bounds.maxX - bounds.width * progress).toFloat()
         val feather = minOf(size * .45, bounds.width * .6).toFloat().coerceAtLeast(.01f)
         return resources.gradient(boundary - feather / 2, boundary + feather / 2,
-            if (ltr) intArrayOf(color, DIM) else intArrayOf(DIM, color), floatArrayOf(0f, 1f), alpha)
+            if (ltr) intArrayOf(color, dim) else intArrayOf(dim, color), floatArrayOf(0f, 1f), alpha)
     }
-
-    private fun outline(canvas: Canvas, path: Path, size: Float, alpha: Float) =
-        canvas.drawPath(path, resources.stroke(0xc8000000.toInt(), (size * .09f).coerceAtLeast(1.5f), alpha))
 
     private fun glow(canvas: Canvas, path: Path, size: Float, color: Int, emphasis: Double, alpha: Float) {
         val strength = emphasis.coerceIn(0.0, 1.0)
@@ -146,6 +145,4 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
         if (wide > 0) canvas.drawPath(path, resources.stroke(tint or (wide shl 24), (size * .16f).coerceAtLeast(1f), alpha))
         if (narrow > 0) canvas.drawPath(path, resources.stroke(tint or (narrow shl 24), (size * .06f).coerceAtLeast(1f), alpha))
     }
-
-    companion object { private const val DIM = 0xff7e818a.toInt() }
 }
