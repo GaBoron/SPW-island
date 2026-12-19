@@ -171,7 +171,6 @@ internal class HostPlayerVisibility(
 
         fun install() {
             // Hook lambdas, Composer and all Kotlin/Compose helpers must resolve in the host runtime.
-            // The island's renderer/font picker deliberately keep their private runtime.
             val bridgeLoader = HostObservationLoader(loader, HostPlayerVisibility::class.java.classLoader)
             val bridge = bridgeLoader.loadClass(BRIDGE_CLASS)
             val constructor = bridge.getConstructor(Any::class.java, String::class.java, String::class.java,

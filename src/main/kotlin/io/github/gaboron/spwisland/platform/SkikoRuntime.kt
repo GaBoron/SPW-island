@@ -5,7 +5,7 @@ import org.jetbrains.skiko.Library
 
 /** Select only this plugin's native library while loading; renderer selection stays per window. */
 internal object SkikoRuntime {
-    fun load() {
+    @Synchronized fun load() {
         val directory = WindowsNativeResources.skikoDirectory()
         val previous = System.getProperty("skiko.library.path")
         try {

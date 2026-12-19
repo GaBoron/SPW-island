@@ -22,8 +22,8 @@ internal object WindowsNativeResources {
     }
 
     fun skikoDirectory(): Path {
-        val library = extract("/native/compose/skiko-windows-x64.dll")
-        extract("/native/compose/icudtl.dat")
+        val library = extract("/native/skiko/skiko-windows-x64.dll")
+        extract("/native/skiko/icudtl.dat")
         return library.parent
     }
 }

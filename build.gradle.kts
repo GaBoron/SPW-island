@@ -6,7 +6,6 @@ import com.xuncorp.spw.workshop.gradle.PluginPermission
 plugins {
     kotlin("jvm") version "2.4.20"
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.20"
-    id("org.jetbrains.compose") version "1.12.1"
     id("com.xuncorp.spw.workshop") version "0.1.0-dev23"
     `java-library`
 }
@@ -20,6 +19,7 @@ val workshop = "com.github.Moriafly.spw-workshop-api:spw-workshop-api:0.1.0-dev2
 val projectUrl = providers.gradleProperty("projectUrl")
 val currentOs = OperatingSystem.current()
 val metadataSources = configurations.create("metadataSources") { isTransitive = false }
+val skikoNative = configurations.create("skikoNative") { isTransitive = false }
 val skikoVersion = "0.150.1"
 dependencies {
     compileOnly(kotlin("stdlib"))
@@ -29,9 +29,10 @@ dependencies {
     compileOnly("net.java.dev.jna:jna-platform:5.17.0")
     implementation("net.jthink:jaudiotagger:3.0.1")
     implementation("com.google.code.gson:gson:2.11.0")
-    implementation("org.jetbrains.compose.desktop:desktop-jvm:1.12.1")
+    // HostPlayerObservation runs with SPW's own Compose UI and runtime.
+    compileOnly("org.jetbrains.compose.ui:ui-desktop:1.12.1")
     implementation("org.jetbrains.skiko:skiko-awt:$skikoVersion")
-    runtimeOnly("org.jetbrains.skiko:skiko-awt-runtime-windows-x64:$skikoVersion")
+    skikoNative("org.jetbrains.skiko:skiko-awt-runtime-windows-x64:$skikoVersion")
     metadataSources("net.jthink:jaudiotagger:3.0.1:sources")
 }
 configurations.named("runtimeClasspath") {
@@ -47,10 +48,8 @@ tasks.processResources {
     from(layout.buildDirectory.file("native/spw-island-tray.exe")) { into("native") }
     from(layout.buildDirectory.file("native/spw-island-glass.dll")) { into("native") }
     from(layout.buildDirectory.file("native/spw-island-engine.dll")) { into("native") }
-    from({ zipTree(configurations.runtimeClasspath.get().single {
-        it.name.startsWith("skiko-awt-runtime-windows-x64-")
-    }) }) {
-        into("native/compose")
+    from({ zipTree(skikoNative.singleFile) }) {
+        into("native/skiko")
         include("skiko-windows-x64.dll", "icudtl.dat")
     }
     inputs.property("projectUrl", projectUrl)
@@ -135,6 +134,7 @@ val regressionTest = tasks.register<JavaExec>("regressionTest") {
     dependsOn(tasks.testClasses)
     classpath = sourceSets["test"].runtimeClasspath + sourceSets["main"].compileClasspath
     mainClass.set("io.github.gaboron.spwisland.RegressionChecks")
+    systemProperty("skiko.library.path", layout.buildDirectory.dir("resources/main/native/skiko").get().asFile)
 }
 tasks.test {
     dependsOn(regressionTest)
@@ -148,5 +148,5 @@ tasks.register<JavaExec>("glassBenchmark") {
     dependsOn(tasks.testClasses)
     classpath = sourceSets["test"].runtimeClasspath + sourceSets["main"].compileClasspath
     mainClass.set("io.github.gaboron.spwisland.ui.gpu.GlassBenchmark")
-    systemProperty("skiko.library.path", layout.buildDirectory.dir("resources/main/native/compose").get().asFile)
+    systemProperty("skiko.library.path", layout.buildDirectory.dir("resources/main/native/skiko").get().asFile)
 }

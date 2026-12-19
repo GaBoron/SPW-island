@@ -12,6 +12,7 @@ internal object WindowsEngine {
 
     fun ensureLoaded() = Unit
 
+    external fun fontFile(family: String, weight: Int): String?
     external fun processThrottled(): Boolean
     external fun enterFramePower(): Long
     external fun restoreFramePower(previous: Long)

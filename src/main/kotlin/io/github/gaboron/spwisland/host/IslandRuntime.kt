@@ -9,7 +9,7 @@ import io.github.gaboron.spwisland.core.PerformanceProfile
 import io.github.gaboron.spwisland.diagnostics.DiagnosticLatency
 import io.github.gaboron.spwisland.ui.*
 import io.github.gaboron.spwisland.platform.ProcessSpectrum
-import io.github.gaboron.spwisland.ui.ComposeFontPickerWindow
+import io.github.gaboron.spwisland.ui.WindowsFontPicker
 import javax.swing.SwingUtilities
 import io.github.gaboron.spwisland.diagnostics.IslandLog
 
@@ -70,9 +70,9 @@ class IslandRuntime : AutoCloseable {
             if (!closed) ui.reload()
         }
     }
-    private val fontPicker = ComposeFontPickerWindow({ selection ->
+    private val fontPicker = WindowsFontPicker({ family, weight ->
         safely {
-            settings.setFont(selection.family, selection.weight)
+            settings.setFont(family, weight)
         }
     }, ::report)
     private val shortcut = IslandShortcut { safely { settings.set("enabled", !settings.read().enabled) } }

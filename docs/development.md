@@ -23,6 +23,8 @@ SPW → host/ → core/ → ui/
 
 主词岛通过 Skia / Direct3D 绘制。Swing 组件负责布局和输入，C++ 引擎负责帧调度、动画采样、轮廓生成和批量绘制。
 
+字体窗口使用 Win32 接收输入，DirectWrite 枚举系统和用户安装的字体，Direct2D 绘制列表和选项。预览复用词岛的 Skia 场景，仅在字体、文字或尺寸变化时生成单帧。SPW 播放页观察器通过宿主加载 Compose，插件只在编译时依赖其接口。Skiko 的 DLL 和 ICU 数据从 `native/skiko/` 加载。
+
 ## 代码地图
 
 | 修改范围 | 主要入口 |
@@ -36,7 +38,7 @@ SPW → host/ → core/ → ui/
 | 桌面背景材质 | `WindowsGaussianBlur`、`IslandGlassShaders`、`LiquidGlassSurface`、`native/glass/` |
 | 播放控制、队列与音量 | `PlaybackProgress`、`HostPlaybackQueue`、`HostQueueEntries`、`IslandVolumeFeedback`、`HostVolumeControl` |
 | 封面、频谱与配色 | `LocalTrackMetadata`、`SpectrumSource`、`ProcessSpectrum`、`IslandPalette` |
-| 设置与字体 | `IslandSettings`、`HostSettings`、`IslandConfigFile`、`ComposeFontPickerWindow` |
+| 设置与字体 | `IslandSettings`、`HostSettings`、`IslandConfigFile`、`WindowsFontPicker`、`native/engine/Fonts.cpp` |
 | 菜单与状态 | `IslandMenu`、`IslandRuntimeStatus`、`diagnostics/` |
 | 宿主播放页与焦点 | `HostPlayerVisibility`、`HostPlayerTarget` |
 

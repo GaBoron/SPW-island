@@ -9,6 +9,7 @@ import io.github.gaboron.spwisland.core.checkActiveLyrics
 import io.github.gaboron.spwisland.platform.checkDesktopCropRequests
 import io.github.gaboron.spwisland.ui.checkClassicLight
 import io.github.gaboron.spwisland.ui.checkControlIsland
+import io.github.gaboron.spwisland.ui.checkFontPreview
 import io.github.gaboron.spwisland.ui.checkFrameTiming
 import io.github.gaboron.spwisland.ui.checkHoverIdle
 import io.github.gaboron.spwisland.ui.checkLyricPreparation
@@ -61,6 +62,7 @@ object RegressionChecks {
         checkQueueSelection()
         checkLineContrast()
         checkClassicLight()
+        checkFontPreview()
         checkArtworkFlow()
         checkGaussianBlur()
     }

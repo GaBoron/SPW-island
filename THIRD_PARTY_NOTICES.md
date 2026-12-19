@@ -42,9 +42,8 @@ Copyright © 2026 GaBoron。`HostPlayerTarget.kt` 改编了 SPW Lyrics 的界面
 | --- | --- | --- |
 | [Gson](https://github.com/google/gson/tree/gson-parent-2.11.0) 与 [Error Prone Annotations](https://github.com/google/error-prone) | JSON 与传递依赖的注解 | [Apache-2.0](licenses/Apache-2.0.txt) |
 | [Jaudiotagger](https://www.jthink.net/jaudiotagger/)，Copyright Paul Taylor 及贡献者 | 读取本地音频元数据 | [LGPL-2.1-or-later](licenses/LGPL-2.1.txt)。未修改的 `lib/jaudiotagger-3.0.1.jar` 可独立替换，对应源码见 `source/jaudiotagger-3.0.1-sources.jar` |
-| [Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) 与 [AndroidX](https://github.com/androidx/androidx) | 字体选择界面及其运行库，包括 Compose Runtime、Lifecycle、SavedState、NavigationEvent、Collection、Arch Core 与 Annotation | [Apache-2.0](licenses/Apache-2.0.txt)。保留各 JAR 内的许可文件 |
-| [Kotlin](https://github.com/JetBrains/kotlin)、[Coroutines](https://github.com/Kotlin/kotlinx.coroutines)、[Serialization](https://github.com/Kotlin/kotlinx.serialization) 与 [AtomicFU](https://github.com/Kotlin/kotlinx-atomicfu) | JVM 标准库、协程、序列化与原子操作 | [Apache-2.0](licenses/Apache-2.0.txt) |
-| [JBR API](https://github.com/JetBrains/JetBrainsRuntimeApi)、[JetBrains Annotations](https://github.com/JetBrains/java-annotations) 与 [JSpecify](https://github.com/jspecify/jspecify) | 桌面运行库的 API 与注解依赖 | [Apache-2.0](licenses/Apache-2.0.txt) |
+| [Kotlin](https://github.com/JetBrains/kotlin) 与 [Coroutines](https://github.com/Kotlin/kotlinx.coroutines) | JVM 标准库与协程 | [Apache-2.0](licenses/Apache-2.0.txt) |
+| [JBR API](https://github.com/JetBrains/JetBrainsRuntimeApi) 与 [JetBrains Annotations](https://github.com/JetBrains/java-annotations) | 桌面运行库的 API 与注解依赖 | [Apache-2.0](licenses/Apache-2.0.txt) |
 | [Skiko](https://github.com/JetBrains/skiko/tree/v0.150.1) | Windows 绘制接口及原生运行库 | [Apache-2.0](licenses/Apache-2.0.txt)、[Skiko NOTICE](licenses/Skiko-NOTICE.txt) |
 | [Skia](https://github.com/JetBrains/skia/tree/m150-1f14f1166a) | Skiko 原生运行库使用的绘制引擎 | [BSD-3-Clause](licenses/Skia-LICENSE.txt) 与下列原生依赖声明 |
 | [MiSans VF](https://hyperos.mi.com/font/download)，小米 | Windows 的默认歌词与界面字体 | [MiSans 字体许可](licenses/MiSans-License.pdf)。保留字体署名及协议，单独分发字体受该协议限制 |

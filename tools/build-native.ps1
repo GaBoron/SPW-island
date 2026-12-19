@@ -46,7 +46,7 @@ $arguments += @(('/Fo' + $targetDirectory + '/'), ('/Fe' + $target), '/link', '/
 if ($Component -eq 'glass') {
     $arguments += @('windowsapp.lib', 'd3d11.lib', 'd3d12.lib', 'dxgi.lib', 'user32.lib', 'dwmapi.lib', 'd2d1.lib')
 } elseif ($Component -eq 'engine') {
-    $arguments += @('windowsapp.lib', 'mmdevapi.lib', 'ole32.lib', 'user32.lib', 'dwmapi.lib')
+    $arguments += @('windowsapp.lib', 'mmdevapi.lib', 'ole32.lib', 'user32.lib', 'dwmapi.lib', 'dwrite.lib', 'd2d1.lib', 'gdi32.lib')
 } else {
     $arguments += @('/SUBSYSTEM:WINDOWS', 'user32.lib', 'shell32.lib', 'crypt32.lib', 'ole32.lib')
 }
