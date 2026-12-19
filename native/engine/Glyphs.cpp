@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Skiko.h"
 #include <algorithm>
+#include <climits>
 #include <cmath>
 
 namespace {
@@ -50,6 +51,32 @@ struct Scene {
         api.restore(env, canvasType, canvas, save);
     }
 };
+}
+
+// A lightweight fill follows the first unfinished word. Scrolling follows
+// the last nonempty word that has actually progressed, including instant cells.
+extern "C" JNIEXPORT jint JNICALL
+Java_io_github_gaboron_spwisland_ui_LyricTextPlacement_activeWord(
+        JNIEnv* env, jobject, jobject timings, jlong time, jboolean lightweight, jdoubleArray output) {
+    const auto* cells = static_cast<const jlong*>(env->GetDirectBufferAddress(timings));
+    const jlong length = env->GetDirectBufferCapacity(timings);
+    if (!cells || length < 3 || length % 3 || length > INT_MAX || !output || env->GetArrayLength(output) < 3) {
+        skiko::fail(env, "Invalid word placement buffers");
+        return -1;
+    }
+    const int count = static_cast<int>(length / 3);
+    for (int n = 0; n < count; ++n) {
+        const int i = lightweight ? n : count - 1 - n;
+        const auto* word = cells + i * 3;
+        const auto start = i ? word[-1] : 0;
+        const auto end = word[2];
+        const auto fraction = progress(time, word[0], word[1]);
+        if (lightweight ? time >= word[0] && time >= word[1] : end <= start || fraction <= 0) continue;
+        const jdouble result[] = {static_cast<double>(start), static_cast<double>(end), fraction};
+        env->SetDoubleArrayRegion(output, 0, 3, result);
+        return i;
+    }
+    return -1;
 }
 
 extern "C" JNIEXPORT void JNICALL

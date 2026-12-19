@@ -11,6 +11,7 @@ import java.awt.Color
 internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
     val adaptiveContrast = IslandLyricContrast()
     private val motion by lazy { LyricMotionBatch() }
+    private val placementCache = LyricTextPlacement()
     private val hsb = FloatArray(3)
 
     fun rows(canvas: Canvas, frame: IslandGpuFrame, width: Float, height: Float, inset: Float) {
@@ -44,7 +45,7 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
         if (text.isEmpty() || available <= 0) return
         val color = colors.text.rgb
         val adaptiveLine = adaptive && adaptiveContrast.active
-        val placement = LyricTextPlacement.calculate(shaped, text, words, time, x, available, karaoke, detailed)
+        val placement = placementCache.calculate(shaped, text, words, time, x, available, karaoke, detailed)
         canvas.scoped {
             canvas.clipRect(Rect.makeXYWH(x - size * .16f, baseline - shaped.layout.ascent - size * .3f,
                 available + size * .32f, shaped.layout.ascent + shaped.layout.descent + size * .6f), ClipMode.INTERSECT, true)

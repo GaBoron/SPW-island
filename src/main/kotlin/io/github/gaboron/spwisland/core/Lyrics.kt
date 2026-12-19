@@ -2,13 +2,7 @@
 package io.github.gaboron.spwisland.core
 
 data class Track(val title: String, val artist: String, val path: String, val playbackId: String = "") : java.io.Serializable
-data class Word(val startMs: Long, val endMs: Long, val text: String) : java.io.Serializable {
-    fun progress(position: Long): Double = when {
-        position < startMs -> 0.0
-        endMs <= startMs -> 1.0
-        else -> ((position - startMs).toDouble() / (endMs - startMs)).coerceIn(0.0, 1.0)
-    }
-}
+data class Word(val startMs: Long, val endMs: Long, val text: String) : java.io.Serializable
 data class LyricLine(val startMs: Long, val endMs: Long, val text: String,
                      val translation: String?, val words: List<Word>) : java.io.Serializable {
     // Keep every trustworthy cell, including a single cell spanning the full line. Whether those

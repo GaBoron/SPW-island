@@ -3,6 +3,8 @@ package io.github.gaboron.spwisland.ui
 
 import io.github.gaboron.spwisland.core.*
 import io.github.gaboron.spwisland.platform.LocalTrackMetadata
+import java.awt.Font
+import java.awt.font.TextHitInfo
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO
@@ -28,6 +30,7 @@ private fun checkCoverFamilies() {
 
 internal fun checkClassicLight() {
     checkCoverFamilies()
+    checkKaraokeBoundary()
     val style = IslandBackgroundStyle.fromStorage("classic_light")
     check(style == IslandBackgroundStyle.CLASSIC_LIGHT)
     val light = IslandSettings(backgroundStyle = style, sideContent = SideContent.NONE,
@@ -75,4 +78,19 @@ internal fun checkClassicLight() {
         }
     }
     println("Classic light palette, cover accents, karaoke, translation and progress passed in Skia")
+}
+
+private fun checkKaraokeBoundary() {
+    val placement = LyricTextPlacement()
+    for (text in listOf("abc", "אבג")) {
+        val shaped = LyricTypography.shape(text, Font("Dialog", Font.PLAIN, 28))
+        val cells = listOf(Word(0, 100, text.take(1)), Word(100, 100, text.substring(1, 2)),
+            Word(130, 180, text.takeLast(1)))
+        fun at(time: Long) = placement.calculate(shaped, text, cells, time, 0f, 14f, true, false).boundary
+        fun caret(index: Int) = shaped.layout.getCaretInfo(TextHitInfo.leading(index))[0]
+        check(at(50) == caret(0) + (caret(1) - caret(0)) * .5f)
+        check(at(100) == caret(2))
+        check(at(180) == shaped.right)
+        check(at(0) == caret(0))
+    }
 }
