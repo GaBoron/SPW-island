@@ -68,11 +68,13 @@ GPU 路径按槽位复用同尺寸共享纹理。D3D12 复制队列等待 D3D11 
 
 ### 指针、托盘与音频
 
-Windows 托盘使用 `native/Tray.cs`。`ProcessSpectrum` 在插件音频线程上调用 WASAPI，只采集当前进程树的音频。C++ 在内存中计算四频段能量，向 JVM 返回四个浮点数。低性能模式停用采集，改用模拟频谱。
+`native/tray/Tray.cpp` 在独立进程中注册 Windows 托盘图标，向插件转发双击和菜单事件。安装路径与图标 GUID 共同决定托盘身份，需保持稳定。
+
+`ProcessSpectrum` 在插件音频线程上调用 WASAPI，只采集当前进程树的音频。C++ 在内存中计算四频段能量，向 JVM 返回四个浮点数。低性能模式停用采集，改用模拟频谱。
 
 ## 构建与分发
 
-插件需在 Windows x64 构建，使用 JDK 25、MSVC x64 工具及 CRT、含 C++/WinRT 的 Windows SDK 和 .NET Framework 4.x 编译器。
+插件需在 Windows x64 构建，使用 JDK 25、MSVC x64 工具及 CRT、含 C++/WinRT 的 Windows SDK。
 
 ```powershell
 .\gradlew.bat plugin --no-daemon

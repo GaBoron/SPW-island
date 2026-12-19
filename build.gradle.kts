@@ -84,23 +84,11 @@ tasks.register<Zip>("sourceArchive") {
         "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", ".gitignore")
 }
 
-tasks.register<Exec>("buildWindowsTray") {
-    val output = layout.buildDirectory.file("native/spw-island-tray.exe")
-    inputs.files("native/Tray.cs", "native/NotificationIcon.cs")
-    outputs.file(output)
-    onlyIf { currentOs.isWindows }
-    doFirst { output.get().asFile.parentFile.mkdirs() }
-    executable = "${System.getenv("WINDIR") ?: "C:/Windows"}/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-    args("/nologo", "/target:winexe", "/platform:x64", "/optimize+",
-        "/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll",
-        "/out:${output.get().asFile.absolutePath}", file("native/Tray.cs").absolutePath,
-        file("native/NotificationIcon.cs").absolutePath)
-}
-
 val jdkHome = javaToolchains.launcherFor(java.toolchain).map { it.metadata.installationPath }
-for (component in listOf("glass", "engine")) {
+for (component in listOf("glass", "engine", "tray")) {
     tasks.register<Exec>("buildWindows" + component.replaceFirstChar { it.uppercase() }) {
-        val output = layout.buildDirectory.file("native/spw-island-$component.dll")
+        val extension = if (component == "tray") "exe" else "dll"
+        val output = layout.buildDirectory.file("native/spw-island-$component.$extension")
         inputs.files(fileTree("native/$component") { include("*.cpp", "*.h") })
         inputs.file("tools/build-native.ps1")
         outputs.file(output)

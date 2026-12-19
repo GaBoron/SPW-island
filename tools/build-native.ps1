@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('glass', 'engine')][string]$Component,
+    [Parameter(Mandatory = $true)][ValidateSet('glass', 'engine', 'tray')][string]$Component,
     [Parameter(Mandatory = $true)][string]$Output,
     [string]$JavaHome
 )
@@ -25,12 +25,13 @@ if (-not (Test-Path -LiteralPath (Join-Path $runtimeRoot 'include\vcruntime.h'))
 $target = [System.IO.Path]::GetFullPath($Output)
 $targetDirectory = [System.IO.Path]::GetDirectoryName($target)
 [System.IO.Directory]::CreateDirectory($targetDirectory) | Out-Null
-$arguments = @('/nologo', '/std:c++20', '/EHsc', '/O2', '/MT', '/LD', '/W4', '/permissive-', '/utf-8',
+$arguments = @('/nologo', '/std:c++20', '/EHsc', '/O2', '/MT', '/W4', '/permissive-', '/utf-8',
     '/DWIN32_LEAN_AND_MEAN', '/DNOMINMAX', '/D_WIN32_WINNT=0x0A00', '/DWINVER=0x0A00',
     ('/I' + (Join-Path $runtimeRoot 'include')))
 foreach ($part in @('ucrt', 'shared', 'um', 'winrt', 'cppwinrt')) {
     $arguments += '/I' + (Join-Path $sdk.FullName $part)
 }
+if ($Component -ne 'tray') { $arguments += '/LD' }
 if ($Component -eq 'engine') {
     $arguments += @('/I' + (Join-Path $JavaHome 'include'))
     $arguments += @('/I' + (Join-Path $JavaHome 'include\win32'))
@@ -46,6 +47,8 @@ if ($Component -eq 'glass') {
     $arguments += @('windowsapp.lib', 'd3d11.lib', 'd3d12.lib', 'dxgi.lib', 'user32.lib', 'dwmapi.lib', 'd2d1.lib')
 } elseif ($Component -eq 'engine') {
     $arguments += @('windowsapp.lib', 'mmdevapi.lib', 'ole32.lib')
+} else {
+    $arguments += @('/SUBSYSTEM:WINDOWS', 'user32.lib', 'shell32.lib', 'crypt32.lib', 'ole32.lib')
 }
 & (Join-Path $compilerRoot.FullName 'bin\Hostx64\x64\cl.exe') @arguments
 if ($LASTEXITCODE -ne 0) { throw "$Component build failed: $LASTEXITCODE" }
