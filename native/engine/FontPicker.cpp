@@ -22,19 +22,9 @@ std::wstring textOf(HWND edit) {
 
 void Model::load(const std::wstring& name, int weight) {
     const auto list = fonts::catalog(true);
-    selected = 0;
-    face = list->front().closest(weight, false);
-    for (size_t i = 0; i < list->size(); ++i) {
-        const auto& item = list->at(i);
-        const auto found = std::find_if(item.faces.begin(), item.faces.end(),
-            [&](const auto& style) { return style.name == name; });
-        if (name == item.name || name == item.local || found != item.faces.end()) {
-            selected = i;
-            face = item.closest(weight, found != item.faces.end() && found->italic);
-            if (found != item.faces.end() && found->weight == weight) face = found - item.faces.begin();
-            break;
-        }
-    }
+    const auto match = fonts::resolve(*list, name, weight);
+    selected = match.family;
+    face = match.face;
     families = list;
     filterNames();
 }

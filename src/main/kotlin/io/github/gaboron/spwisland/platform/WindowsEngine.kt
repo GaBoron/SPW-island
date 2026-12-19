@@ -12,7 +12,7 @@ internal object WindowsEngine {
 
     fun ensureLoaded() = Unit
 
-    external fun fontFile(family: String, weight: Int): String?
+    external fun matchFont(text: String, weight: Int, byGlyph: Boolean, italic: Boolean): WindowsFont?
     external fun processThrottled(): Boolean
     external fun enterFramePower(): Long
     external fun restoreFramePower(previous: Long)
@@ -22,3 +22,6 @@ internal object WindowsEngine {
     external fun transition(state: DoubleBuffer, show: Boolean, dt: Double, instant: Boolean,
                             travel: Double, overshoot: Double, settle: Double): Boolean
 }
+
+/** DirectWrite's face index identifies one entry in a .ttc collection. */
+internal data class WindowsFont(val name: String, val file: String, val index: Int)

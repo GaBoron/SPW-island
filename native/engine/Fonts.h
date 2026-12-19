@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
+#include <dwrite_1.h>
 #include <memory>
 #include <string>
 #include <vector>
@@ -10,6 +11,9 @@ struct Face {
     std::wstring name, label, path;
     int weight;
     bool italic;
+    UINT32 index = 0;
+    std::wstring localizedName, postscript;
+    std::vector<DWRITE_UNICODE_RANGE> coverage;
 };
 
 struct Family {
@@ -22,4 +26,6 @@ struct Family {
 
 using Catalog = std::vector<Family>;
 std::shared_ptr<const Catalog> catalog(bool refresh);
+struct Selection { size_t family, face; };
+Selection resolve(const Catalog& list, const std::wstring& requested, int weight);
 }

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Fonts.h"
 #include <windows.h>
-#include <dwrite.h>
+#include <dwrite_3.h>
 #include <wrl/client.h>
 #include <jni.h>
 #include <algorithm>
-#include <cwctype>
+#include <cstdlib>
 #include <mutex>
 #include <stdexcept>
 
@@ -27,14 +27,25 @@ std::wstring localized(IDWriteLocalizedStrings* names, const wchar_t* locale) {
     return text;
 }
 
-std::wstring fontPath(IDWriteFont* font) {
+std::wstring fontPath(IDWriteFont* font, Face& item) {
     ComPtr<IDWriteFontFace> face;
     ComPtr<IDWriteFontFile> file;
     ComPtr<IDWriteFontFileLoader> loader;
     ComPtr<IDWriteLocalFontFileLoader> local;
     UINT32 count = 1, bytes{}, length{};
     const void* key = nullptr;
-    if (FAILED(font->CreateFontFace(&face)) || FAILED(face->GetFiles(&count, file.GetAddressOf())) ||
+    if (FAILED(font->CreateFontFace(&face))) return {};
+    item.index = face->GetIndex();
+    ComPtr<IDWriteFontFace1> extended;
+    if (SUCCEEDED(face.As(&extended))) {
+        UINT32 size{};
+        extended->GetUnicodeRanges(0, nullptr, &size);
+        if (size) {
+            item.coverage.resize(size);
+            if (FAILED(extended->GetUnicodeRanges(size, item.coverage.data(), &size))) item.coverage.clear();
+        }
+    }
+    if (FAILED(face->GetFiles(&count, file.GetAddressOf())) ||
         count != 1 || FAILED(file->GetLoader(&loader)) || FAILED(loader.As(&local)) ||
         FAILED(file->GetReferenceKey(&key, &bytes)) ||
         FAILED(local->GetFilePathLengthFromKey(key, bytes, &length))) return {};
@@ -55,7 +66,7 @@ Category category(IDWriteFont* font) {
     return Category::other;
 }
 
-std::shared_ptr<Catalog> enumerate(bool refresh) {
+std::shared_ptr<Catalog> enumerate(bool refresh, const std::wstring* requested = nullptr) {
     ComPtr<IDWriteFactory> factory;
     ComPtr<IDWriteFontCollection> fonts;
     if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
@@ -68,7 +79,31 @@ std::shared_ptr<Catalog> enumerate(bool refresh) {
         {L"", L"细体", L"", 300, false}, {L"", L"正体", L"", 400, false},
         {L"", L"中等", L"", 500, false}, {L"", L"粗体", L"", 700, false}
     }});
-    for (UINT32 i = 0; i < fonts->GetFontFamilyCount(); ++i) {
+    // Avoid opening every installed font for a single configured face on startup.
+    UINT32 first = 0, end = fonts->GetFontFamilyCount();
+    if (requested) {
+        BOOL found{};
+        if (SUCCEEDED(fonts->FindFamilyName(requested->c_str(), &first, &found)) && found) {
+            end = first + 1;
+        } else {
+            ComPtr<IDWriteFactory3> factory3;
+            ComPtr<IDWriteFontSet> system;
+            if (FAILED(factory.As(&factory3)) || FAILED(factory3->GetSystemFontSet(&system))) return result;
+            first = end = 0;
+            for (auto id : {DWRITE_FONT_PROPERTY_ID_FULL_NAME, DWRITE_FONT_PROPERTY_ID_POSTSCRIPT_NAME}) {
+                const DWRITE_FONT_PROPERTY property{id, requested->c_str(), nullptr};
+                ComPtr<IDWriteFontSet> matches;
+                ComPtr<IDWriteFontCollection1> subset;
+                if (SUCCEEDED(system->GetMatchingFonts(&property, 1, &matches)) && matches->GetFontCount() &&
+                    SUCCEEDED(factory3->CreateFontCollectionFromFontSet(matches.Get(), &subset))) {
+                    fonts = subset;
+                    end = fonts->GetFontFamilyCount();
+                    break;
+                }
+            }
+        }
+    }
+    for (UINT32 i = first; i < end; ++i) {
         ComPtr<IDWriteFontFamily> group;
         ComPtr<IDWriteLocalizedStrings> names;
         if (FAILED(fonts->GetFontFamily(i, &group)) || FAILED(group->GetFamilyNames(&names))) continue;
@@ -77,9 +112,10 @@ std::shared_ptr<Catalog> enumerate(bool refresh) {
         for (UINT32 j = 0; j < group->GetFontCount(); ++j) {
             ComPtr<IDWriteFont> font;
             if (FAILED(group->GetFont(j, &font)) || font->GetSimulations() != DWRITE_FONT_SIMULATIONS_NONE) continue;
-            ComPtr<IDWriteLocalizedStrings> full, styles;
+            ComPtr<IDWriteLocalizedStrings> full, styles, postscript;
             BOOL available{};
             font->GetInformationalStrings(DWRITE_INFORMATIONAL_STRING_FULL_NAME, &full, &available);
+            font->GetInformationalStrings(DWRITE_INFORMATIONAL_STRING_POSTSCRIPT_NAME, &postscript, &available);
             font->GetFaceNames(&styles);
             auto name = localized(full.Get(), L"en-us");
             auto label = localized(styles.Get(), locale);
@@ -87,8 +123,11 @@ std::shared_ptr<Catalog> enumerate(bool refresh) {
             if (label.empty()) label = name;
             const auto weight = std::clamp(static_cast<int>(font->GetWeight()), 100, 900);
             if (item.faces.empty()) item.category = category(font.Get());
-            item.faces.push_back({std::move(name), std::move(label), fontPath(font.Get()), weight,
-                                  font->GetStyle() != DWRITE_FONT_STYLE_NORMAL});
+            Face face{std::move(name), std::move(label), {}, weight, font->GetStyle() != DWRITE_FONT_STYLE_NORMAL};
+            face.path = fontPath(font.Get(), face);
+            face.localizedName = localized(full.Get(), locale);
+            face.postscript = localized(postscript.Get(), L"en-us");
+            item.faces.push_back(std::move(face));
         }
         if (!item.faces.empty()) result->push_back(std::move(item));
     }
@@ -114,12 +153,32 @@ std::shared_ptr<const Catalog> catalog(bool refresh) {
     return cached;
 }
 
+std::shared_ptr<const Catalog> byName(const std::wstring& name) {
+    static std::wstring recentName;
+    static std::shared_ptr<const Catalog> recentFamily;
+    {
+        std::lock_guard guard(cacheLock);
+        if (cached) return cached;
+        if (recentFamily && name == recentName) return recentFamily;
+    }
+    auto found = enumerate(false, &name);
+    std::lock_guard guard(cacheLock);
+    if (cached) return cached;
+    recentName = name;
+    recentFamily = std::move(found);
+    return recentFamily;
+}
+
 size_t Family::closest(int weight, bool italic) const {
     size_t best = 0;
     int score = INT_MAX;
     for (size_t i = 0; i < faces.size(); ++i) {
         const int distance = std::abs(faces[i].weight - weight) + (faces[i].italic == italic ? 0 : 1000);
-        if (distance < score) { best = i; score = distance; }
+        if (distance < score || (distance == score && (weight >= 500
+                ? faces[i].weight > faces[best].weight : faces[i].weight < faces[best].weight))) {
+            best = i;
+            score = distance;
+        }
     }
     return best;
 }
@@ -133,27 +192,75 @@ bool Family::matches(const std::wstring& query, Category filter) const {
     return contains(name) || contains(local);
 }
 
-const Face* resolve(const Catalog& list, const std::wstring& requested, int weight) {
-    for (const auto& item : list) {
-        if (equal(item.name, requested) || equal(item.local, requested)) return &item.faces[item.closest(weight, false)];
-        for (const auto& face : item.faces) if (equal(face.name, requested)) return &face;
+Selection resolve(const Catalog& list, const std::wstring& requested, int weight) {
+    for (size_t i = 0; i < list.size(); ++i) {
+        const auto& item = list[i];
+        if (equal(item.name, requested) || equal(item.local, requested)) return {i, item.closest(weight, false)};
+        for (size_t j = 0; j < item.faces.size(); ++j) {
+            const auto& face = item.faces[j];
+            if (equal(face.name, requested) || equal(face.localizedName, requested) ||
+                equal(face.postscript, requested)) return {i, j};
+        }
     }
-    return nullptr;
+    return {0, list.front().closest(weight, false)};
+}
+
+// A cluster must fit a single face. Search the copied ranges without opening font files on the layout thread.
+const Face* fallback(const Catalog& list, const std::wstring& cluster, int weight, bool italic) {
+    if (cluster.empty()) return nullptr;
+    std::vector<UINT32> points;
+    for (size_t i = 0; i < cluster.size(); ++i) {
+        UINT32 ch = cluster[i];
+        if (IS_HIGH_SURROGATE(ch) && i + 1 < cluster.size() && IS_LOW_SURROGATE(cluster[i + 1]))
+            ch = 0x10000 + ((ch - 0xd800) << 10) + (cluster[++i] - 0xdc00);
+        points.push_back(ch);
+    }
+    const Face* best = nullptr;
+    int closest = INT_MAX;
+    for (const auto& family : list) for (const auto& face : family.faces) {
+        const int score = std::abs(face.weight - weight) + (face.italic == italic ? 0 : 1000);
+        if (score >= closest || face.coverage.empty()) continue;
+        const auto covers = [&](UINT32 ch) {
+            const auto range = std::lower_bound(face.coverage.begin(), face.coverage.end(), ch,
+                [](const auto& run, UINT32 code) { return run.last < code; });
+            return range != face.coverage.end() && range->first <= ch;
+        };
+        if (!std::all_of(points.begin(), points.end(), covers)) continue;
+        best = &face;
+        closest = score;
+        if (!score) return best;
+    }
+    return best;
 }
 }
 
-extern "C" JNIEXPORT jstring JNICALL
-Java_io_github_gaboron_spwisland_platform_WindowsEngine_fontFile(
-        JNIEnv* env, jobject, jstring family, jint weight) {
+extern "C" JNIEXPORT jobject JNICALL
+Java_io_github_gaboron_spwisland_platform_WindowsEngine_matchFont(
+        JNIEnv* env, jobject, jstring text, jint weight, jboolean byGlyph, jboolean italic) {
     try {
-        const auto count = env->GetStringLength(family);
+        const auto count = env->GetStringLength(text);
         std::wstring name(count, L'\0');
-        env->GetStringRegion(family, 0, count, reinterpret_cast<jchar*>(name.data()));
+        env->GetStringRegion(text, 0, count, reinterpret_cast<jchar*>(name.data()));
         if (env->ExceptionCheck()) return nullptr;
-        const auto list = fonts::catalog(false);
-        const auto* face = fonts::resolve(*list, name, weight);
-        if (!face || face->path.empty()) return nullptr;
-        return env->NewString(reinterpret_cast<const jchar*>(face->path.data()), static_cast<jsize>(face->path.size()));
+        const auto list = byGlyph ? fonts::catalog(false) : fonts::byName(name);
+        const fonts::Face* face;
+        if (byGlyph) {
+            face = fonts::fallback(*list, name, weight, italic);
+        } else {
+            const auto match = fonts::resolve(*list, name, weight);
+            face = match.family ? &list->at(match.family).faces.at(match.face) : nullptr;
+        }
+        if (!face) return nullptr;
+        const auto type = env->FindClass("io/github/gaboron/spwisland/platform/WindowsFont");
+        if (!type) return nullptr;
+        const auto init = env->GetMethodID(type, "<init>", "(Ljava/lang/String;Ljava/lang/String;I)V");
+        if (!init) return nullptr;
+        const auto stringOf = [&](const std::wstring& value) {
+            return env->NewString(reinterpret_cast<const jchar*>(value.data()), static_cast<jsize>(value.size()));
+        };
+        const auto full = stringOf(face->name);
+        const auto path = full ? stringOf(face->path) : nullptr;
+        return path ? env->NewObject(type, init, full, path, static_cast<jint>(face->index)) : nullptr;
     } catch (const std::exception&) {
         return nullptr;
     }
