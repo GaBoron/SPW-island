@@ -8,6 +8,7 @@ import org.jetbrains.skia.Path
 import org.jetbrains.skia.PathBuilder
 import java.lang.foreign.SymbolLookup
 import java.nio.DoubleBuffer
+import java.nio.FloatBuffer
 import java.nio.LongBuffer
 
 /** Resolve only the Skiko runtime already loaded for this plugin. Skia objects remain JVM-owned. */
@@ -22,6 +23,7 @@ internal object NativeDraw {
 
     private external fun bind(drawPath: Long)
     external fun append(builder: PathBuilder, commands: DoubleBuffer, count: Int)
+    external fun contour(commands: DoubleBuffer, length: Int, tolerance: Double, segments: Int, output: FloatBuffer): Int
     external fun premultiply(argb: IntArray, bgra: ByteArray)
     external fun parts(canvas: Canvas, paths: Array<Path?>, offsets: FloatArray, colors: IntArray,
                        count: Int, alpha: Float, paint: Paint)
