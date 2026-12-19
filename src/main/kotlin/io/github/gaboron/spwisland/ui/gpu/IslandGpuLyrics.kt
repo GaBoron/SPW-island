@@ -94,9 +94,9 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
         val tint = Color.HSBtoRGB(hsb[0], minOf(hsb[1], .18f), 1f)
         if (shader != null) outline?.shader = shader
         try {
-            NativeDraw.glyphs(canvas, resources, run.paths, run.layout, batch.input, batch.poses, words.size,
+            NativeDraw.glyphs(canvas, resources.brushes, run.paths, run.layout, batch.input, batch.poses, words.size,
                 time, size, left, right, shaped.layout.isLeftToRight, color.rgb, colors.dim.rgb, tint, alpha,
-                resources.glyphFill, resources.glyphGlow, outline, null, null)
+                outline, null, null)
         } finally {
             if (shader != null) outline?.shader = null
         }
@@ -110,9 +110,9 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
         var start = 0
         while (first < words.size) {
             val run = resources.timedRun(shaped, words, first, start)
-            NativeDraw.glyphs(canvas, resources, run.paths, run.bounds, run.timings, null, run.count,
+            NativeDraw.glyphs(canvas, resources.brushes, run.paths, run.bounds, run.timings, null, run.count,
                 time, size, left, right, shaped.layout.isLeftToRight, colors.text.rgb, colors.dim.rgb, 0, alpha,
-                resources.glyphFill, resources.glyphGlow, null, source, run.ink)
+                null, source, run.ink)
             first += run.count
             start = run.end
         }

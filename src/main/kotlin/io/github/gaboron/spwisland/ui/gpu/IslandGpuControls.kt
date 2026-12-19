@@ -24,7 +24,7 @@ internal class IslandGpuControls(private val resources: IslandGpuResources, priv
 
     private fun submit(canvas: Canvas, count: Int, alpha: Float) {
         if (count == 0) return
-        NativeDraw.parts(canvas, paths, offsets, colors, count, alpha, resources.glyphFill)
+        NativeDraw.parts(canvas, paths, offsets, colors, count, alpha, resources.brushes)
         paths.fill(null, 0, count)
     }
 

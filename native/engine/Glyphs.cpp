@@ -81,10 +81,10 @@ Java_io_github_gaboron_spwisland_ui_LyricTextPlacement_activeWord(
 
 extern "C" JNIEXPORT void JNICALL
 Java_io_github_gaboron_spwisland_ui_gpu_NativeDraw_glyphs(
-        JNIEnv* env, jobject, jobject canvas, jobject resources, jobjectArray paths,
+        JNIEnv* env, jobject, jobject canvas, jlong handle, jobjectArray paths,
         jobject layout, jobject timings, jobject poses, jint count,
         jlong time, jfloat size, jfloat left, jfloat right, jboolean ltr,
-        jint text, jint dim, jint tint, jfloat alpha, jobject solid, jobject glow, jobject outline, jobject clipSource, jobjectArray clippedInk) {
+        jint text, jint dim, jint tint, jfloat alpha, jobject outline, jobject clipSource, jobjectArray clippedInk) {
     using namespace skiko;
     const int capacity = env->GetArrayLength(paths);
     const auto source = api.ptr(env, clipSource);
@@ -104,8 +104,10 @@ Java_io_github_gaboron_spwisland_ui_gpu_NativeDraw_glyphs(
     if (!canvasType) return;
     auto paintType = env->FindClass("org/jetbrains/skia/PaintKt");
     if (!paintType) return;
-    const Scene scene{env, canvasType, paintType, api.ptr(env, canvas), api.ptr(env, solid),
-                      api.ptr(env, glow), api.ptr(env, outline), size, alpha, tint};
+    if (!handle) return fail(env, "Closed lyric brushes");
+    const auto* brushes = reinterpret_cast<const Brushes*>(handle);
+    const Scene scene{env, canvasType, paintType, api.ptr(env, canvas), brushes->solid,
+                      brushes->glow, api.ptr(env, outline), size, alpha, tint};
     if (!scene.canvas || !scene.solid || !scene.glow || (outline && !scene.outline))
         return fail(env, "Closed lyric resources");
 
@@ -147,11 +149,8 @@ Java_io_github_gaboron_spwisland_ui_gpu_NativeDraw_glyphs(
                     const double extent = bounds[1] * p;
                     const float boundary = static_cast<float>(ltr ? bounds[0] + extent : bounds[0] + bounds[1] - extent);
                     const float half = std::max(.01f, static_cast<float>(std::min(size * .45, bounds[1] * .6))) / 2;
-                    auto paint = env->CallObjectMethod(resources, api.gradient, boundary - half, boundary + half,
-                                                       ltr ? text : dim, ltr ? dim : text, alpha);
-                    if (env->ExceptionCheck()) return;
-                    fill = api.ptr(env, paint);
-                    env->DeleteLocalRef(paint);
+                    fill = brushes->gradient(env, paintType, boundary - half, boundary + half,
+                                             ltr ? text : dim, ltr ? dim : text, alpha);
                     if (!fill) return fail(env, "Missing gradient");
                 }
             }

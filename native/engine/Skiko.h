@@ -7,7 +7,16 @@
 namespace skiko {
 struct Api {
     jfieldID pointer{};
-    jmethodID gradient{};
+    jlong paintFinalizer{}, shaderFinalizer{};
+    jlong (JNICALL *makePaint)(JNIEnv*, jclass);
+    void (JNICALL *release)(JNIEnv*, jclass, jlong, jlong);
+    void (JNICALL *antiAlias)(JNIEnv*, jclass, jlong, jboolean);
+    void (JNICALL *mode)(JNIEnv*, jclass, jlong, jint);
+    void (JNICALL *cap)(JNIEnv*, jclass, jlong, jint);
+    void (JNICALL *join)(JNIEnv*, jclass, jlong, jint);
+    void (JNICALL *shader)(JNIEnv*, jclass, jlong, jlong);
+    jlong (JNICALL *linear)(JNIEnv*, jclass, jfloat, jfloat, jfloat, jfloat, jobject, jlong,
+                            jobject, jint, jint, jint, jint, jint, jobject);
     jint (JNICALL *save)(JNIEnv*, jclass, jlong);
     void (JNICALL *restore)(JNIEnv*, jclass, jlong, jint);
     void (JNICALL *translate)(JNIEnv*, jclass, jlong, jfloat, jfloat);
@@ -27,7 +36,14 @@ struct Api {
     }
 };
 
-// Published by NativeDraw's class initializer. No JNI references are retained.
+// Owned by a single drawing scene. No access to Skia object layouts.
+struct Brushes {
+    jlong solid{}, glow{}, highlight{};
+    jfloatArray colors{};
+    jlong gradient(JNIEnv* env, jclass paint, float left, float right, jint first, jint last, float opacity) const;
+};
+
+// Published once by NativeDraw's class initializer.
 extern const Api& api;
 inline void fail(JNIEnv* env, const char* message) {
     if (!env->ExceptionCheck()) {

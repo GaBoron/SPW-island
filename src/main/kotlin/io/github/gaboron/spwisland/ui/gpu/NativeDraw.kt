@@ -11,7 +11,7 @@ import java.nio.DoubleBuffer
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 
-/** Resolve only the Skiko runtime already loaded for this plugin. Skia objects remain JVM-owned. */
+/** Resolve only the Skiko runtime already loaded for this plugin. Each scene owns one native brush set. */
 internal object NativeDraw {
     init {
         WindowsEngine.ensureLoaded()
@@ -22,14 +22,16 @@ internal object NativeDraw {
     }
 
     private external fun bind(drawPath: Long)
+    external fun createBrushes(): Long
+    external fun destroyBrushes(handle: Long)
     external fun append(builder: PathBuilder, commands: DoubleBuffer, count: Int)
     external fun contour(commands: DoubleBuffer, length: Int, tolerance: Double, segments: Int, output: FloatBuffer): Int
     external fun premultiply(argb: IntArray, bgra: ByteArray)
     external fun parts(canvas: Canvas, paths: Array<Path?>, offsets: FloatArray, colors: IntArray,
-                       count: Int, alpha: Float, paint: Paint)
-    external fun glyphs(canvas: Canvas, resources: IslandGpuResources, paths: Array<Path>,
+                       count: Int, alpha: Float, brushes: Long)
+    external fun glyphs(canvas: Canvas, brushes: Long, paths: Array<Path>,
                         layout: DoubleBuffer, timings: LongBuffer, poses: DoubleBuffer?, count: Int,
                         time: Long, size: Float, left: Float, right: Float, ltr: Boolean,
                         text: Int, dim: Int, glowTint: Int, alpha: Float,
-                        solid: Paint, glow: Paint, outline: Paint?, clipSource: Path?, ink: Array<Path?>?)
+                        outline: Paint?, clipSource: Path?, ink: Array<Path?>?)
 }

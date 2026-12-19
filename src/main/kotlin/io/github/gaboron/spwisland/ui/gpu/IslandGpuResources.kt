@@ -15,13 +15,6 @@ internal class IslandGpuResources : AutoCloseable {
     private val commands = ShapeCommands()
     private val paths = LinkedHashMap<Shape, Path>(128, .75f, true)
     private val runs = ArrayList<GlyphRun>(8)
-    val glyphFill = NativePaint().apply { isAntiAlias = true }
-    val glyphGlow = NativePaint().apply {
-        isAntiAlias = true
-        mode = PaintMode.STROKE
-        strokeCap = PaintStrokeCap.ROUND
-        strokeJoin = PaintStrokeJoin.ROUND
-    }
     private val covers = LinkedHashMap<CoverArtwork, Image>(4, .75f, true)
     private val timed = ArrayList<TimedRun>(4)
     private val fill = NativePaint().apply { isAntiAlias = true }
@@ -30,6 +23,8 @@ internal class IslandGpuResources : AutoCloseable {
         strokeCap = PaintStrokeCap.ROUND; strokeJoin = PaintStrokeJoin.ROUND
     }
     private val opacity = NativePaint()
+    var brushes = NativeDraw.createBrushes().also { check(it != 0L) { "无法创建歌词画笔" } }
+        private set
     private var shader: Shader? = null
     private var fillColor: Int? = null
     private var fillAlpha = Float.NaN
@@ -70,10 +65,6 @@ internal class IslandGpuResources : AutoCloseable {
         fillColor = null; fillAlpha = alpha; fillBlend = BlendMode.SRC_OVER
         return fill
     }
-
-    // Called by the C++ glyph batch only when a word has a moving highlight boundary.
-    fun karaokeGradient(left: Float, right: Float, first: Int, last: Int, alpha: Float): NativePaint =
-        gradient(left, right, intArrayOf(first, last), floatArrayOf(0f, 1f), alpha)
 
     /** Borrowed until another path/region lookup; eviction closes the native object. */
     fun path(shape: Shape): Path = paths[shape] ?: commands.path(shape).also {
@@ -119,8 +110,8 @@ internal class IslandGpuResources : AutoCloseable {
     override fun close() {
         runs.forEach(GlyphRun::close)
         runs.clear()
-        glyphFill.close()
-        glyphGlow.close()
+        NativeDraw.destroyBrushes(brushes)
+        brushes = 0L
         fill.close(); stroke.close(); opacity.close(); shader?.close(); shader = null
         paths.values.forEach(Path::close); paths.clear()
         timed.forEach(TimedRun::close)

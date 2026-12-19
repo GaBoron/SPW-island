@@ -64,10 +64,11 @@ Java_io_github_gaboron_spwisland_ui_gpu_NativeDraw_premultiply(
 extern "C" JNIEXPORT void JNICALL
 Java_io_github_gaboron_spwisland_ui_gpu_NativeDraw_parts(
         JNIEnv* env, jobject, jobject canvas, jobjectArray paths, jfloatArray offsets,
-        jintArray colors, jint count, jfloat alpha, jobject paint) {
+        jintArray colors, jint count, jfloat alpha, jlong handle) {
     using namespace skiko;
     constexpr int limit = 64;
-    const auto target = api.ptr(env, canvas), brush = api.ptr(env, paint);
+    if (!handle) return fail(env, "Closed control brushes");
+    const auto target = api.ptr(env, canvas), brush = reinterpret_cast<Brushes*>(handle)->solid;
     if (!target || !brush || count < 0 || count > limit || env->GetArrayLength(paths) < count ||
         env->GetArrayLength(offsets) < count * 2 || env->GetArrayLength(colors) < count)
         return fail(env, "Invalid control batch");
