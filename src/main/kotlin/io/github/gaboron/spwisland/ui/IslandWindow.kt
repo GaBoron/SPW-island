@@ -396,15 +396,19 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         val presentationBounds = Rectangle(islandBounds.x - hoverPadding.left, islandBounds.y - hoverPadding.top,
             islandBounds.width + hoverPadding.left + hoverPadding.right,
             islandBounds.height + hoverPadding.top + hoverPadding.bottom).intersection(screen)
-        val targetCanvasHeight = maxOf(currentHeight, desired.height, panel.reservedContentHeight,
-            settings.fontSize * 4 + ControlIsland.EXTENT + 60)
-        val canvasPadding = IslandHoverGeometry.padding(maxOf(settings.maxWidth, currentWidth), targetCanvasHeight, settings.notch)
+        val controlExtent = ControlIsland.extent(settings.controlPlaybackQueue)
+        val placementBounds = ControlIsland.canvasBounds(screen, main, placementAnchor.vertical,
+            settings.maxWidth, hoverPadding, settings.controlPlaybackQueue, presentationBounds)
+        val targetCanvasHeight = maxOf(maxOf(currentHeight, desired.height) + controlExtent,
+            panel.reservedContentHeight, settings.fontSize * 4 + ControlIsland.EXTENT + 60)
+        val reservedWidth = ControlIsland.reservedWidth(settings.maxWidth, settings.controlPlaybackQueue)
+        val canvasPadding = IslandHoverGeometry.padding(maxOf(reservedWidth, currentWidth), targetCanvasHeight, settings.notch)
         // Only the native window needs to keep its historical size for stable placement.
-        canvasWidth = maxOf(canvasWidth, settings.maxWidth + canvasPadding.left + canvasPadding.right, presentationBounds.width)
-        canvasHeight = maxOf(canvasHeight, targetCanvasHeight + canvasPadding.top + canvasPadding.bottom, presentationBounds.height)
-        val preferredCanvas = IslandPlacement.bounds(screen, IslandPlacement.anchorPoint(presentationBounds, placementAnchor),
+        canvasWidth = maxOf(canvasWidth, reservedWidth + canvasPadding.left + canvasPadding.right, placementBounds.width)
+        canvasHeight = maxOf(canvasHeight, targetCanvasHeight + canvasPadding.top + canvasPadding.bottom, placementBounds.height)
+        val preferredCanvas = IslandPlacement.bounds(screen, IslandPlacement.anchorPoint(placementBounds, placementAnchor),
             canvasWidth, canvasHeight, placementAnchor)
-        val bounds = IslandPlacement.stableCanvasBounds(screen, presentationBounds, preferredCanvas, window.bounds)
+        val bounds = IslandPlacement.stableCanvasBounds(screen, placementBounds, preferredCanvas, window.bounds)
         val resized = window.width != bounds.width || window.height != bounds.height
         if (window.bounds != bounds) window.bounds = bounds
         if (resized) window.validate()

@@ -37,8 +37,9 @@ internal data class QueueIsland(val bounds: Rectangle, val controls: Rectangle, 
         const val HEADER = 34
         const val ROW = 29
         private const val FOOTER = 12
-        private const val WIDTH = 256
+        internal const val WIDTH = 256
         private const val MAX_ROWS = 7
+        const val MAX_HEIGHT = HEADER + MAX_ROWS * ROW + FOOTER
 
         private fun spread(reveal: Double): Double {
             val t = ((reveal - PINCH) / (1 - PINCH)).coerceIn(0.0, 1.0)

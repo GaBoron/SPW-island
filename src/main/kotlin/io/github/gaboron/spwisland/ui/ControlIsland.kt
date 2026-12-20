@@ -2,6 +2,7 @@
 package io.github.gaboron.spwisland.ui
 
 import io.github.gaboron.spwisland.core.VerticalAnchor
+import java.awt.Insets
 import java.awt.Rectangle
 import kotlin.math.roundToInt
 
@@ -51,6 +52,26 @@ internal data class ControlIsland(val main: Rectangle, val bounds: Rectangle, va
         private const val CONTENT_START = .68
         const val DIAMETER = 36.0
         const val RELEASE_GAP = 6.0
+
+        internal fun extent(includeQueue: Boolean): Int =
+            if (includeQueue) maxOf(HEIGHT, QueueIsland.MAX_HEIGHT) + GAP + BOUNCE else EXTENT
+
+        internal fun reservedWidth(maxWidth: Int, includeQueue: Boolean): Int =
+            if (includeQueue) maxOf(maxWidth, WIDTH + GAP + QueueIsland.WIDTH) else maxWidth
+
+        /** Keep the native backing window sized and positioned for the queue before its first open. */
+        internal fun canvasBounds(screen: Rectangle, lyrics: Rectangle, anchor: VerticalAnchor,
+                                  maxWidth: Int, padding: Insets, includeQueue: Boolean,
+                                  presentation: Rectangle): Rectangle {
+            if (!includeQueue) return presentation
+            val reserved = place(screen, lyrics, anchor, maxWidth, 1.0, 1.0) ?: return presentation
+            return Rectangle(
+                lyrics.x - reserved.main.x - padding.left,
+                lyrics.y - reserved.main.y - padding.top,
+                reserved.panelWidth + padding.left + padding.right,
+                reserved.panelHeight + padding.top + padding.bottom
+            ).intersection(screen).union(presentation)
+        }
 
         internal fun dropReach(t: Double) = t * (RELEASE_GAP + DIAMETER * (.55 + .45 * t))
 

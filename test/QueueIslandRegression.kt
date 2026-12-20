@@ -12,6 +12,7 @@ import kotlin.math.abs
 
 internal fun checkQueuePlacement() {
     checkQueueDrop()
+    checkQueueCanvasStability()
     for (width in listOf(400, 800, 1600)) {
         val screen = Rectangle(-width, -50, width, 800)
         for (x in listOf(-width, -width / 2 - 142, -285)) {
@@ -57,6 +58,62 @@ private fun checkQueueDrop() {
         val before = shape(ControlIsland.PINCH - .001).second.bounds2D
         val after = shape(ControlIsland.PINCH + .001).second.bounds2D
         check(abs(before.maxX - after.maxX) < 2)
+    }
+}
+
+private fun checkQueueCanvasStability() {
+    val screen = Rectangle(0, 0, 1920, 1080)
+    val dummy = Rectangle(100, 200, 300, 120)
+    check(ControlIsland.extent(false) == ControlIsland.EXTENT)
+    check(ControlIsland.extent(true) == QueueIsland.MAX_HEIGHT + ControlIsland.GAP + ControlIsland.BOUNCE)
+    check(ControlIsland.reservedWidth(360, false) == 360)
+    check(ControlIsland.reservedWidth(360, true) == ControlIsland.WIDTH + ControlIsland.GAP + QueueIsland.WIDTH)
+    check(ControlIsland.canvasBounds(screen, Rectangle(820, 0, 280, 58), VerticalAnchor.TOP,
+        640, java.awt.Insets(2, 15, 2, 15), false, dummy) == dummy)
+
+    val cases = listOf(
+        Triple(Rectangle(0, 0, 280, 58), IslandAnchor(HorizontalAnchor.LEFT, VerticalAnchor.TOP), 640),
+        Triple(Rectangle(820, 0, 280, 58), IslandAnchor(HorizontalAnchor.CENTER, VerticalAnchor.TOP), 640),
+        Triple(Rectangle(280, 0, 280, 58), IslandAnchor(HorizontalAnchor.LEFT, VerticalAnchor.TOP), 640),
+        Triple(Rectangle(1640, 0, 280, 58), IslandAnchor(HorizontalAnchor.RIGHT, VerticalAnchor.TOP), 640),
+        Triple(Rectangle(820, 511, 280, 58), IslandAnchor(HorizontalAnchor.CENTER, VerticalAnchor.CENTER), 640),
+        Triple(Rectangle(820, 1022, 280, 58), IslandAnchor(HorizontalAnchor.CENTER, VerticalAnchor.BOTTOM), 640),
+        Triple(Rectangle(820, 0, 280, 58), IslandAnchor(HorizontalAnchor.CENTER, VerticalAnchor.TOP), 360),
+        Triple(Rectangle(820, 0, 280, 100), IslandAnchor(HorizontalAnchor.CENTER, VerticalAnchor.TOP), 640)
+    )
+    for (notch in listOf(false, true)) {
+        for ((main, anchor, maxWidth) in cases) {
+            if (notch && anchor.vertical != VerticalAnchor.TOP) continue
+            var canvasWidth = 0
+            var canvasHeight = 0
+            var current = Rectangle()
+            fun step(expansion: Double, reveal: Double): Rectangle {
+                val controls = ControlIsland.place(screen, main, anchor.vertical, maxWidth, expansion, reveal)
+                val island = if (controls == null) main else Rectangle(
+                    main.x - controls.main.x, main.y - controls.main.y, controls.panelWidth, controls.panelHeight)
+                val hoverPadding = IslandHoverGeometry.padding(main.width, main.height, notch)
+                val presentation = Rectangle(island.x - hoverPadding.left, island.y - hoverPadding.top,
+                    island.width + hoverPadding.left + hoverPadding.right,
+                    island.height + hoverPadding.top + hoverPadding.bottom).intersection(screen)
+                val controlExtent = ControlIsland.extent(true)
+                val placementBounds = ControlIsland.canvasBounds(screen, main, anchor.vertical,
+                    maxWidth, hoverPadding, true, presentation)
+                val targetCanvasHeight = maxOf(main.height + controlExtent, 22 * 4 + ControlIsland.EXTENT + 60)
+                val reservedWidth = ControlIsland.reservedWidth(maxWidth, true)
+                val canvasPadding = IslandHoverGeometry.padding(maxOf(reservedWidth, main.width), targetCanvasHeight, notch)
+                canvasWidth = maxOf(canvasWidth, reservedWidth + canvasPadding.left + canvasPadding.right, placementBounds.width)
+                canvasHeight = maxOf(canvasHeight, targetCanvasHeight + canvasPadding.top + canvasPadding.bottom, placementBounds.height)
+                val preferred = IslandPlacement.bounds(screen, IslandPlacement.anchorPoint(placementBounds, anchor),
+                    canvasWidth, canvasHeight, anchor)
+                current = IslandPlacement.stableCanvasBounds(screen, placementBounds, preferred, current)
+                return current
+            }
+            val initial = step(0.0, 0.0)
+            for ((expansion, reveal) in listOf(1.0 to 0.0, 1.0 to .01, 1.0 to .5, 1.0 to 1.0, 1.0 to 0.0)) {
+                val next = step(expansion, reveal)
+                check(next == initial) { "Window moved on queue open (notch=$notch, main=$main, maxWidth=$maxWidth): $initial -> $next" }
+            }
+        }
     }
 }
 
