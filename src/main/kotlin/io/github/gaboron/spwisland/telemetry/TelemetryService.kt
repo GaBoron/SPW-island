@@ -279,8 +279,8 @@ internal class TelemetryService(
             if (!requestedEnabled) return
             requestedEnabled = false
             val report = synchronized(lock) {
-                enabled.set(false)
-                identity?.let(::snapshotLocked)
+                val collecting = enabled.getAndSet(false)
+                if (collecting) snapshotLocked(identity ?: TelemetryIdentity("", activeDayUtc)) else null
             }
             generation++
             periodic?.cancel(false)
@@ -288,8 +288,10 @@ internal class TelemetryService(
             sendingThread?.interrupt()
             val session = generation
             executor.execute { safeRun {
-                if (purgeRequired) purgeDisabledSession(session)
-                else report?.let(store::saveCurrent)
+                if (purgeRequired || store.requiresPurge()) {
+                    purgeRequired = true
+                    purgeDisabledSession(session)
+                } else report?.let(::saveStoppedReport)
             } }
         }
     }
@@ -328,6 +330,11 @@ internal class TelemetryService(
 
     private fun maintenance(session: Long, forceCheckpoint: Boolean, sendNetwork: Boolean) {
         if (!active(session)) return
+        // A failed initializer must not permanently disable this session.
+        if (synchronized(lock) { identity == null }) {
+            initializeEnabledSession(session)
+            return
+        }
         val now = clockEpochMs()
         val today = utcDayOf(now)
         var sealed: TelemetryDailyReport? = null
@@ -353,6 +360,51 @@ internal class TelemetryService(
         sealed?.let { store.enqueue(it.dayUtc, it.seq, it.toCompactJson()) }
         current?.let(store::saveCurrent)
         if (sendNetwork && hasEndpoint && active(session)) drainQueue(session, now, today)
+    }
+
+    /**
+     * A stop can precede identity initialization. The frozen snapshot belongs to that
+     * session and is merged with the saved checkpoint on the serialized worker.
+     */
+    private fun saveStoppedReport(report: TelemetryDailyReport) {
+        if (report.installId.isNotEmpty()) {
+            store.saveCurrent(report)
+            return
+        }
+        val id = store.loadOrCreateIdentity(report.dayUtc)
+        val previous = store.loadCurrent()?.takeIf { it.installId == id.id }
+        var checkpoint = report.copy(installId = id.id, isNew = report.dayUtc == id.firstDayUtc)
+        if (previous != null) {
+            if (previous.dayUtc < report.dayUtc) {
+                store.enqueue(previous.dayUtc, previous.seq, previous.toCompactJson())
+            } else if (previous.dayUtc == report.dayUtc) {
+                fun mergeHistogram(
+                    a: TelemetryHistogram.Snapshot, b: TelemetryHistogram.Snapshot
+                ): TelemetryHistogram.Snapshot = TelemetryHistogram().apply {
+                    mergeFrom(a)
+                    mergeFrom(b)
+                }.snapshot()
+                fun mergeCounts(a: Map<String, Int>, b: Map<String, Int>): Map<String, Int> =
+                    a.toMutableMap().apply {
+                        b.forEach { (key, count) -> this[key] = ((this[key] ?: 0) + count).coerceAtMost(10_000) }
+                    }
+                checkpoint = checkpoint.copy(
+                    seq = (previous.seq + 1).coerceAtMost(1000),
+                    launches = report.launches + previous.launches,
+                    uptimeSec = report.uptimeSec + previous.uptimeSec,
+                    visibleSec = report.visibleSec + previous.visibleSec,
+                    featuresEnabled = report.featuresEnabled or previous.featuresEnabled,
+                    featuresUsed = report.featuresUsed or previous.featuresUsed,
+                    initMs = report.initMs.takeIf { it != 0L } ?: previous.initMs,
+                    firstFrameMs = report.firstFrameMs.takeIf { it != 0L } ?: previous.firstFrameMs,
+                    normalPerf = mergeHistogram(report.normalPerf, previous.normalPerf),
+                    glassPerf = mergeHistogram(report.glassPerf, previous.glassPerf),
+                    errors = mergeCounts(report.errors, previous.errors),
+                    fallbacks = mergeCounts(report.fallbacks, previous.fallbacks)
+                )
+            }
+        }
+        store.saveCurrent(checkpoint)
     }
 
     private fun purgeDisabledSession(session: Long) {

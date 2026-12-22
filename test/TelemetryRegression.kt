@@ -5,12 +5,17 @@ import io.github.gaboron.spwisland.core.PerformanceProfile
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal fun checkTelemetry() {
     checkNormalization()
     checkHistogram()
     checkLifecycleAndPurge()
     checkFailedPurgeBlocksReenable()
+    checkInitializationRetry()
+    checkShortSessionShutdown()
     checkRolloverFaultAndBackoff()
     checkQueueBounds()
     checkLowPerformanceProfile()
@@ -172,6 +177,77 @@ private fun checkFailedPurgeBlocksReenable() {
         service.disableAndPurge()
         service.awaitIdle()
     } finally {
+        deleteTree(temp)
+    }
+}
+
+private fun checkInitializationRetry() {
+    val temp = Files.createTempDirectory("spw-island-telemetry-init-retry")
+    try {
+        val identity = temp.resolve("install.id")
+        Files.createDirectory(identity)
+        val obstacle = identity.resolve("locked")
+        Files.writeString(obstacle, "test")
+        val store = TelemetryStore(temp)
+        val service = TelemetryService(store = store, endpointRaw = "")
+        service.configure(true, PerformanceProfile.STANDARD)
+        service.recordLaunch()
+        service.awaitIdle()
+        check(service.currentInstallId == null)
+        Files.delete(obstacle)
+        Files.delete(identity)
+        service.performMaintenance(forceCheckpoint = true)
+        check(service.currentInstallId != null)
+        check(store.loadCurrent()?.launches == 1)
+        service.disableAndPurge()
+        service.awaitIdle()
+    } finally {
+        deleteTree(temp)
+    }
+}
+
+private fun checkShortSessionShutdown() {
+    val temp = Files.createTempDirectory("spw-island-telemetry-short-session")
+    val initializerEntered = CountDownLatch(1)
+    val allowInitializer = CountDownLatch(1)
+    try {
+        val now = Instant.parse("2026-12-22T02:00:00Z").toEpochMilli()
+        val store = TelemetryStore(temp)
+        val previous = TelemetryService(store = store, endpointRaw = "", clockEpochMs = { now })
+        previous.configure(true, PerformanceProfile.STANDARD)
+        previous.recordLaunch()
+        previous.recordFrame(10_000_000L, 16_666_666L, 16_666_666L, false, true)
+        previous.performMaintenance(true)
+        val firstId = previous.currentInstallId ?: error("Missing previous identity")
+        previous.stop()
+        previous.awaitIdle()
+
+        val blockOnce = AtomicBoolean(true)
+        val service = TelemetryService(store = store, endpointRaw = "", clockEpochMs = {
+            if (Thread.currentThread().name == "spw-island-telemetry" && blockOnce.compareAndSet(true, false)) {
+                initializerEntered.countDown()
+                check(allowInitializer.await(10L, TimeUnit.SECONDS))
+            }
+            now
+        })
+        service.configure(true, PerformanceProfile.STANDARD)
+        check(initializerEntered.await(10L, TimeUnit.SECONDS))
+        check(service.currentInstallId == null)
+        service.recordLaunch()
+        service.recordFrame(10_000_000L, 16_666_666L, 16_666_666L, false, true)
+        service.recordError(TelemetryError.CAPTURE_FAILED)
+        service.stop()
+        allowInitializer.countDown()
+        service.awaitIdle()
+        val saved = store.loadCurrent() ?: error("Short session checkpoint lost")
+        check(saved.installId == firstId)
+        check(saved.launches == 2)
+        check(saved.normalPerf.frames == 2L)
+        check(saved.errors["cap_fail"] == 1)
+        service.disableAndPurge()
+        service.awaitIdle()
+    } finally {
+        allowInitializer.countDown()
         deleteTree(temp)
     }
 }
