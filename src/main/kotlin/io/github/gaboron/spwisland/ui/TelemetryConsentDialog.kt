@@ -25,9 +25,9 @@ import androidx.compose.ui.unit.sp
 import com.moriafly.salt.ui.Button
 import com.moriafly.salt.ui.ButtonAppearance
 import com.moriafly.salt.ui.ControlSize
+import com.moriafly.salt.ui.SaltConfigs
 import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.Text
-import com.moriafly.salt.ui.saltConfigs
 import io.github.gaboron.spwisland.diagnostics.IslandLog
 import io.github.gaboron.spwisland.platform.SystemTheme
 import java.awt.Dialog
@@ -90,7 +90,7 @@ internal class TelemetryConsentDialog(
             }
             val composePanel = ComposePanel().apply {
                 setContent {
-                    SaltTheme(configs = saltConfigs(isDarkTheme = useDark)) {
+                    SaltTheme(configs = SaltConfigs.default(isDarkTheme = useDark)) {
                         ConsentContent(
                             currentEnabled = currentEnabled,
                             onAccept = { finish(true) },

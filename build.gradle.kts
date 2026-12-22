@@ -40,8 +40,10 @@ dependencies {
     metadataSources("net.jthink:jaudiotagger:3.0.1:sources")
 }
 configurations.named("runtimeClasspath") {
-    // SPW owns JNA and its native dispatcher; do not leave duplicate JARs in the update directory.
+    // SPW owns JNA, Kotlin stdlib and kotlinx-coroutines; do not leave duplicate JARs in lib/.
     exclude(group = "net.java.dev.jna")
+    exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
+    exclude(group = "org.jetbrains.kotlinx")
 }
 tasks.processResources {
     doFirst {
