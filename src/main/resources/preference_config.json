@@ -274,7 +274,7 @@
       ]
     },
     {
-      "title": "隐私与遥测",
+      "title": "隐私与诊断",
       "config": "island.json",
       "preferences": [
         {
@@ -282,21 +282,15 @@
           "key": "telemetry_enabled",
           "title": "发送匿名使用与性能遥测",
           "default_value": false,
-          "summary": "默认关闭。开启后每日按 UTC 汇总一次匿名统计：随机安装 ID、插件/SPW 版本与渠道、系统/GPU/刷新率/DPI/HDR、功能开关与性能直方图、异常与降级计数；不采集歌曲、歌词、封面、路径、用户名、序列号、硬件指纹、原始日志或 IP。关闭后立即停止采集并删除本地安装 ID 与待发送数据。"
+          "summary": "默认关闭。仅上报匿名版本、环境、功能使用、性能与故障计数；不含歌曲、歌词、路径或 IP。关闭后立即删除本地 ID 与待发数据。"
         },
         {
           "type": "button",
           "title": "隐私条款与遥测说明",
-          "summary": "查看完整隐私条款并重新选择是否开启匿名遥测。",
+          "summary": "查看隐私条款并选择是否开启匿名遥测。",
           "arrow_type": "arrow",
           "on_click": "io.github.gaboron.spwisland.host.IslandPlugin.showPrivacyDialog"
-        }
-      ]
-    },
-    {
-      "title": "工具与关于",
-      "config": "island.json",
-      "preferences": [
+        },
         {
           "type": "button",
           "title": "打开日志目录",
@@ -310,7 +304,13 @@
           "summary": "导出日志和运行环境，不会自动上传；分享前请检查个人信息。",
           "arrow_type": "none",
           "on_click": "io.github.gaboron.spwisland.host.IslandPlugin.exportDiagnostics"
-        },
+        }
+      ]
+    },
+    {
+      "title": "工具与关于",
+      "config": "island.json",
+      "preferences": [
         {
           "type": "button",
           "title": "关于与状态",
