@@ -1,0 +1,64 @@
+name: Preview packages
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build Windows x64 preview
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+
+      - name: Build the plugin
+        run: .\gradlew.bat --no-daemon --console=plain plugin
+
+      - name: Name preview package
+        id: package
+        run: |
+          $packages = @(Get-ChildItem -LiteralPath build/libs -Filter 'spw-island-*.spmod' -File)
+          if ($packages.Count -ne 1) {
+            throw "Expected one .spmod package, found $($packages.Count)."
+          }
+          $sha = $env:GITHUB_SHA.Substring(0, 7)
+          $name = "spw-island-$sha.spmod"
+          $path = "build/libs/$name"
+          Move-Item -LiteralPath $packages[0].FullName -Destination $path
+          "name=$name" >> $env:GITHUB_OUTPUT
+          "path=$path" >> $env:GITHUB_OUTPUT
+
+      - name: Upload preview package
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.package.outputs.path }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Add download link to run summary
+        env:
+          ARTIFACT_NAME: ${{ steps.package.outputs.name }}
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          "### Windows x64 preview" >> $env:GITHUB_STEP_SUMMARY
+          "" >> $env:GITHUB_STEP_SUMMARY
+          "[$env:ARTIFACT_NAME]($env:ARTIFACT_URL)" >> $env:GITHUB_STEP_SUMMARY
+          "" >> $env:GITHUB_STEP_SUMMARY
+          "Commit: $env:GITHUB_SHA. GitHub sign-in is required. The download expires after 14 days. This is not a Release." >> $env:GITHUB_STEP_SUMMARY
