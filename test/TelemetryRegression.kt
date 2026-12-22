@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.gaboron.spwisland.telemetry
+
+import io.github.gaboron.spwisland.core.PerformanceProfile
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.Instant
+
+internal fun checkTelemetry() {
+    checkNormalization()
+    checkHistogram()
+    checkLifecycleAndPurge()
+    checkRolloverFaultAndBackoff()
+    checkQueueBounds()
+    checkLowPerformanceProfile()
+}
+
+private fun checkNormalization() {
+    check(TelemetryNormalizer.normalizeChannel("Steam") == "steam")
+    check(TelemetryNormalizer.normalizeChannel("Microsoft Store") == "ms_store")
+    check(TelemetryNormalizer.normalizeChannel("MSIX") == "ms_store")
+    check(TelemetryNormalizer.normalizeChannel("portable") == "other")
+    check(TelemetryNormalizer.normalizeChannel(null) == "other")
+
+    check(TelemetryNormalizer.normalizeOs("Windows 11", "10.0.26100") == "win11-26100")
+    check(TelemetryNormalizer.normalizeOs("Windows 10", "10.0.19045") == "win10-19045")
+    check(TelemetryNormalizer.normalizeOs("Linux", "6.8.0") == "linux")
+
+    val desktop = TelemetryNormalizer.normalizeGpu("NVIDIA(R) GeForce(TM) RTX 4070 PCI\\VEN_10DE&DEV_2786 12GB GDDR6X")
+    val laptop = TelemetryNormalizer.normalizeGpu("NVIDIA GeForce RTX 4070 Laptop GPU (WDDM 3.2) LUID=0x00012345")
+    check(desktop == "NVIDIA GeForce RTX 4070") { "Unexpected desktop GPU: $desktop" }
+    check(laptop == "NVIDIA GeForce RTX 4070 Laptop GPU") { "Unexpected laptop GPU: $laptop" }
+    check(desktop != laptop)
+    check(TelemetryNormalizer.normalizeGpu("AMD Radeon(TM) RX 7800 XT 16GB") == "AMD Radeon RX 7800 XT")
+    check(TelemetryNormalizer.normalizeGpu("C:\\secret\\path") == "unknown")
+
+    check(TelemetryNormalizer.sanitizeEndpoint("") == "")
+    check(TelemetryNormalizer.sanitizeEndpoint("http://insecure.example.com") == "")
+    check(TelemetryNormalizer.sanitizeEndpoint("https://user:pass@example.com") == "")
+    check(TelemetryNormalizer.sanitizeEndpoint("https://example.com?a=1") == "")
+    check(TelemetryNormalizer.sanitizeEndpoint("https://telemetry.example.workers.dev/") == "https://telemetry.example.workers.dev")
+}
+
+private fun checkHistogram() {
+    val h = TelemetryHistogram()
+    h.record(1_500_000L, 16_666_666L, 16_666_666L)
+    h.record(15_000_000L, 16_666_666L, 16_666_666L)
+    h.record(30_000_000L, 16_666_666L, 16_666_666L) // > 1.5x 16.67ms => dropped
+    h.record(150_000_000L, 16_666_666L, 16_666_666L) // overflow bin + dropped
+    val snap = h.snapshot()
+    check(snap.frames == 4L)
+    check(snap.droppedFrames == 2L)
+    check(snap.buckets.size == TelemetryHistogram.BUCKET_COUNT)
+    check(snap.buckets[0] == 1L)
+    check(snap.buckets[TelemetryHistogram.BUCKET_COUNT - 1] == 1L)
+    check(snap.buckets.sum() == 4L)
+
+    val h2 = TelemetryHistogram()
+    h2.mergeFrom(snap)
+    check(h2.snapshot() == snap)
+
+    val report = TelemetryDailyReport(
+        installId = "550e8400-e29b-41d4-a716-446655440000",
+        dayUtc = "2026-12-22",
+        seq = 1,
+        isNew = true,
+        env = TelemetryEnvironment("3.0.0", "1.19.0", "steam", "win11-26100",
+            "NVIDIA GeForce RTX 4070 Laptop GPU", 165, 125, true, "d3d", "gpu_shared"),
+        launches = 2, uptimeSec = 5400, visibleSec = 4200,
+        featuresEnabled = 0x1FF, featuresUsed = 0x0FF,
+        initMs = 180, firstFrameMs = 95,
+        normalPerf = snap, glassPerf = snap,
+        errors = mapOf("cap_fail" to 2), fallbacks = mapOf("glass_cpu" to 1)
+    )
+    val bytes = report.toCompactJson().toByteArray(Charsets.UTF_8).size
+    check(bytes < 1200) { "Compact daily report exceeded 1200 bytes: $bytes" }
+}
+
+private fun checkLifecycleAndPurge() {
+    val temp = Files.createTempDirectory("spw-island-telemetry-test")
+    try {
+        var calls = 0
+        val service = TelemetryService(
+            store = TelemetryStore(temp),
+            endpointRaw = "",
+            transportFactory = {
+                calls++
+                TelemetryTransport { _, _ -> TelemetrySendResult.Accepted }
+            },
+            clockEpochMs = { Instant.parse("2026-12-22T02:00:00Z").toEpochMilli() }
+        )
+        // Default OFF + empty endpoint => zero network calls and no ID generated.
+        service.recordLaunch()
+        service.recordError(TelemetryError.RENDER_INIT_FAILED)
+        check(!service.isEnabled)
+        check(service.currentInstallId == null)
+        check(calls == 0)
+        check(!Files.exists(temp.resolve("install.id")))
+
+        // Enable => creates install ID; still no network because endpoint is blank.
+        service.configure(optIn = true, performance = PerformanceProfile.STANDARD)
+        service.performMaintenance(forceCheckpoint = true)
+        val firstId = service.currentInstallId ?: error("Expected install ID when enabled")
+        check(Files.exists(temp.resolve("install.id")))
+        check(calls == 0)
+
+        // Opt-out => immediately deletes ID and all pending files.
+        service.disableAndPurge()
+        check(!service.isEnabled)
+        check(service.currentInstallId == null)
+        check(!Files.exists(temp.resolve("install.id")))
+        check(!Files.exists(temp.resolve("current.json")))
+
+        // Re-enable => generates a brand new install ID.
+        service.configure(optIn = true, performance = PerformanceProfile.STANDARD)
+        service.performMaintenance(forceCheckpoint = true)
+        val secondId = service.currentInstallId ?: error("Expected new install ID after re-enable")
+        check(secondId != firstId) { "Re-enabling telemetry must generate a new install ID" }
+        service.disableAndPurge()
+    } finally {
+        deleteTree(temp)
+    }
+}
+
+private fun checkRolloverFaultAndBackoff() {
+    val temp = Files.createTempDirectory("spw-island-telemetry-rollover")
+    try {
+        val sent = mutableListOf<Pair<String, String>>()
+        var nextResult: TelemetrySendResult = TelemetrySendResult.Accepted
+        var nowMs = Instant.parse("2026-12-22T23:50:00Z").toEpochMilli()
+        val store = TelemetryStore(temp)
+        val service = TelemetryService(
+            store = store,
+            endpointRaw = "https://telemetry.example.workers.dev",
+            transportFactory = {
+                TelemetryTransport { path, body ->
+                    sent.add(path to body)
+                    nextResult
+                }
+            },
+            clockEpochMs = { nowMs }
+        )
+        service.configure(optIn = true, performance = PerformanceProfile.STANDARD, "3.0.0", "1.19.0", "Steam")
+        service.recordLaunch()
+        service.recordFrame(10_000_000L, 16_666_666L, 16_666_666L, glassMode = false, sampleEligible = true)
+        service.recordError(TelemetryError.CAPTURE_FAILED) // non-severe => daily report only
+        service.performMaintenance(forceCheckpoint = true)
+        check(sent.isEmpty()) { "Normal daily report must not be sent before UTC day rollover" }
+
+        // Severe fault => sent immediately, max once per UTC day.
+        service.recordError(TelemetryError.DEVICE_LOST)
+        service.recordError(TelemetryError.RENDER_STOPPED)
+        // Wait briefly for single-thread executor to flush fault.
+        Thread.sleep(150)
+        val faultCalls = sent.count { it.first == "/v1/fault" }
+        check(faultCalls == 1) { "Expected exactly 1 severe fault per UTC day, got $faultCalls" }
+
+        // Rollover to next UTC day => seals 2026-12-22 and sends once.
+        nowMs = Instant.parse("2026-12-23T00:05:00Z").toEpochMilli()
+        service.performMaintenance(forceCheckpoint = true)
+        val reportCalls = sent.filter { it.first == "/v1/report" }
+        check(reportCalls.size == 1) { "Expected 1 daily report on rollover, got ${reportCalls.size}" }
+        check(reportCalls.first().second.contains("\"d\":\"2026-12-22\""))
+        check(reportCalls.first().second.contains("\"new\":1"))
+        check(reportCalls.first().second.contains("\"cap_fail\":1"))
+        check(reportCalls.first().second.contains("\"device_lost\":1"))
+
+        // Calling maintenance again does not re-send.
+        service.performMaintenance(forceCheckpoint = true)
+        check(sent.count { it.first == "/v1/report" } == 1)
+
+        // 503 budget stopped triggers persisted backoff.
+        nextResult = TelemetrySendResult.BudgetStopped(3600L)
+        nowMs = Instant.parse("2026-12-24T00:05:00Z").toEpochMilli()
+        service.recordLaunch()
+        service.performMaintenance(forceCheckpoint = true)
+        check(store.readBackoffUntilMs() > nowMs)
+
+        service.disableAndPurge()
+    } finally {
+        deleteTree(temp)
+    }
+}
+
+private fun checkQueueBounds() {
+    val temp = Files.createTempDirectory("spw-island-telemetry-queue")
+    try {
+        val store = TelemetryStore(temp)
+        for (day in 1..20) {
+            val d = "2026-11-${day.toString().padStart(2, '0')}"
+            store.enqueue(d, 1, "{\"d\":\"$d\"}")
+        }
+        val items = store.listQueue()
+        check(items.size == TelemetryStore.MAX_QUEUE_REPORTS) { "Queue should cap at 14, got ${items.size}" }
+        check(items.first().dayUtc == "2026-11-07") { "Oldest reports should be dropped first" }
+        store.purgeAll()
+        check(store.listQueue().isEmpty())
+    } finally {
+        deleteTree(temp)
+    }
+}
+
+private fun checkLowPerformanceProfile() {
+    check(PerformanceProfile.STANDARD.collectTelemetryFrameHistograms)
+    check(!PerformanceProfile.LOW.collectTelemetryFrameHistograms)
+    check(PerformanceProfile.LOW.telemetryFlushIntervalMs > PerformanceProfile.STANDARD.telemetryFlushIntervalMs)
+}
+
+private fun deleteTree(path: Path) {
+    if (!Files.exists(path)) return
+    Files.walk(path).use { stream ->
+        stream.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
+    }
+}

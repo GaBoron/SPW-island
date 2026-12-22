@@ -274,6 +274,19 @@
       ]
     },
     {
+      "title": "隐私与遥测",
+      "config": "island.json",
+      "preferences": [
+        {
+          "type": "switch",
+          "key": "telemetry_enabled",
+          "title": "发送匿名使用与性能遥测",
+          "default_value": false,
+          "summary": "默认关闭。开启后每日按 UTC 汇总一次匿名统计：随机安装 ID、插件/SPW 版本与渠道、系统/GPU/刷新率/DPI/HDR、功能开关与性能直方图、异常与降级计数；不采集歌曲、歌词、封面、路径、用户名、序列号、硬件指纹、原始日志或 IP。关闭后立即停止采集并删除本地安装 ID 与待发送数据。"
+        }
+      ]
+    },
+    {
       "title": "工具与关于",
       "config": "island.json",
       "preferences": [

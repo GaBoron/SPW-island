@@ -17,6 +17,7 @@ kotlin { compilerOptions {
 } }
 val workshop = "com.github.Moriafly.spw-workshop-api:spw-workshop-api:0.1.0-dev23"
 val projectUrl = providers.gradleProperty("projectUrl")
+val telemetryEndpoint = providers.gradleProperty("telemetryEndpoint").orElse("")
 val currentOs = OperatingSystem.current()
 val metadataSources = configurations.create("metadataSources") { isTransitive = false }
 val skikoNative = configurations.create("skikoNative") { isTransitive = false }
@@ -53,7 +54,10 @@ tasks.processResources {
         include("skiko-windows-x64.dll", "icudtl.dat")
     }
     inputs.property("projectUrl", projectUrl)
-    filesMatching("project.properties") { expand("projectUrl" to projectUrl.get()) }
+    inputs.property("telemetryEndpoint", telemetryEndpoint)
+    filesMatching("project.properties") {
+        expand("projectUrl" to projectUrl.get(), "telemetryEndpoint" to telemetryEndpoint.get())
+    }
 }
 spmod {
     PluginClass = "io.github.gaboron.spwisland.host.IslandPlugin"

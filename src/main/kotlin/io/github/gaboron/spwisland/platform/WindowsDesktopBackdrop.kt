@@ -2,6 +2,9 @@
 package io.github.gaboron.spwisland.platform
 
 import io.github.gaboron.spwisland.diagnostics.IslandLog
+import io.github.gaboron.spwisland.telemetry.TelemetryError
+import io.github.gaboron.spwisland.telemetry.TelemetryFallback
+import io.github.gaboron.spwisland.telemetry.TelemetryService
 import io.github.gaboron.spwisland.diagnostics.DiagnosticLatency
 import io.github.gaboron.spwisland.core.PerformanceProfile
 
@@ -192,8 +195,13 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
                     if (gpuFallback == null) gpuFallback = message.ifBlank { "未取得 GPU 共享通路，原生端未报告原因" }
                     nativeGpuReasonRead = true
                     IslandLog.warn("capture", "transport.cpu_fallback", mapOf("reason" to gpuFallback))
+                    TelemetryService.shared.recordFallback(TelemetryFallback.GLASS_CPU)
                 }
                 val transport = if (it.texture != null) "GPU 共享纹理" else "CPU 中转"
+                TelemetryService.shared.recordEnvironment(
+                    hdr = it.hdrWhiteNits != null,
+                    capturePathRaw = if (it.texture != null) "gpu_shared" else "cpu_readback"
+                )
                 status = GlassStatus(transport, gpuFallback.orEmpty(), gpuFallback != null || it.hdrWhiteNits == 0,
                     updateRate, (metadata[7] + 500) / 1000, it.hdrWhiteNits)
                 // Anchor the native QPC delta to the matching call before GPU import.
@@ -202,7 +210,14 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
                 Sample(it, metadata[5] + islandX * scaleX, metadata[6] + islandY * scaleY, scaleX, scaleY, sourceNs)
             }
         } catch (error: Throwable) {
-            IslandLog.failure("WindowsDesktopBackdrop", "caught.error", error); fail(error); null }
+            IslandLog.failure("WindowsDesktopBackdrop", "caught.error", error)
+            val msg = (error.message.orEmpty() + " " + error.cause?.message.orEmpty()).lowercase()
+            val err = if (msg.contains("device_removed") || msg.contains("device_reset") ||
+                msg.contains("device_hung") || msg.contains("0x887a0005") ||
+                msg.contains("0x887a0006") || msg.contains("0x887a0007")
+            ) TelemetryError.DEVICE_LOST else TelemetryError.CAPTURE_FAILED
+            TelemetryService.shared.recordError(err)
+            fail(error); null }
         finally {
             readLatency.record(System.nanoTime() - started, 0, PerformanceProfile.STANDARD)
             if (image != null && image?.serial != previousSerial) recordHandoff()

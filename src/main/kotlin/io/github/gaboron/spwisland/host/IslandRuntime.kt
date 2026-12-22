@@ -12,8 +12,13 @@ import io.github.gaboron.spwisland.platform.ProcessSpectrum
 import io.github.gaboron.spwisland.ui.WindowsFontPicker
 import javax.swing.SwingUtilities
 import io.github.gaboron.spwisland.diagnostics.IslandLog
+import io.github.gaboron.spwisland.telemetry.TelemetryService
 
-class IslandRuntime : AutoCloseable {
+class IslandRuntime(
+    private val pluginVersion: String = "unknown",
+    private val spwVersion: String = "unknown",
+    private val spwChannel: String = "other"
+) : AutoCloseable {
     val timeline = PlaybackTimeline()
     @Volatile private var diagnosticProfile = PerformanceProfile.STANDARD
     private val positionLatency = DiagnosticLatency("callback.position")
@@ -153,6 +158,18 @@ class IslandRuntime : AutoCloseable {
         playbackQueue.refresh()
         diagnosticProfile = current.performance
         IslandLog.cadence(current.performance.diagnosticSampleIntervalNs, current.performance.performanceReportIntervalNs)
+        val wasEnabled = TelemetryService.shared.isEnabled
+        TelemetryService.shared.configure(
+            optIn = current.telemetryEnabled,
+            performance = current.performance,
+            pluginVersion = pluginVersion,
+            spwVersion = spwVersion,
+            spwChannel = spwChannel
+        )
+        if (current.telemetryEnabled) {
+            if (!wasEnabled) TelemetryService.shared.recordLaunch()
+            TelemetryService.shared.recordSettings(current)
+        }
     }
     fun recover() = safely("window.recover") {
         settings.set("auto_hide_on_hover", false); settings.set("click_through", false)
@@ -204,5 +221,6 @@ class IslandRuntime : AutoCloseable {
             try { IslandLog.timed("runtime.close.${resource.javaClass.simpleName}") { resource.close() } } catch (error: Throwable) {
                 IslandLog.failure("IslandRuntime", "caught.error", error); report(error) }
         }
+        TelemetryService.shared.stop()
     }
 }

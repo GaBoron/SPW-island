@@ -3,6 +3,8 @@ package io.github.gaboron.spwisland.ui.gpu
 
 import io.github.gaboron.spwisland.core.*
 import io.github.gaboron.spwisland.diagnostics.IslandLog
+import io.github.gaboron.spwisland.telemetry.TelemetryFallback
+import io.github.gaboron.spwisland.telemetry.TelemetryService
 import io.github.gaboron.spwisland.ui.*
 import org.jetbrains.skia.*
 import java.awt.Color
@@ -61,6 +63,7 @@ internal class IslandGpuBackground(private val resources: IslandGpuResources,
             flow?.close()
             flow = null
             IslandLog.failure("rendering", "flow.static_fallback", error)
+            TelemetryService.shared.recordFallback(TelemetryFallback.FLOW_STATIC)
             false
         }
     }

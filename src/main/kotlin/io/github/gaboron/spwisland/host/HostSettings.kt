@@ -54,7 +54,9 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
         scrollVolume = config.get("scroll_volume", false),
         controlPlaybackQueue = config.get("control_playback_queue", false),
         // Keep the original key so existing users retain their enabled setting after the rename.
-        lowPerformance = config.get("reduced_motion", false), notch = config.get("shape", "pill") == "notch",
+        lowPerformance = config.get("reduced_motion", false),
+        telemetryEnabled = config.get("telemetry_enabled", false),
+        notch = config.get("shape", "pill") == "notch",
         cornerRoundness = number("corner_roundness", 95, 0, 100),
         lyricCoverColor = config.get("lyric_cover_color", false),
         backgroundCoverColor = config.get("background_cover_color", false),

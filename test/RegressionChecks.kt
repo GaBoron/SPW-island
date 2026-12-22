@@ -20,6 +20,7 @@ import io.github.gaboron.spwisland.ui.gpu.checkArtworkFlow
 import io.github.gaboron.spwisland.ui.gpu.checkLineContrast
 import io.github.gaboron.spwisland.ui.gpu.checkNativeMotion
 import io.github.gaboron.spwisland.ui.gpu.checkNativeMotionGpu
+import io.github.gaboron.spwisland.telemetry.checkTelemetry
 
 object RegressionChecks {
     @JvmStatic fun main(args: Array<String>) {
@@ -67,5 +68,6 @@ object RegressionChecks {
         checkFontPreview()
         checkArtworkFlow()
         checkGaussianBlur()
+        checkTelemetry()
     }
 }

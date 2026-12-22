@@ -2,6 +2,8 @@
 package io.github.gaboron.spwisland.ui.gpu
 
 import io.github.gaboron.spwisland.diagnostics.IslandLog
+import io.github.gaboron.spwisland.telemetry.TelemetryError
+import io.github.gaboron.spwisland.telemetry.TelemetryService
 
 import io.github.gaboron.spwisland.platform.AwtGraphicsDiagnostics
 import io.github.gaboron.spwisland.platform.SkikoRuntime
@@ -129,14 +131,26 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
             surface.gpuRedraw = ::draw
             surface.add(created); surface.setComponentZOrder(created, 0)
             IslandLog.attempt("rendering", "layer_sample.failed", ::diagnosticState)
-                .onSuccess { IslandLog.event("rendering", "gpu_layer.created", it) }
+                .onSuccess {
+                    IslandLog.event("rendering", "gpu_layer.created", it)
+                    val info = created.renderInfo
+                    val adapterLine = info.lineSequence()
+                        .firstOrNull { line -> line.contains("adapter", ignoreCase = true) || line.contains("device", ignoreCase = true) }
+                        ?.substringAfter(':')?.trim()
+                    TelemetryService.shared.recordEnvironment(
+                        gpuRaw = adapterLine,
+                        renderBackendRaw = created.renderApi.name
+                    )
+                }
             // Adding the native peer may silently select a different backend.
             checkRenderApi(created)
             resize()
             nativeInput = WindowsGpuInput(owner)
             input = IslandGpuInput(nativeInput?.component ?: created.canvas, surface, ::draw)
         } catch (error: Throwable) {
-            IslandLog.failure("IslandGpuRenderer", "caught.error", error); stop(error) }
+            IslandLog.failure("IslandGpuRenderer", "caught.error", error)
+            TelemetryService.shared.recordError(TelemetryError.RENDER_INIT_FAILED)
+            stop(error) }
     }
 
     private fun checkRenderApi(current: SkiaLayer) {
@@ -202,9 +216,12 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                 } else {
                     backdrop?.close(); backdrop = null
                     if (style == IslandBackgroundStyle.GAUSSIAN_BLUR) {
+                        TelemetryService.shared.recordEnvironment(capturePathRaw = "native_blur")
                         val frame = surface.hoverFrame()
                         blur.update(frame.shape, surface.island.x, surface.island.y,
                             scale.scaleX.toFloat(), scale.scaleY.toFloat(), frame.opacity.toFloat())
+                    } else if (style == null) {
+                        TelemetryService.shared.recordEnvironment(capturePathRaw = "none")
                     }
                 }
                 current.needRender()

@@ -4,6 +4,7 @@ package io.github.gaboron.spwisland.host
 import com.xuncorp.spw.workshop.api.PluginContext
 import com.xuncorp.spw.workshop.api.SpwPlugin
 import io.github.gaboron.spwisland.diagnostics.IslandLog
+import io.github.gaboron.spwisland.telemetry.TelemetryService
 
 class IslandPlugin(context: PluginContext) : SpwPlugin(context) {
     private fun startDiagnostics() {
@@ -24,11 +25,18 @@ class IslandPlugin(context: PluginContext) : SpwPlugin(context) {
         val operation = IslandLog.operation("lifecycle", "plugin.start")
         var created: IslandRuntime? = null
         try {
-            val next = IslandLog.timed("runtime.construct") { IslandRuntime() }
+            val next = IslandLog.timed("runtime.construct") {
+                IslandRuntime(
+                    pluginVersion = pluginContext.pluginVersion,
+                    spwVersion = pluginContext.spwVersion,
+                    spwChannel = pluginContext.spwChannel.name
+                )
+            }
             created = next
             runtime = next
             next.start()
             IslandLog.timed("runtime.playback.attach") { playback.attach(next) }
+            TelemetryService.shared.recordInitDurationMs((System.nanoTime() - started) / 1_000_000L)
             operation.close()
         } catch (error: Throwable) {
             IslandLog.failure("IslandPlugin", "caught.error", error);
