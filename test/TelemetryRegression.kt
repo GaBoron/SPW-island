@@ -5,11 +5,17 @@ import io.github.gaboron.spwisland.core.PerformanceProfile
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal fun checkTelemetry() {
     checkNormalization()
     checkHistogram()
     checkLifecycleAndPurge()
+    checkFailedPurgeBlocksReenable()
+    checkInitializationRetry()
+    checkShortSessionShutdown()
     checkRolloverFaultAndBackoff()
     checkQueueBounds()
     checkLowPerformanceProfile()
@@ -104,8 +110,16 @@ private fun checkLifecycleAndPurge() {
         check(Files.exists(temp.resolve("install.id")))
         check(calls == 0)
 
-        // Opt-out => immediately deletes ID and all pending files.
+        // Reapplying enabled settings must not reload and double count the checkpoint.
+        service.recordLaunch()
+        service.performMaintenance(forceCheckpoint = true)
+        repeat(3) { service.configure(optIn = true, performance = PerformanceProfile.STANDARD) }
+        service.performMaintenance(forceCheckpoint = true)
+        check(TelemetryStore(temp).loadCurrent()?.launches == 1)
+
+        // Opt-out stops in-memory collection immediately; storage purge finishes on the worker.
         service.disableAndPurge()
+        service.awaitIdle()
         check(!service.isEnabled)
         check(service.currentInstallId == null)
         check(!Files.exists(temp.resolve("install.id")))
@@ -117,7 +131,123 @@ private fun checkLifecycleAndPurge() {
         val secondId = service.currentInstallId ?: error("Expected new install ID after re-enable")
         check(secondId != firstId) { "Re-enabling telemetry must generate a new install ID" }
         service.disableAndPurge()
+        service.awaitIdle()
     } finally {
+        deleteTree(temp)
+    }
+}
+
+private fun checkFailedPurgeBlocksReenable() {
+    val temp = Files.createTempDirectory("spw-island-telemetry-purge-failure")
+    try {
+        val store = TelemetryStore(temp)
+        var sends = 0
+        val service = TelemetryService(
+            store = store, endpointRaw = "https://telemetry.example.workers.dev",
+            transportFactory = { TelemetryTransport { _, _ -> sends++; TelemetrySendResult.Accepted } }
+        )
+        service.configure(true, PerformanceProfile.STANDARD)
+        service.performMaintenance(true)
+        val firstId = service.currentInstallId ?: error("Expected first identity")
+        val identity = temp.resolve("install.id")
+        Files.delete(identity)
+        // A nonempty directory at the identity path simulates a deletion failure on any OS.
+        Files.createDirectory(identity)
+        val obstacle = identity.resolve("locked")
+        Files.writeString(obstacle, "test")
+        service.disableAndPurge()
+        service.awaitIdle()
+        check(store.requiresPurge())
+        service.configure(true, PerformanceProfile.STANDARD)
+        service.awaitIdle()
+        check(!service.isEnabled)
+        check(service.currentInstallId == null)
+        service.recordError(TelemetryError.DEVICE_LOST)
+        service.awaitIdle()
+        check(sends == 0)
+
+        Files.delete(obstacle)
+        // Retry waits rather than enabling old identity/network after the failed purge.
+        val deadline = System.nanoTime() + 10_000_000_000L
+        while (!service.isEnabled && System.nanoTime() < deadline) Thread.sleep(25)
+        service.awaitIdle()
+        check(service.isEnabled)
+        check(service.currentInstallId != null && service.currentInstallId != firstId)
+        check(!store.requiresPurge())
+        service.disableAndPurge()
+        service.awaitIdle()
+    } finally {
+        deleteTree(temp)
+    }
+}
+
+private fun checkInitializationRetry() {
+    val temp = Files.createTempDirectory("spw-island-telemetry-init-retry")
+    try {
+        val identity = temp.resolve("install.id")
+        Files.createDirectory(identity)
+        val obstacle = identity.resolve("locked")
+        Files.writeString(obstacle, "test")
+        val store = TelemetryStore(temp)
+        val service = TelemetryService(store = store, endpointRaw = "")
+        service.configure(true, PerformanceProfile.STANDARD)
+        service.recordLaunch()
+        service.awaitIdle()
+        check(service.currentInstallId == null)
+        Files.delete(obstacle)
+        Files.delete(identity)
+        service.performMaintenance(forceCheckpoint = true)
+        check(service.currentInstallId != null)
+        check(store.loadCurrent()?.launches == 1)
+        service.disableAndPurge()
+        service.awaitIdle()
+    } finally {
+        deleteTree(temp)
+    }
+}
+
+private fun checkShortSessionShutdown() {
+    val temp = Files.createTempDirectory("spw-island-telemetry-short-session")
+    val initializerEntered = CountDownLatch(1)
+    val allowInitializer = CountDownLatch(1)
+    try {
+        val now = Instant.parse("2026-12-22T02:00:00Z").toEpochMilli()
+        val store = TelemetryStore(temp)
+        val previous = TelemetryService(store = store, endpointRaw = "", clockEpochMs = { now })
+        previous.configure(true, PerformanceProfile.STANDARD)
+        previous.recordLaunch()
+        previous.recordFrame(10_000_000L, 16_666_666L, 16_666_666L, false, true)
+        previous.performMaintenance(true)
+        val firstId = previous.currentInstallId ?: error("Missing previous identity")
+        previous.stop()
+        previous.awaitIdle()
+
+        val blockOnce = AtomicBoolean(true)
+        val service = TelemetryService(store = store, endpointRaw = "", clockEpochMs = {
+            if (Thread.currentThread().name == "spw-island-telemetry" && blockOnce.compareAndSet(true, false)) {
+                initializerEntered.countDown()
+                check(allowInitializer.await(10L, TimeUnit.SECONDS))
+            }
+            now
+        })
+        service.configure(true, PerformanceProfile.STANDARD)
+        check(initializerEntered.await(10L, TimeUnit.SECONDS))
+        check(service.currentInstallId == null)
+        service.recordLaunch()
+        service.recordFrame(10_000_000L, 16_666_666L, 16_666_666L, false, true)
+        service.recordError(TelemetryError.CAPTURE_FAILED)
+        service.stop()
+        allowInitializer.countDown()
+        service.awaitIdle()
+        val saved = store.loadCurrent() ?: error("Short session checkpoint lost")
+        check(saved.installId == firstId)
+        check(saved.launches == 2)
+        check(saved.normalPerf.frames == 2L)
+        check(saved.errors["cap_fail"] == 1)
+        service.disableAndPurge()
+        service.awaitIdle()
+    } finally {
+        allowInitializer.countDown()
         deleteTree(temp)
     }
 }
@@ -150,8 +280,8 @@ private fun checkRolloverFaultAndBackoff() {
         // Severe fault => sent immediately, max once per UTC day.
         service.recordError(TelemetryError.DEVICE_LOST)
         service.recordError(TelemetryError.RENDER_STOPPED)
-        // Wait briefly for single-thread executor to flush fault.
-        Thread.sleep(150)
+        // Wait for the serialized worker to flush fault.
+        service.awaitIdle()
         val faultCalls = sent.count { it.first == "/v1/fault" }
         check(faultCalls == 1) { "Expected exactly 1 severe fault per UTC day, got $faultCalls" }
 
@@ -177,6 +307,7 @@ private fun checkRolloverFaultAndBackoff() {
         check(store.readBackoffUntilMs() > nowMs)
 
         service.disableAndPurge()
+        service.awaitIdle()
     } finally {
         deleteTree(temp)
     }

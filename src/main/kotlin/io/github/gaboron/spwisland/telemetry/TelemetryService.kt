@@ -5,11 +5,10 @@ import io.github.gaboron.spwisland.core.IslandBackgroundStyle
 import io.github.gaboron.spwisland.core.IslandSettings
 import io.github.gaboron.spwisland.core.PerformanceProfile
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Properties
-import java.util.concurrent.Executors
-import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -31,12 +30,19 @@ internal class TelemetryService(
     private val endpoint = TelemetryNormalizer.sanitizeEndpoint(endpointRaw)
     @Volatile private var transport: TelemetryTransport? = null
     private val enabled = AtomicBoolean(false)
-    private val started = AtomicBoolean(false)
+    private val lifecycle = Any()
+    @Volatile private var generation = 0L
+    private var purgeScheduled = false
+    @Volatile private var requestedEnabled = false
+    @Volatile private var purgeRequired = false
+    private var periodic: ScheduledFuture<*>? = null
+    private var sendingThread: Thread? = null
+    private var pendingFault = false
     @Volatile private var profile: PerformanceProfile = PerformanceProfile.STANDARD
 
     private val lock = Any()
     private var identity: TelemetryIdentity? = null
-    private var activeDayUtc: String = todayUtc()
+    private var activeDayUtc: String = utcDayOf(clockEpochMs())
     private var seq: Int = 1
     private var env = TelemetryEnvironment()
     private val launches = AtomicInteger(0)
@@ -54,9 +60,17 @@ internal class TelemetryService(
     private val fallbacks = linkedMapOf<String, Int>()
     private var lastTickEpochMs = 0L
     private var lastFlushEpochMs = 0L
-    private var faultSentToday = false
-
-    @Volatile private var executor: ScheduledExecutorService? = null
+    private var faultSentDay: String? = null
+    private val executor = ScheduledThreadPoolExecutor(1) { task ->
+        Thread(task, "spw-island-telemetry").apply {
+            isDaemon = true
+            priority = Thread.MIN_PRIORITY
+        }
+    }.apply {
+        removeOnCancelPolicy = true
+        setKeepAliveTime(30L, TimeUnit.SECONDS)
+        allowCoreThreadTimeOut(true)
+    }
 
     val isEnabled: Boolean get() = enabled.get()
     val hasEndpoint: Boolean get() = endpoint.isNotEmpty()
@@ -88,28 +102,44 @@ internal class TelemetryService(
             disableAndPurge()
             return
         }
-        if (enabled.compareAndSet(false, true)) {
-            ensureExecutor().execute { safeRun { initializeEnabledSession() } }
-        } else if (started.compareAndSet(false, true)) {
-            ensureExecutor().execute { safeRun { initializeEnabledSession() } }
+        synchronized(lifecycle) {
+            if (requestedEnabled) return
+            requestedEnabled = true
+            val session = ++generation
+            purgeScheduled = false
+            synchronized(lock) {
+                clearCountersLocked(utcDayOf(clockEpochMs()))
+                identity = null
+                lastTickEpochMs = 0L
+                lastFlushEpochMs = 0L
+                faultSentDay = null
+                pendingFault = false
+                enabled.set(!purgeRequired)
+            }
+            executor.execute { safeRun { initializeEnabledSession(session) } }
+            periodic = executor.scheduleWithFixedDelay({
+                safeRun { maintenance(session, false, true) }
+            }, 60L, 60L, TimeUnit.SECONDS)
         }
     }
 
     fun recordLaunch() {
         if (!enabled.get()) return
-        launches.incrementAndGet()
+        synchronized(lock) { if (enabled.get()) launches.incrementAndGet() }
     }
 
     fun recordInitDurationMs(ms: Long) {
         if (!enabled.get() || ms < 0L) return
         val clamped = ms.coerceAtMost(600_000L)
-        initMs.accumulateAndGet(clamped) { prev, next -> if (prev == 0L || next > prev) next else prev }
+        synchronized(lock) {
+            if (enabled.get()) initMs.accumulateAndGet(clamped) { prev, next -> if (prev == 0L || next > prev) next else prev }
+        }
     }
 
     fun recordFirstFrameMs(ms: Long) {
         if (!enabled.get() || ms < 0L) return
         val clamped = ms.coerceAtMost(600_000L)
-        firstFrameMs.compareAndSet(0L, clamped)
+        synchronized(lock) { if (enabled.get()) firstFrameMs.compareAndSet(0L, clamped) }
     }
 
     fun recordSettings(settings: IslandSettings, actuallyUsedMask: Int = 0) {
@@ -126,6 +156,7 @@ internal class TelemetryService(
         if (settings.controlPlaybackQueue) mask = mask or TelemetryFeatures.PLAYBACK_QUEUE
         if (settings.lowPerformance) mask = mask or TelemetryFeatures.LOW_PERFORMANCE
         synchronized(lock) {
+            if (!enabled.get()) return
             featuresEnabled = mask
             featuresUsed = featuresUsed or actuallyUsedMask
         }
@@ -133,7 +164,7 @@ internal class TelemetryService(
 
     fun markFeatureUsed(bit: Int) {
         if (!enabled.get()) return
-        synchronized(lock) { featuresUsed = featuresUsed or bit }
+        synchronized(lock) { if (enabled.get()) featuresUsed = featuresUsed or bit }
     }
 
     fun recordEnvironment(
@@ -146,6 +177,12 @@ internal class TelemetryService(
     ) {
         if (!enabled.get()) return
         synchronized(lock) {
+            if (!enabled.get()) return
+            if (gpuRaw == null && renderBackendRaw == null &&
+                (refreshHz == null || refreshHz == env.refreshHz) &&
+                (dpiPercent == null || dpiPercent == env.dpiPercent) &&
+                (hdr == null || hdr == env.hdr) &&
+                (capturePathRaw == null || capturePathRaw == env.capturePath)) return
             env = env.copy(
                 gpu = gpuRaw?.let(TelemetryNormalizer::normalizeGpu)?.takeIf { it != "unknown" } ?: env.gpu,
                 refreshHz = refreshHz?.takeIf { it in 24..1000 } ?: env.refreshHz,
@@ -167,32 +204,33 @@ internal class TelemetryService(
         sampleEligible: Boolean
     ) {
         if (!enabled.get() || !sampleEligible || !profile.collectTelemetryFrameHistograms) return
-        if (glassMode) {
-            glassHistogram.record(frameTimeNs, frameBudgetNs, activeIntervalNs)
-        } else {
-            normalHistogram.record(frameTimeNs, frameBudgetNs, activeIntervalNs)
+        synchronized(lock) {
+            if (!enabled.get()) return
+            if (glassMode) glassHistogram.record(frameTimeNs, frameBudgetNs, activeIntervalNs)
+            else normalHistogram.record(frameTimeNs, frameBudgetNs, activeIntervalNs)
         }
     }
 
     fun recordVisibilityTick(isVisible: Boolean) {
         if (!enabled.get()) return
         val now = clockEpochMs()
-        val delta = synchronized(lock) {
+        synchronized(lock) {
+            if (!enabled.get()) return
             val prev = lastTickEpochMs
             lastTickEpochMs = now
-            if (prev == 0L) 0L else (now - prev).coerceIn(0L, 10_000L)
-        }
-        if (delta <= 0L) return
-        val upTotal = uptimeRemainderMs.addAndGet(delta)
-        if (upTotal >= 1000L) {
-            uptimeSec.addAndGet(upTotal / 1000L)
-            uptimeRemainderMs.addAndGet(-(upTotal / 1000L) * 1000L)
-        }
-        if (isVisible) {
-            val visTotal = visibleRemainderMs.addAndGet(delta)
-            if (visTotal >= 1000L) {
-                visibleSec.addAndGet(visTotal / 1000L)
-                visibleRemainderMs.addAndGet(-(visTotal / 1000L) * 1000L)
+            val delta = if (prev == 0L) 0L else (now - prev).coerceIn(0L, 10_000L)
+            if (delta <= 0L) return
+            val upTotal = uptimeRemainderMs.addAndGet(delta)
+            if (upTotal >= 1000L) {
+                uptimeSec.addAndGet(upTotal / 1000L)
+                uptimeRemainderMs.addAndGet(-(upTotal / 1000L) * 1000L)
+            }
+            if (isVisible) {
+                val visTotal = visibleRemainderMs.addAndGet(delta)
+                if (visTotal >= 1000L) {
+                    visibleSec.addAndGet(visTotal / 1000L)
+                    visibleRemainderMs.addAndGet(-(visTotal / 1000L) * 1000L)
+                }
             }
         }
     }
@@ -200,172 +238,291 @@ internal class TelemetryService(
     fun recordError(error: TelemetryError) {
         if (!enabled.get()) return
         synchronized(lock) {
+            if (!enabled.get()) return
             errors[error.key] = ((errors[error.key] ?: 0) + 1).coerceAtMost(10_000)
         }
-        if (error.severe) {
-            ensureExecutor().execute { safeRun { maybeSendSevereFault(error) } }
+        if (error.severe && hasEndpoint) synchronized(lifecycle) {
+            if (!enabled.get() || pendingFault) return
+            val session = generation
+            if (synchronized(lock) { faultSentDay == utcDayOf(clockEpochMs()) }) return
+            pendingFault = true
+            executor.execute {
+                try { safeRun { maybeSendSevereFault(session, error) } }
+                finally { synchronized(lifecycle) { if (generation == session) pendingFault = false } }
+            }
         }
     }
 
     fun recordFallback(fallback: TelemetryFallback) {
         if (!enabled.get()) return
         synchronized(lock) {
+            if (!enabled.get()) return
             fallbacks[fallback.key] = ((fallbacks[fallback.key] ?: 0) + 1).coerceAtMost(10_000)
         }
     }
 
+    private fun active(session: Long): Boolean = enabled.get() && generation == session
+    private fun wanted(session: Long): Boolean = requestedEnabled && generation == session
+
     /** Checkpoint current day locally and flush completed previous-day reports asynchronously. */
     fun flushAsync(forceCheckpoint: Boolean = false) {
-        if (!enabled.get()) return
-        ensureExecutor().execute { safeRun { performMaintenance(forceCheckpoint) } }
+        synchronized(lifecycle) {
+            if (!enabled.get()) return
+            val session = generation
+            executor.execute { safeRun { maintenance(session, forceCheckpoint, true) } }
+        }
     }
 
-    /** Shut down background executor cleanly when the plugin stops. Never blocks host shutdown. */
+    /** Keep storage work serialized, including shutdown checkpoints and subsequent opt-out. */
     fun stop() {
-        val currentExec = executor
-        if (enabled.get() && currentExec != null) {
-            safeRun {
-                currentExec.execute { safeRun { performMaintenance(forceCheckpoint = true, sendNetwork = false) } }
+        synchronized(lifecycle) {
+            if (!requestedEnabled) return
+            requestedEnabled = false
+            val report = synchronized(lock) {
+                val collecting = enabled.getAndSet(false)
+                if (collecting) snapshotLocked(identity ?: TelemetryIdentity("", activeDayUtc)) else null
             }
-        }
-        synchronized(this) {
-            executor?.shutdown()
-            executor = null
-            started.set(false)
+            generation++
+            periodic?.cancel(false)
+            periodic = null
+            sendingThread?.interrupt()
+            val session = generation
+            executor.execute { safeRun {
+                if (purgeRequired || store.requiresPurge()) {
+                    purgeRequired = true
+                    purgeDisabledSession(session)
+                } else report?.let(::saveStoppedReport)
+            } }
         }
     }
 
-    /** Opt-out handler: immediately stop collecting, cancel background work, wipe ID and queued data. */
+    /** Stop collection immediately; serialize purge after all previous storage work. */
     fun disableAndPurge() {
-        enabled.set(false)
-        started.set(false)
-        synchronized(lock) {
-            identity = null
-            clearCountersLocked(todayUtc())
-            lastTickEpochMs = 0L
-            faultSentToday = false
+        synchronized(lifecycle) {
+            if (!requestedEnabled && purgeScheduled) return
+            requestedEnabled = false
+            purgeRequired = true
+            synchronized(lock) {
+                enabled.set(false)
+                identity = null
+                clearCountersLocked(utcDayOf(clockEpochMs()))
+                lastTickEpochMs = 0L
+                faultSentDay = null
+            }
+            val session = ++generation
+            purgeScheduled = true
+            periodic?.cancel(false)
+            periodic = null
+            sendingThread?.interrupt()
+            executor.execute { safeRun { purgeDisabledSession(session) } }
         }
-        val old = synchronized(this) {
-            executor.also { executor = null }
-        }
-        old?.shutdownNow()
-        safeRun { store.purgeAll() }
     }
 
-    /** Visible for deterministic unit tests. */
+    /** Deterministic barrier for tests; production callers use flushAsync. */
+    internal fun awaitIdle() {
+        executor.submit {}.get(10L, TimeUnit.SECONDS)
+    }
+
     internal fun performMaintenance(forceCheckpoint: Boolean = false, sendNetwork: Boolean = true) {
-        if (!enabled.get()) return
+        val session = generation
+        executor.submit { maintenance(session, forceCheckpoint, sendNetwork) }.get(10L, TimeUnit.SECONDS)
+    }
+
+    private fun maintenance(session: Long, forceCheckpoint: Boolean, sendNetwork: Boolean) {
+        if (!active(session)) return
+        // A failed initializer must not permanently disable this session.
+        if (synchronized(lock) { identity == null }) {
+            initializeEnabledSession(session)
+            return
+        }
         val now = clockEpochMs()
         val today = utcDayOf(now)
-        val id = synchronized(lock) {
-            identity ?: store.loadOrCreateIdentity(today).also { identity = it }
-        }
-        var shouldSave = forceCheckpoint || (now - lastFlushEpochMs >= profile.telemetryFlushIntervalMs)
-        synchronized(lock) {
+        var sealed: TelemetryDailyReport? = null
+        val current = synchronized(lock) {
+            if (!active(session)) return
+            val id = identity ?: return
+            var shouldSave = forceCheckpoint || (now - lastFlushEpochMs >= profile.telemetryFlushIntervalMs)
             if (activeDayUtc < today) {
-                val sealed = snapshotLocked(id)
-                if (sealed.launches > 0 || sealed.uptimeSec > 0 || sealed.visibleSec > 0 ||
-                    !sealed.normalPerf.isEmpty || !sealed.glassPerf.isEmpty ||
-                    sealed.errors.isNotEmpty() || sealed.fallbacks.isNotEmpty()
-                ) {
-                    store.enqueue(sealed.dayUtc, sealed.seq, sealed.toCompactJson())
-                }
+                val previous = snapshotLocked(id)
+                if (previous.launches > 0 || previous.uptimeSec > 0 || previous.visibleSec > 0 ||
+                    !previous.normalPerf.isEmpty || !previous.glassPerf.isEmpty ||
+                    previous.errors.isNotEmpty() || previous.fallbacks.isNotEmpty()
+                ) sealed = previous
                 clearCountersLocked(today)
-                faultSentToday = store.wasFaultSent(today)
                 shouldSave = true
             }
             if (shouldSave) {
-                store.saveCurrent(snapshotLocked(id))
                 lastFlushEpochMs = now
+                snapshotLocked(id)
+            } else null
+        }
+        if (!active(session)) return
+        sealed?.let { store.enqueue(it.dayUtc, it.seq, it.toCompactJson()) }
+        current?.let(store::saveCurrent)
+        if (sendNetwork && hasEndpoint && active(session)) drainQueue(session, now, today)
+    }
+
+    /**
+     * A stop can precede identity initialization. The frozen snapshot belongs to that
+     * session and is merged with the saved checkpoint on the serialized worker.
+     */
+    private fun saveStoppedReport(report: TelemetryDailyReport) {
+        if (report.installId.isNotEmpty()) {
+            store.saveCurrent(report)
+            return
+        }
+        val id = store.loadOrCreateIdentity(report.dayUtc)
+        val previous = store.loadCurrent()?.takeIf { it.installId == id.id }
+        var checkpoint = report.copy(installId = id.id, isNew = report.dayUtc == id.firstDayUtc)
+        if (previous != null) {
+            if (previous.dayUtc < report.dayUtc) {
+                store.enqueue(previous.dayUtc, previous.seq, previous.toCompactJson())
+            } else if (previous.dayUtc == report.dayUtc) {
+                fun mergeHistogram(
+                    a: TelemetryHistogram.Snapshot, b: TelemetryHistogram.Snapshot
+                ): TelemetryHistogram.Snapshot = TelemetryHistogram().apply {
+                    mergeFrom(a)
+                    mergeFrom(b)
+                }.snapshot()
+                fun mergeCounts(a: Map<String, Int>, b: Map<String, Int>): Map<String, Int> =
+                    a.toMutableMap().apply {
+                        b.forEach { (key, count) -> this[key] = ((this[key] ?: 0) + count).coerceAtMost(10_000) }
+                    }
+                checkpoint = checkpoint.copy(
+                    seq = (previous.seq + 1).coerceAtMost(1000),
+                    launches = report.launches + previous.launches,
+                    uptimeSec = report.uptimeSec + previous.uptimeSec,
+                    visibleSec = report.visibleSec + previous.visibleSec,
+                    featuresEnabled = report.featuresEnabled or previous.featuresEnabled,
+                    featuresUsed = report.featuresUsed or previous.featuresUsed,
+                    initMs = report.initMs.takeIf { it != 0L } ?: previous.initMs,
+                    firstFrameMs = report.firstFrameMs.takeIf { it != 0L } ?: previous.firstFrameMs,
+                    normalPerf = mergeHistogram(report.normalPerf, previous.normalPerf),
+                    glassPerf = mergeHistogram(report.glassPerf, previous.glassPerf),
+                    errors = mergeCounts(report.errors, previous.errors),
+                    fallbacks = mergeCounts(report.fallbacks, previous.fallbacks)
+                )
             }
         }
-        if (sendNetwork && endpoint.isNotEmpty()) {
-            drainQueue(now, today)
+        store.saveCurrent(checkpoint)
+    }
+
+    private fun purgeDisabledSession(session: Long) {
+        if (generation != session || requestedEnabled) return
+        val cleared = runCatching { store.purgeAll() }.getOrDefault(false)
+        synchronized(lifecycle) {
+            if (generation != session || requestedEnabled) return
+            purgeRequired = !cleared
+            if (!cleared) executor.schedule({ safeRun { purgeDisabledSession(session) } }, 5L, TimeUnit.SECONDS)
         }
     }
 
-    private fun initializeEnabledSession() {
-        val now = clockEpochMs()
-        val today = utcDayOf(now)
+    private fun initializeEnabledSession(session: Long) {
+        if (!wanted(session)) return
+        if (purgeRequired || store.requiresPurge()) {
+            synchronized(lifecycle) {
+                if (!wanted(session)) return
+                purgeRequired = true
+                synchronized(lock) {
+                    enabled.set(false)
+                    identity = null
+                    clearCountersLocked(utcDayOf(clockEpochMs()))
+                }
+            }
+            val cleared = runCatching { store.purgeAll() }.getOrDefault(false)
+            synchronized(lifecycle) {
+                if (!wanted(session)) return
+                purgeRequired = !cleared
+                if (!cleared) {
+                    executor.schedule({ safeRun { initializeEnabledSession(session) } }, 5L, TimeUnit.SECONDS)
+                    return
+                }
+                synchronized(lock) {
+                    // The runtime's initial launch event was suppressed while purge was pending.
+                    activeDayUtc = utcDayOf(clockEpochMs())
+                    lastFlushEpochMs = 0L
+                    lastTickEpochMs = 0L
+                    launches.set(1)
+                    enabled.set(true)
+                }
+            }
+        }
+        if (!active(session)) return
+        val today = utcDayOf(clockEpochMs())
         val loadedId = store.loadOrCreateIdentity(today)
         val saved = store.loadCurrent()
+        val faultSent = store.wasFaultSent(today)
         synchronized(lock) {
+            if (!active(session)) return
             identity = loadedId
-            faultSentToday = store.wasFaultSent(today)
-            if (saved != null && saved.installId == loadedId.id) {
-                if (saved.dayUtc < today) {
-                    store.enqueue(saved.dayUtc, saved.seq, saved.toCompactJson())
-                    clearCountersLocked(today)
-                } else if (saved.dayUtc == today) {
-                    activeDayUtc = today
-                    seq = (saved.seq + 1).coerceAtMost(1000)
-                    launches.addAndGet(saved.launches)
-                    uptimeSec.addAndGet(saved.uptimeSec)
-                    visibleSec.addAndGet(saved.visibleSec)
-                    featuresEnabled = featuresEnabled or saved.featuresEnabled
-                    featuresUsed = featuresUsed or saved.featuresUsed
-                    if (initMs.get() == 0L) initMs.set(saved.initMs)
-                    if (firstFrameMs.get() == 0L) firstFrameMs.set(saved.firstFrameMs)
-                    normalHistogram.mergeFrom(saved.normalPerf)
-                    glassHistogram.mergeFrom(saved.glassPerf)
-                    saved.errors.forEach { (k, v) -> errors[k] = ((errors[k] ?: 0) + v).coerceAtMost(10_000) }
-                    saved.fallbacks.forEach { (k, v) -> fallbacks[k] = ((fallbacks[k] ?: 0) + v).coerceAtMost(10_000) }
-                }
-            } else {
-                activeDayUtc = today
+            faultSentDay = today.takeIf { faultSent }
+            if (saved != null && saved.installId == loadedId.id && saved.dayUtc == activeDayUtc) {
+                seq = (saved.seq + 1).coerceAtMost(1000)
+                launches.addAndGet(saved.launches)
+                uptimeSec.addAndGet(saved.uptimeSec)
+                visibleSec.addAndGet(saved.visibleSec)
+                featuresEnabled = featuresEnabled or saved.featuresEnabled
+                featuresUsed = featuresUsed or saved.featuresUsed
+                if (initMs.get() == 0L) initMs.set(saved.initMs)
+                if (firstFrameMs.get() == 0L) firstFrameMs.set(saved.firstFrameMs)
+                normalHistogram.mergeFrom(saved.normalPerf)
+                glassHistogram.mergeFrom(saved.glassPerf)
+                saved.errors.forEach { (k, v) -> errors[k] = ((errors[k] ?: 0) + v).coerceAtMost(10_000) }
+                saved.fallbacks.forEach { (k, v) -> fallbacks[k] = ((fallbacks[k] ?: 0) + v).coerceAtMost(10_000) }
             }
         }
-        performMaintenance(forceCheckpoint = true, sendNetwork = endpoint.isNotEmpty())
+        if (!active(session)) return
+        if (saved != null && saved.installId == loadedId.id && saved.dayUtc < activeDayUtc) {
+            store.enqueue(saved.dayUtc, saved.seq, saved.toCompactJson())
+        }
+        maintenance(session, true, hasEndpoint)
     }
 
-    private fun maybeSendSevereFault(error: TelemetryError) {
-        if (!enabled.get() || endpoint.isEmpty()) return
+    private fun maybeSendSevereFault(session: Long, error: TelemetryError) {
+        if (!active(session) || !hasEndpoint) return
         val now = clockEpochMs()
         val today = utcDayOf(now)
-        if (now < store.readBackoffUntilMs()) return
-        val shouldSend = synchronized(lock) {
-            if (faultSentToday || store.wasFaultSent(today)) false
-            else {
-                faultSentToday = true
-                true
-            }
-        }
-        if (!shouldSend) return
-        val id = synchronized(lock) { identity ?: store.loadOrCreateIdentity(today).also { identity = it } }
-        val payload = TelemetryFaultReport(
-            installId = id.id,
-            dayUtc = today,
-            errorCode = error.key,
-            env = synchronized(lock) { env }
-        ).toCompactJson()
-        val result = getTransport().send("/v1/fault", payload)
-        when (result) {
-            is TelemetrySendResult.Accepted,
-            is TelemetrySendResult.ClientRejected -> store.markFaultSent(today)
-            is TelemetrySendResult.RateLimited -> {
-                synchronized(lock) { faultSentToday = false }
-                store.writeBackoffUntilMs(now + result.retryAfterSeconds * 1000L)
-            }
-            is TelemetrySendResult.BudgetStopped -> {
-                synchronized(lock) { faultSentToday = false }
-                store.writeBackoffUntilMs(now + result.retryAfterSeconds * 1000L)
-            }
-            is TelemetrySendResult.TransientFailure -> {
-                synchronized(lock) { faultSentToday = false }
-            }
+        if (now < store.readBackoffUntilMs() || store.wasFaultSent(today)) return
+        val payload = synchronized(lock) {
+            if (!active(session) || faultSentDay == today) return
+            val id = identity ?: return
+            faultSentDay = today
+            TelemetryFaultReport(
+                installId = id.id, dayUtc = today, errorCode = error.key, env = env
+            )
+        }.toCompactJson()
+        if (!active(session)) return
+        // At most one immediate attempt per installation/day, even on network failure.
+        store.markFaultSent(today)
+        when (val result = send(session, "/v1/fault", payload)) {
+            is TelemetrySendResult.RateLimited -> store.writeBackoffUntilMs(now + result.retryAfterSeconds * 1000L)
+            is TelemetrySendResult.BudgetStopped -> store.writeBackoffUntilMs(now + result.retryAfterSeconds * 1000L)
+            else -> Unit
         }
     }
 
-    private fun drainQueue(nowMs: Long, todayUtc: String) {
-        if (nowMs < store.readBackoffUntilMs()) return
+    private fun send(session: Long, path: String, payload: String): TelemetrySendResult? {
+        if (!active(session)) return null
         val sender = getTransport()
-        val pending = store.listQueue()
-        for (item in pending) {
-            if (!enabled.get()) return
-            // Normal reports are sent once the UTC day has completed.
-            if (item.dayUtc >= todayUtc) continue
-            if (item.nextRetryEpochMs > nowMs) continue
-            when (val result = sender.send("/v1/report", item.payloadJson)) {
+        synchronized(lifecycle) {
+            if (!active(session)) return null
+            sendingThread = Thread.currentThread()
+        }
+        return try {
+            if (!active(session)) null else sender.send(path, payload).takeIf { active(session) }
+        } finally {
+            synchronized(lifecycle) { sendingThread = null }
+            Thread.interrupted() // Clear opt-out interrupt before the queued purge.
+        }
+    }
+
+    private fun drainQueue(session: Long, nowMs: Long, todayUtc: String) {
+        if (!active(session) || nowMs < store.readBackoffUntilMs()) return
+        for (item in store.listQueue()) {
+            if (!active(session)) return
+            if (item.dayUtc >= todayUtc || item.nextRetryEpochMs > nowMs) continue
+            when (val result = send(session, "/v1/report", item.payloadJson)) {
+                null -> return
                 is TelemetrySendResult.Accepted,
                 is TelemetrySendResult.ClientRejected -> store.removeQueued(item.dayUtc)
                 is TelemetrySendResult.RateLimited -> {
@@ -426,23 +583,6 @@ internal class TelemetryService(
             transport ?: transportFactory(endpoint).also { transport = it }
         }
 
-    private fun ensureExecutor(): ScheduledExecutorService =
-        executor ?: synchronized(this) {
-            executor ?: Executors.newSingleThreadScheduledExecutor { task ->
-                Thread(task, "spw-island-telemetry").apply {
-                    isDaemon = true
-                    priority = Thread.MIN_PRIORITY
-                    uncaughtExceptionHandler = Thread.UncaughtExceptionHandler { _, _ -> }
-                }
-            }.also { exec ->
-                exec.scheduleWithFixedDelay(
-                    { safeRun { performMaintenance() } },
-                    60L, 60L, TimeUnit.SECONDS
-                )
-                executor = exec
-            }
-        }
-
     private inline fun safeRun(block: () -> Unit) {
         try { block() } catch (_: Throwable) { /* Telemetry failures must never affect the host or plugin. */ }
     }
@@ -452,8 +592,6 @@ internal class TelemetryService(
 
         internal fun utcDayOf(epochMs: Long): String =
             Instant.ofEpochMilli(epochMs).atZone(ZoneOffset.UTC).toLocalDate().toString()
-
-        private fun todayUtc(): String = LocalDate.now(ZoneOffset.UTC).toString()
 
         private fun loadConfiguredEndpoint(): String = runCatching {
             val props = Properties()
