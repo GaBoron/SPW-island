@@ -173,6 +173,15 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
         try {
             // Catch runtime backend changes even when no render delegate is invoked.
             checkRenderApi(current)
+            if (TelemetryService.shared.needsRenderBackend) {
+                val adapterLine = current.renderInfo.lineSequence()
+                    .firstOrNull { line -> line.contains("adapter", ignoreCase = true) || line.contains("device", ignoreCase = true) }
+                    ?.substringAfter(':')?.trim()
+                TelemetryService.shared.recordEnvironment(
+                    gpuRaw = adapterLine,
+                    renderBackendRaw = current.renderApi.name
+                )
+            }
             resize()
             if (owner.isDisplayable && current.isDisplayable) {
                 val settings = surface.island.settings

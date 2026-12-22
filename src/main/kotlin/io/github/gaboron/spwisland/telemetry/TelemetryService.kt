@@ -4,6 +4,7 @@ package io.github.gaboron.spwisland.telemetry
 import io.github.gaboron.spwisland.core.IslandBackgroundStyle
 import io.github.gaboron.spwisland.core.IslandSettings
 import io.github.gaboron.spwisland.core.PerformanceProfile
+import io.github.gaboron.spwisland.platform.WindowsEnvironmentProbe
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.Properties
@@ -75,6 +76,7 @@ internal class TelemetryService(
     val isEnabled: Boolean get() = enabled.get()
     val hasEndpoint: Boolean get() = endpoint.isNotEmpty()
     val currentInstallId: String? get() = synchronized(lock) { identity?.id }
+    val needsRenderBackend: Boolean get() = enabled.get() && synchronized(lock) { env.renderBackend == "unknown" }
 
     /** Start or reconfigure telemetry on plugin start or settings reload. Never blocks caller on I/O. */
     fun configure(
@@ -93,7 +95,8 @@ internal class TelemetryService(
                     channel = spwChannel?.let(TelemetryNormalizer::normalizeChannel) ?: env.channel,
                     os = TelemetryNormalizer.normalizeOs(
                         System.getProperty("os.name"),
-                        System.getProperty("os.version")
+                        System.getProperty("os.version"),
+                        WindowsEnvironmentProbe.readWindowsBuild()
                     )
                 )
             }
@@ -452,10 +455,23 @@ internal class TelemetryService(
         val loadedId = store.loadOrCreateIdentity(today)
         val saved = store.loadCurrent()
         val faultSent = store.wasFaultSent(today)
+        val probed = runCatching { WindowsEnvironmentProbe.probeDisplay() }.getOrNull()
+        val osBuild = runCatching { WindowsEnvironmentProbe.readWindowsBuild() }.getOrNull()
         synchronized(lock) {
             if (!active(session)) return
             identity = loadedId
             faultSentDay = today.takeIf { faultSent }
+            env = env.copy(
+                os = TelemetryNormalizer.normalizeOs(
+                    System.getProperty("os.name"),
+                    System.getProperty("os.version"),
+                    osBuild
+                ),
+                gpu = probed?.gpu?.let(TelemetryNormalizer::normalizeGpu)?.takeIf { it != "unknown" } ?: env.gpu,
+                refreshHz = probed?.refreshHz?.takeIf { it in 24..1000 } ?: env.refreshHz,
+                dpiPercent = probed?.dpiPercent?.takeIf { it in 50..600 } ?: env.dpiPercent,
+                hdr = probed?.hdr ?: env.hdr
+            )
             if (saved != null && saved.installId == loadedId.id && saved.dayUtc == activeDayUtc) {
                 seq = (saved.seq + 1).coerceAtMost(1000)
                 launches.addAndGet(saved.launches)
