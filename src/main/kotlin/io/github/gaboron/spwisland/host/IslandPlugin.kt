@@ -69,6 +69,7 @@ class IslandPlugin(context: PluginContext) : SpwPlugin(context) {
         internal val playback = PlaybackCallbackBridge()
         @JvmStatic @JvmName("recover") fun recover() { runtime?.recover() }
         @JvmStatic @JvmName("about") fun about() { runtime?.about() }
+        @JvmStatic @JvmName("showPrivacyDialog") fun showPrivacyDialog() { runtime?.showPrivacyDialog() }
         @JvmStatic @JvmName("chooseFont") fun chooseFont() { runtime?.chooseFont() }
         @JvmStatic @JvmName("resetSettings") fun resetSettings() { runtime?.resetSettings() }
         @JvmStatic @JvmName("openSource") fun openSource() { runtime?.openSource() }

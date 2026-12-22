@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.telemetry
 
+import io.github.gaboron.spwisland.core.IslandSettings
 import io.github.gaboron.spwisland.core.PerformanceProfile
+import io.github.gaboron.spwisland.ui.TelemetryConsentPolicy
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
@@ -19,6 +21,7 @@ internal fun checkTelemetry() {
     checkRolloverFaultAndBackoff()
     checkQueueBounds()
     checkLowPerformanceProfile()
+    checkConsentPolicy()
 }
 
 private fun checkNormalization() {
@@ -335,6 +338,14 @@ private fun checkLowPerformanceProfile() {
     check(PerformanceProfile.STANDARD.collectTelemetryFrameHistograms)
     check(!PerformanceProfile.LOW.collectTelemetryFrameHistograms)
     check(PerformanceProfile.LOW.telemetryFlushIntervalMs > PerformanceProfile.STANDARD.telemetryFlushIntervalMs)
+}
+
+private fun checkConsentPolicy() {
+    check(TelemetryConsentPolicy.shouldPromptOnStartup(IslandSettings()))
+    check(!TelemetryConsentPolicy.shouldPromptOnStartup(IslandSettings(telemetryPrompted = true)))
+    check(!TelemetryConsentPolicy.shouldPromptOnStartup(IslandSettings(telemetryEnabled = true)))
+    check(!TelemetryConsentPolicy.shouldPromptOnStartup(IslandSettings(telemetryEnabled = true, telemetryPrompted = true)))
+    check(TelemetryConsentPolicy.SECTIONS.isNotEmpty())
 }
 
 private fun deleteTree(path: Path) {

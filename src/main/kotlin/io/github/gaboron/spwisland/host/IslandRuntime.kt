@@ -95,6 +95,9 @@ class IslandRuntime(
         IslandLog.timed("runtime.ui.enqueue") {
             ui.start()
         }
+        if (TelemetryConsentPolicy.shouldPromptOnStartup(settings.read())) {
+            ui.showPrivacyDialog()
+        }
     }
     private fun createWindow(): IslandWindow = IslandWindow(external, settings, playbackActions(), ::report,
         spectrum::levels, spectrum::usesSyntheticFallback, { spectrum.status }, active = { !closed },
@@ -182,6 +185,10 @@ class IslandRuntime(
     fun about() {
         if (closed) return
         ui.about()
+    }
+    fun showPrivacyDialog() {
+        if (closed) return
+        ui.showPrivacyDialog()
     }
     fun chooseFont() {
         if (!closed) fontPicker.show(settings.read())

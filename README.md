@@ -55,6 +55,7 @@
 - [使用与设置](docs/usage.md)
 - [兼容性与限制](docs/compatibility.md)
 - [故障排查](docs/troubleshooting.md)
+- [隐私条款](docs/privacy.md)
 - [开发指南](docs/development.md)
 - [贡献指南](CONTRIBUTING.md)
 

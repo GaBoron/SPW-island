@@ -39,6 +39,7 @@ data class IslandSettings(
     val controlPlaybackQueue: Boolean = false,
     val lowPerformance: Boolean = false,
     val telemetryEnabled: Boolean = false,
+    val telemetryPrompted: Boolean = false,
     val notch: Boolean = false,
     val cornerRoundness: Int = 95,
     val lyricCoverColor: Boolean = false,

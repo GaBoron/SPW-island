@@ -19,6 +19,7 @@ object IslandSettingsDefaults {
         "control_playback_queue" to defaults.controlPlaybackQueue,
         "reduced_motion" to defaults.lowPerformance,
         "telemetry_enabled" to defaults.telemetryEnabled,
+        "telemetry_prompted" to defaults.telemetryPrompted,
         "shape" to "pill",
         "corner_roundness" to defaults.cornerRoundness,
         "lyric_cover_color" to defaults.lyricCoverColor,

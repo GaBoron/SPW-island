@@ -56,6 +56,7 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
         // Keep the original key so existing users retain their enabled setting after the rename.
         lowPerformance = config.get("reduced_motion", false),
         telemetryEnabled = config.get("telemetry_enabled", false),
+        telemetryPrompted = config.get("telemetry_prompted", false),
         notch = config.get("shape", "pill") == "notch",
         cornerRoundness = number("corner_roundness", 95, 0, 100),
         lyricCoverColor = config.get("lyric_cover_color", false),

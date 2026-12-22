@@ -65,6 +65,15 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             spectrumFallback(), spectrumStatus(),
             renderer.active, renderingStopped, renderer.glassStatus, renderer.flowFailure)
     }
+    private val privacyDialog = TelemetryConsentDialog(
+        owner = null,
+        onDecision = { enable ->
+            store.set("telemetry_prompted", true)
+            store.set("telemetry_enabled", enable)
+        },
+        onOpenFullPolicy = ProjectLinks::openPrivacy,
+        report = report
+    )
     private var settings = store.read()
     private var nativeAvailable = true
     private var clickThroughApplied: Boolean? = null
@@ -209,6 +218,9 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         refreshFrame()
     }
     fun about() = menu.about()
+    fun showPrivacyDialog() {
+        if (!closed) privacyDialog.show(store.read().telemetryEnabled)
+    }
     private fun stopRendering(error: Throwable) {
         if (closed || renderingStopped) return
         renderingStopped = true
@@ -601,6 +613,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         }
         release("renderer") { renderer.close() }
         release("panel") { panel.close() }
+        release("privacyDialog") { privacyDialog.close() }
         release("menu") { menu.close() }
         release("peer") { window.dispose() }
     }
