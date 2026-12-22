@@ -74,6 +74,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
     private var nextTopmostCheck = 0L
     private var topmostAvailable = true
     private var lastFrame = System.nanoTime()
+    private var lastTelemetryDisplaySample = Long.MIN_VALUE
     private val activeLyrics = ActiveLyrics()
     private var lastLines: List<LyricLine> = emptyList()
     private var previousSnapshot: PlaybackSnapshot? = null
@@ -461,11 +462,17 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             else -> "visible"
         }, if (hoverEnabled) mouse != null else null)
         val displayInterval = displayFrameInterval(device, performance)
+        if (TelemetryService.shared.isEnabled && hoverVisibility.hoverHidden && settings.autoHideOnHover) {
+            TelemetryService.shared.markFeatureUsed(TelemetryFeatures.AUTO_HIDE_HOVER)
+        }
         if (TelemetryService.shared.isEnabled && !hoverVisibility.hoverHidden && window.isVisible) {
-            val scale = window.graphicsConfiguration.defaultTransform
-            val hz = runCatching { device.displayMode.refreshRate }.getOrDefault(0).takeIf { it > 0 }
-            val dpiPct = (scale.scaleX * 100.0).roundToInt().takeIf { it in 50..600 }
-            TelemetryService.shared.recordEnvironment(refreshHz = hz, dpiPercent = dpiPct)
+            if (lastTelemetryDisplaySample == Long.MIN_VALUE || now - lastTelemetryDisplaySample >= 1_000_000_000L) {
+                lastTelemetryDisplaySample = now
+                val scale = window.graphicsConfiguration.defaultTransform
+                val hz = runCatching { device.displayMode.refreshRate }.getOrDefault(0).takeIf { it > 0 }
+                val dpiPct = (scale.scaleX * 100.0).roundToInt().takeIf { it in 50..600 }
+                TelemetryService.shared.recordEnvironment(refreshHz = hz, dpiPercent = dpiPct)
+            }
             if (settings.desktopBackdrop == IslandBackgroundStyle.LIQUID_GLASS && renderer.glassStatus.framesPerSecond != null) {
                 TelemetryService.shared.markFeatureUsed(TelemetryFeatures.LIQUID_GLASS)
             } else if (settings.desktopBackdrop == IslandBackgroundStyle.GAUSSIAN_BLUR) {
@@ -479,7 +486,6 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
                 TelemetryService.shared.markFeatureUsed(TelemetryFeatures.FORCE_KARAOKE)
             }
             if (settings.experimentalMultiLine && visibleLines.size > 1) TelemetryService.shared.markFeatureUsed(TelemetryFeatures.MULTI_LINE)
-            if (settings.autoHideOnHover && hoverVisibility.hoverHidden) TelemetryService.shared.markFeatureUsed(TelemetryFeatures.AUTO_HIDE_HOVER)
             if (settings.controlPlaybackQueue && panel.queueAnimating) TelemetryService.shared.markFeatureUsed(TelemetryFeatures.PLAYBACK_QUEUE)
             if (settings.lowPerformance) TelemetryService.shared.markFeatureUsed(TelemetryFeatures.LOW_PERFORMANCE)
         }

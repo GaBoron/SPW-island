@@ -104,8 +104,16 @@ private fun checkLifecycleAndPurge() {
         check(Files.exists(temp.resolve("install.id")))
         check(calls == 0)
 
-        // Opt-out => immediately deletes ID and all pending files.
+        // Reapplying enabled settings must not reload and double count the checkpoint.
+        service.recordLaunch()
+        service.performMaintenance(forceCheckpoint = true)
+        repeat(3) { service.configure(optIn = true, performance = PerformanceProfile.STANDARD) }
+        service.performMaintenance(forceCheckpoint = true)
+        check(TelemetryStore(temp).loadCurrent()?.launches == 1)
+
+        // Opt-out stops in-memory collection immediately; storage purge finishes on the worker.
         service.disableAndPurge()
+        service.awaitIdle()
         check(!service.isEnabled)
         check(service.currentInstallId == null)
         check(!Files.exists(temp.resolve("install.id")))
@@ -117,6 +125,7 @@ private fun checkLifecycleAndPurge() {
         val secondId = service.currentInstallId ?: error("Expected new install ID after re-enable")
         check(secondId != firstId) { "Re-enabling telemetry must generate a new install ID" }
         service.disableAndPurge()
+        service.awaitIdle()
     } finally {
         deleteTree(temp)
     }
@@ -150,8 +159,8 @@ private fun checkRolloverFaultAndBackoff() {
         // Severe fault => sent immediately, max once per UTC day.
         service.recordError(TelemetryError.DEVICE_LOST)
         service.recordError(TelemetryError.RENDER_STOPPED)
-        // Wait briefly for single-thread executor to flush fault.
-        Thread.sleep(150)
+        // Wait for the serialized worker to flush fault.
+        service.awaitIdle()
         val faultCalls = sent.count { it.first == "/v1/fault" }
         check(faultCalls == 1) { "Expected exactly 1 severe fault per UTC day, got $faultCalls" }
 
@@ -177,6 +186,7 @@ private fun checkRolloverFaultAndBackoff() {
         check(store.readBackoffUntilMs() > nowMs)
 
         service.disableAndPurge()
+        service.awaitIdle()
     } finally {
         deleteTree(temp)
     }

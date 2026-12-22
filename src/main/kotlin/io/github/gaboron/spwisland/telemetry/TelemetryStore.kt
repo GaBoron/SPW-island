@@ -186,10 +186,10 @@ internal class TelemetryStore(val directory: Path = defaultDirectory()) {
     /** Privacy opt-out purge: immediately remove install ID, active aggregate, fault marker and queued data. */
     fun purgeAll() {
         runCatching {
-            Files.deleteIfExists(identityFile)
-            Files.deleteIfExists(currentFile)
-            Files.deleteIfExists(faultFile)
-            Files.deleteIfExists(backoffFile)
+            for (file in listOf(identityFile, currentFile, faultFile, backoffFile)) {
+                runCatching { Files.deleteIfExists(file) }
+                runCatching { Files.deleteIfExists(file.resolveSibling("${file.fileName}.tmp")) }
+            }
             if (Files.isDirectory(queueDir, NOFOLLOW_LINKS)) {
                 Files.list(queueDir).use { stream ->
                     stream.forEach { path ->
