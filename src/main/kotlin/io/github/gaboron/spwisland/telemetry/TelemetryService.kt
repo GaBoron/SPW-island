@@ -33,6 +33,8 @@ internal class TelemetryService(
     private val lifecycle = Any()
     @Volatile private var generation = 0L
     private var purgeScheduled = false
+    @Volatile private var requestedEnabled = false
+    @Volatile private var purgeRequired = false
     private var periodic: ScheduledFuture<*>? = null
     private var sendingThread: Thread? = null
     private var pendingFault = false
@@ -101,7 +103,8 @@ internal class TelemetryService(
             return
         }
         synchronized(lifecycle) {
-            if (enabled.get()) return
+            if (requestedEnabled) return
+            requestedEnabled = true
             val session = ++generation
             purgeScheduled = false
             synchronized(lock) {
@@ -111,7 +114,7 @@ internal class TelemetryService(
                 lastFlushEpochMs = 0L
                 faultSentDay = null
                 pendingFault = false
-                enabled.set(true)
+                enabled.set(!purgeRequired)
             }
             executor.execute { safeRun { initializeEnabledSession(session) } }
             periodic = executor.scheduleWithFixedDelay({
@@ -259,6 +262,7 @@ internal class TelemetryService(
     }
 
     private fun active(session: Long): Boolean = enabled.get() && generation == session
+    private fun wanted(session: Long): Boolean = requestedEnabled && generation == session
 
     /** Checkpoint current day locally and flush completed previous-day reports asynchronously. */
     fun flushAsync(forceCheckpoint: Boolean = false) {
@@ -272,7 +276,8 @@ internal class TelemetryService(
     /** Keep storage work serialized, including shutdown checkpoints and subsequent opt-out. */
     fun stop() {
         synchronized(lifecycle) {
-            if (!enabled.get()) return
+            if (!requestedEnabled) return
+            requestedEnabled = false
             val report = synchronized(lock) {
                 enabled.set(false)
                 identity?.let(::snapshotLocked)
@@ -281,14 +286,20 @@ internal class TelemetryService(
             periodic?.cancel(false)
             periodic = null
             sendingThread?.interrupt()
-            executor.execute { safeRun { report?.let(store::saveCurrent) } }
+            val session = generation
+            executor.execute { safeRun {
+                if (purgeRequired) purgeDisabledSession(session)
+                else report?.let(store::saveCurrent)
+            } }
         }
     }
 
     /** Stop collection immediately; serialize purge after all previous storage work. */
     fun disableAndPurge() {
         synchronized(lifecycle) {
-            if (!enabled.get() && purgeScheduled) return
+            if (!requestedEnabled && purgeScheduled) return
+            requestedEnabled = false
+            purgeRequired = true
             synchronized(lock) {
                 enabled.set(false)
                 identity = null
@@ -296,12 +307,12 @@ internal class TelemetryService(
                 lastTickEpochMs = 0L
                 faultSentDay = null
             }
-            generation++
+            val session = ++generation
             purgeScheduled = true
             periodic?.cancel(false)
             periodic = null
             sendingThread?.interrupt()
-            executor.execute { safeRun { store.purgeAll() } }
+            executor.execute { safeRun { purgeDisabledSession(session) } }
         }
     }
 
@@ -344,7 +355,46 @@ internal class TelemetryService(
         if (sendNetwork && hasEndpoint && active(session)) drainQueue(session, now, today)
     }
 
+    private fun purgeDisabledSession(session: Long) {
+        if (generation != session || requestedEnabled) return
+        val cleared = runCatching { store.purgeAll() }.getOrDefault(false)
+        synchronized(lifecycle) {
+            if (generation != session || requestedEnabled) return
+            purgeRequired = !cleared
+            if (!cleared) executor.schedule({ safeRun { purgeDisabledSession(session) } }, 5L, TimeUnit.SECONDS)
+        }
+    }
+
     private fun initializeEnabledSession(session: Long) {
+        if (!wanted(session)) return
+        if (purgeRequired || store.requiresPurge()) {
+            synchronized(lifecycle) {
+                if (!wanted(session)) return
+                purgeRequired = true
+                synchronized(lock) {
+                    enabled.set(false)
+                    identity = null
+                    clearCountersLocked(utcDayOf(clockEpochMs()))
+                }
+            }
+            val cleared = runCatching { store.purgeAll() }.getOrDefault(false)
+            synchronized(lifecycle) {
+                if (!wanted(session)) return
+                purgeRequired = !cleared
+                if (!cleared) {
+                    executor.schedule({ safeRun { initializeEnabledSession(session) } }, 5L, TimeUnit.SECONDS)
+                    return
+                }
+                synchronized(lock) {
+                    // The runtime's initial launch event was suppressed while purge was pending.
+                    activeDayUtc = utcDayOf(clockEpochMs())
+                    lastFlushEpochMs = 0L
+                    lastTickEpochMs = 0L
+                    launches.set(1)
+                    enabled.set(true)
+                }
+            }
+        }
         if (!active(session)) return
         val today = utcDayOf(clockEpochMs())
         val loadedId = store.loadOrCreateIdentity(today)

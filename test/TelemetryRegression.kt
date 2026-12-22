@@ -10,6 +10,7 @@ internal fun checkTelemetry() {
     checkNormalization()
     checkHistogram()
     checkLifecycleAndPurge()
+    checkFailedPurgeBlocksReenable()
     checkRolloverFaultAndBackoff()
     checkQueueBounds()
     checkLowPerformanceProfile()
@@ -124,6 +125,50 @@ private fun checkLifecycleAndPurge() {
         service.performMaintenance(forceCheckpoint = true)
         val secondId = service.currentInstallId ?: error("Expected new install ID after re-enable")
         check(secondId != firstId) { "Re-enabling telemetry must generate a new install ID" }
+        service.disableAndPurge()
+        service.awaitIdle()
+    } finally {
+        deleteTree(temp)
+    }
+}
+
+private fun checkFailedPurgeBlocksReenable() {
+    val temp = Files.createTempDirectory("spw-island-telemetry-purge-failure")
+    try {
+        val store = TelemetryStore(temp)
+        var sends = 0
+        val service = TelemetryService(
+            store = store, endpointRaw = "https://telemetry.example.workers.dev",
+            transportFactory = { TelemetryTransport { _, _ -> sends++; TelemetrySendResult.Accepted } }
+        )
+        service.configure(true, PerformanceProfile.STANDARD)
+        service.performMaintenance(true)
+        val firstId = service.currentInstallId ?: error("Expected first identity")
+        val identity = temp.resolve("install.id")
+        Files.delete(identity)
+        // A nonempty directory at the identity path simulates a deletion failure on any OS.
+        Files.createDirectory(identity)
+        val obstacle = identity.resolve("locked")
+        Files.writeString(obstacle, "test")
+        service.disableAndPurge()
+        service.awaitIdle()
+        check(store.requiresPurge())
+        service.configure(true, PerformanceProfile.STANDARD)
+        service.awaitIdle()
+        check(!service.isEnabled)
+        check(service.currentInstallId == null)
+        service.recordError(TelemetryError.DEVICE_LOST)
+        service.awaitIdle()
+        check(sends == 0)
+
+        Files.delete(obstacle)
+        // Retry waits rather than enabling old identity/network after the failed purge.
+        val deadline = System.nanoTime() + 10_000_000_000L
+        while (!service.isEnabled && System.nanoTime() < deadline) Thread.sleep(25)
+        service.awaitIdle()
+        check(service.isEnabled)
+        check(service.currentInstallId != null && service.currentInstallId != firstId)
+        check(!store.requiresPurge())
         service.disableAndPurge()
         service.awaitIdle()
     } finally {

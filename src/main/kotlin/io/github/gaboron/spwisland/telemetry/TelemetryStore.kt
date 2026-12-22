@@ -34,6 +34,7 @@ internal class TelemetryStore(val directory: Path = defaultDirectory()) {
     private val currentFile: Path = directory.resolve("current.json")
     private val faultFile: Path = directory.resolve("fault-sent.json")
     private val backoffFile: Path = directory.resolve("backoff.json")
+    private val purgeMarker: Path = directory.resolve("opt-out.pending")
 
     fun loadOrCreateIdentity(todayUtc: String): TelemetryIdentity {
         readIdentity()?.let { return it }
@@ -183,23 +184,27 @@ internal class TelemetryStore(val directory: Path = defaultDirectory()) {
         atomicWrite(backoffFile, gson.toJson(obj))
     }
 
-    /** Privacy opt-out purge: immediately remove install ID, active aggregate, fault marker and queued data. */
-    fun purgeAll() {
-        runCatching {
-            for (file in listOf(identityFile, currentFile, faultFile, backoffFile)) {
-                runCatching { Files.deleteIfExists(file) }
-                runCatching { Files.deleteIfExists(file.resolveSibling("${file.fileName}.tmp")) }
-            }
+    /** Unknown file state is treated conservatively, not as successful deletion. */
+    fun requiresPurge(): Boolean = !Files.notExists(purgeMarker, NOFOLLOW_LINKS)
+
+    /** Keep a durable marker until every telemetry file has actually disappeared. */
+    fun purgeAll(): Boolean {
+        if (Files.notExists(directory, NOFOLLOW_LINKS)) return true
+        runCatching { Files.writeString(purgeMarker, "pending", StandardCharsets.UTF_8) }
+        val files = listOf(identityFile, currentFile, faultFile, backoffFile)
+            .flatMap { listOf(it, it.resolveSibling("${it.fileName}.tmp")) }
+        for (file in files) runCatching { Files.deleteIfExists(file) }
+        val queueEmpty = runCatching {
             if (Files.isDirectory(queueDir, NOFOLLOW_LINKS)) {
                 Files.list(queueDir).use { stream ->
-                    stream.forEach { path ->
-                        if (path.toAbsolutePath().normalize().parent == queueDir.toAbsolutePath().normalize()) {
-                            runCatching { Files.deleteIfExists(path) }
-                        }
-                    }
+                    stream.forEach { path -> runCatching { Files.deleteIfExists(path) } }
                 }
-            }
-        }
+                Files.list(queueDir).use { stream -> !stream.findAny().isPresent }
+            } else Files.notExists(queueDir, NOFOLLOW_LINKS)
+        }.getOrDefault(false)
+        if (!queueEmpty || files.any { !Files.notExists(it, NOFOLLOW_LINKS) }) return false
+        runCatching { Files.deleteIfExists(purgeMarker) }
+        return Files.notExists(purgeMarker, NOFOLLOW_LINKS)
     }
 
     private fun trimQueue() {
