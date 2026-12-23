@@ -37,7 +37,7 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
         // so reopening SPW does not inherit noisy fractional values from the slider thumb.
         if (!Files.exists(config.getConfigPath()) || !config.reload()) return
         val migrated = migrateCornerRoundnessForV0100() or normalizeIntegerSettings() or
-            normalizeBackgroundProgressSetting()
+            normalizeBackgroundProgressSetting() or migrateCoverColorSetting()
         if (migrated) check(saveConfig()) { "词岛旧设置迁移失败，请检查 SPW 配置目录权限。" }
     }
     private fun decode(): IslandSettings = IslandSettings(
@@ -59,11 +59,9 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
         telemetryPrompted = config.get("telemetry_prompted", false),
         notch = config.get("shape", "pill") == "notch",
         cornerRoundness = number("corner_roundness", 95, 0, 100),
-        lyricCoverColor = config.get("lyric_cover_color", false),
-        backgroundCoverColor = config.get("background_cover_color", false),
+        coverColor = config.get("cover_color", false),
         backgroundStyle = IslandBackgroundStyle.fromStorage(config.get("background_style", "classic")),
         backgroundProgress = backgroundProgressMode(),
-        spectrumCoverColor = config.get("spectrum_cover_color", false),
         fixedWidth = config.get("fixed_width", false),
         sideContent = when (config.get("leading_content", "cover_spectrum")) {
             "spectrum" -> SideContent.SPECTRUM
@@ -185,6 +183,19 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
         if (config.get(CORNER_ROUNDNESS_V0100_MIGRATED, false)) return false
         config.set("corner_roundness", 95)
         config.set(CORNER_ROUNDNESS_V0100_MIGRATED, true)
+        return true
+    }
+
+    private fun migrateCoverColorSetting(): Boolean {
+        if (config.has("cover_color")) return false
+        val hasLegacy = config.has("lyric_cover_color") || config.has("background_cover_color") ||
+            config.has("spectrum_cover_color")
+        if (!hasLegacy) return false
+        // Preserve cover tinting for existing configs when consolidating the three switches.
+        val enabled = config.get("lyric_cover_color", false) ||
+            config.get("background_cover_color", false) ||
+            config.get("spectrum_cover_color", false)
+        config.set("cover_color", enabled)
         return true
     }
 

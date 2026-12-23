@@ -110,12 +110,6 @@
           "title": "多行歌词",
           "default_value": false,
           "summary": "同时显示时间重叠的歌词行。"
-        },
-        {
-          "type": "switch",
-          "key": "lyric_cover_color",
-          "title": "歌词高亮与辉光使用封面颜色",
-          "default_value": false
         }
       ]
     },
@@ -218,10 +212,10 @@
         },
         {
           "type": "switch",
-          "key": "background_cover_color",
-          "title": "背景使用封面颜色",
+          "key": "cover_color",
+          "title": "使用封面颜色",
           "default_value": false,
-          "summary": "适用于经典背景和经典（浅色）。"
+          "summary": "统一控制歌词、背景（经典样式）、播放条、播放队列与频谱；关闭、无封面或封面偏灰时使用黑白。"
         },
         {
           "type": "list",
@@ -264,12 +258,6 @@
           ],
           "default_value": "cover_spectrum",
           "summary": "单项模式右侧显示播放状态。"
-        },
-        {
-          "type": "switch",
-          "key": "spectrum_cover_color",
-          "title": "频谱使用封面颜色",
-          "default_value": false
         }
       ]
     },

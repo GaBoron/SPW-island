@@ -2,6 +2,7 @@
 package io.github.gaboron.spwisland.ui
 
 import io.github.gaboron.spwisland.core.*
+import java.awt.Color
 import java.awt.Point
 import java.awt.Rectangle
 import java.awt.event.MouseEvent
@@ -9,6 +10,7 @@ import java.awt.event.MouseWheelEvent
 import javax.swing.JButton
 import javax.swing.SwingUtilities
 import kotlin.math.abs
+import kotlin.math.pow
 
 internal fun checkQueuePlacement() {
     checkQueueDrop()
@@ -185,6 +187,8 @@ internal fun checkQueueInteraction() {
         }
         // A palette change must refresh an already visible queue without changing the track or scroll position.
         val original = panel.settings
+        val originalTrack = panel.snapshot
+        check(button.foreground == Color.WHITE)
         panel.settings = original.copy(backgroundStyle = IslandBackgroundStyle.CLASSIC_LIGHT)
         frame()
         checkControlPixels(panel) { pixel ->
@@ -192,9 +196,13 @@ internal fun checkQueueInteraction() {
             check((pixel(list.x + 35, point.y) ushr 16 and 255) > 180)
         }
         check(buttons.all { it.foreground.red < 90 })
+        check(button.foreground == IslandTheme.LIGHT.foreground)
+        checkQueueAccentModes(panel, button, list, point, original, originalTrack, ::frame)
         panel.settings = original
+        panel.snapshot = originalTrack
         frame()
         check(buttons.all { it.foreground.red > 100 })
+        check(button.foreground == Color.WHITE)
         fun mouse(id: Int) = target.dispatchEvent(MouseEvent(target, id, 0, 0, 56, 76, 1, false, MouseEvent.BUTTON1))
         fun click() {
             mouse(MouseEvent.MOUSE_PRESSED)
@@ -237,6 +245,113 @@ internal fun checkQueueInteraction() {
         check(visibility == listOf(true, false, true, false, true, false, true, false))
     }
     println("Playback queue drop, seven-row rendering, scrollbar capture and selection checks passed")
+}
+
+private fun checkQueueAccentModes(
+    panel: IslandPanel,
+    queueButton: JButton,
+    list: Rectangle,
+    point: Point,
+    baseSettings: IslandSettings,
+    baseSnapshot: PlaybackSnapshot,
+    frame: () -> ControlIsland
+) {
+    fun luminance(color: Color): Double {
+        fun linear(channel: Int): Double {
+            val value = channel / 255.0
+            return if (value <= .04045) value / 12.92 else ((value + .055) / 1.055).pow(2.4)
+        }
+        return .2126 * linear(color.red) + .7152 * linear(color.green) + .0722 * linear(color.blue)
+    }
+    fun contrast(first: Color, second: Color): Double {
+        val a = luminance(first)
+        val b = luminance(second)
+        return (maxOf(a, b) + .05) / (minOf(a, b) + .05)
+    }
+
+    val red = 0xffd93025.toInt()
+    val green = 0xff1ea84c.toInt()
+    val covers = listOf(0xffd93025.toInt(), 0xffead020.toInt(), 0xff1ea84c.toInt(),
+        0xff18a8b8.toInt(), 0xff2266dd.toInt(), 0xff8f3ad9.toInt())
+    for (style in listOf(IslandBackgroundStyle.CLASSIC, IslandBackgroundStyle.CLASSIC_LIGHT, IslandBackgroundStyle.ARTWORK_FLOW)) {
+        val monoSettings = baseSettings.copy(backgroundStyle = style, coverColor = false)
+        val monoTheme = monoSettings.islandTheme
+        val monoPalette = IslandPalette.from(monoSettings, red)
+        check(monoPalette.accent == monoTheme.foreground)
+        check(monoPalette.lyric == monoTheme.foreground)
+        check(monoPalette.spectrum == monoTheme.foreground)
+        if (style != IslandBackgroundStyle.ARTWORK_FLOW) check(monoPalette.background == monoTheme.background)
+
+        val coloredSettings = monoSettings.copy(coverColor = true)
+        for (fallback in listOf(null, 0xff808080.toInt(), 0xffa09898.toInt())) {
+            val fallbackPalette = IslandPalette.from(coloredSettings, fallback)
+            check(fallbackPalette.accent == monoTheme.foreground)
+            check(fallbackPalette.lyric == monoTheme.foreground)
+            check(fallbackPalette.spectrum == monoTheme.foreground)
+            if (style != IslandBackgroundStyle.ARTWORK_FLOW) check(fallbackPalette.background == monoTheme.background)
+        }
+        val minContrast = if (monoTheme.light) 4.5 else 10.0
+        for (cover in covers) {
+            val palette = IslandPalette.from(coloredSettings, cover)
+            check(palette.accent != monoTheme.foreground)
+            check(palette.lyric != monoTheme.foreground)
+            check(palette.spectrum != monoTheme.foreground)
+            if (style != IslandBackgroundStyle.ARTWORK_FLOW) check(palette.background != monoTheme.background)
+            check(contrast(palette.accent, palette.background) >= minContrast) {
+                "Insufficient accent contrast for style=$style cover=${cover.toUInt().toString(16)}"
+            }
+        }
+    }
+
+    val coloredDark = baseSettings.copy(coverColor = true)
+    panel.settings = coloredDark
+    panel.snapshot = baseSnapshot.copy(metadata = TrackMetadata(coverRgb = red))
+    frame()
+    val darkRed = IslandPalette.from(coloredDark, red).accent
+    check(queueButton.foreground == darkRed)
+    check(panel.progress.foreground == darkRed)
+    val darkRedQueue = checkNotNull(panel.gpuFrame().queue)
+    check(darkRedQueue.accent == darkRed)
+    checkControlPixels(panel) { pixel ->
+        val marker = pixel(list.x + 24, point.y)
+        check((marker ushr 16 and 255) > (marker and 255) + 60) { "Dark queue marker did not adopt red album accent" }
+    }
+
+    // Changing an unrelated setting keeps the cached queue when accent and theme match.
+    panel.settings = coloredDark.copy(scrollVolume = false)
+    frame()
+    check(checkNotNull(panel.gpuFrame().queue) === darkRedQueue)
+
+    // Changing the cover hue must refresh the queue cache, open queue button and progress bar.
+    panel.snapshot = baseSnapshot.copy(metadata = TrackMetadata(coverRgb = green))
+    frame()
+    val darkGreen = IslandPalette.from(coloredDark.copy(scrollVolume = false), green).accent
+    check(queueButton.foreground == darkGreen)
+    check(panel.progress.foreground == darkGreen)
+    check(checkNotNull(panel.gpuFrame().queue) !== darkRedQueue)
+    checkControlPixels(panel) { pixel ->
+        val marker = pixel(list.x + 24, point.y)
+        check((marker ushr 8 and 255) > (marker ushr 16 and 255) + 60) { "Dark queue marker did not update to green album accent" }
+    }
+
+    // A light theme with a colorful cover uses a readable dark-toned album accent.
+    val coloredLight = baseSettings.copy(backgroundStyle = IslandBackgroundStyle.CLASSIC_LIGHT, coverColor = true)
+    panel.settings = coloredLight
+    panel.snapshot = baseSnapshot.copy(metadata = TrackMetadata(coverRgb = red))
+    frame()
+    val lightRed = IslandPalette.from(coloredLight, red).accent
+    check(queueButton.foreground == lightRed)
+    check(panel.progress.foreground == lightRed)
+    checkControlPixels(panel) { pixel ->
+        val marker = pixel(list.x + 24, point.y)
+        check((marker ushr 16 and 255) > (marker and 255) + 60) { "Light queue marker did not adopt red album accent" }
+    }
+
+    // A near-gray cover falls back to monochrome black on light theme.
+    panel.snapshot = baseSnapshot.copy(metadata = TrackMetadata(coverRgb = 0xff999090.toInt()))
+    frame()
+    check(queueButton.foreground == IslandTheme.LIGHT.foreground)
+    check(panel.progress.foreground == IslandTheme.LIGHT.foreground)
 }
 
 private fun checkQueueDrag(panel: IslandPanel, target: QueuePanel, played: List<String>) {

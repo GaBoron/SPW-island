@@ -145,13 +145,14 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
             IslandGpuFrame.Control(it.bounds, it.glyph, it.foreground.rgb,
                 it.model.isPressed && it.model.isArmed)
         } else emptyList()
+        val palette = IslandPalette.from(settings, snapshot.metadata.coverRgb)
         val info = if (controls.isNotEmpty()) trackInfo() else null
         return IslandGpuFrame(width, height, lyricGeometry, controlIsland, settings, snapshot,
             outgoing, lyricsLayout(), outgoing?.takeIf { animation < 1.0 }?.let { lyricLayouts.forSnapshot(it, settings) },
             longTones, bands, animation, backgroundProgress.mode, backgroundProgress.opacity,
             info, if (info != null) infoLabel else null, controls,
             if (controls.isNotEmpty()) progress.presentation() else null,
-            if (controls.isNotEmpty()) progress.bounds else null, queue.content(controlIsland?.queue, settings.islandTheme), nativeBlur)
+            if (controls.isNotEmpty()) progress.bounds else null, queue.content(controlIsland?.queue, palette), nativeBlur)
     }
 
     private fun trackInfo(): ShapedText {
@@ -190,7 +191,7 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
         progress.setBounds(island.progressX, island.progressTop, island.progressWidth, 28)
         val palette = IslandPalette.from(settings, snapshot.metadata.coverRgb)
         val theme = palette.theme
-        progress.foreground = palette.lyric
+        progress.foreground = palette.accent
         val buttonWidth = minOf(44, (area.width - 12) / playbackControls.size).coerceAtLeast(1)
         val buttonGap = ((area.width - 12 - buttonWidth * playbackControls.size) /
             (playbackControls.size - 1)).coerceIn(0, 8)
@@ -198,7 +199,7 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
         val controlsLeft = area.x + (area.width - controlsWidth) / 2
         playbackControls.forEachIndexed { index, button ->
             button.foreground = when {
-                button === queueButton && queue.open -> theme.activeButton
+                button === queueButton && queue.open -> palette.accent
                 button === mode && snapshot.playbackMode == null -> theme.disabledButton
                 else -> theme.button
             }

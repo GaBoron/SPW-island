@@ -36,7 +36,7 @@ internal fun checkClassicLight() {
     val light = IslandSettings(backgroundStyle = style, sideContent = SideContent.NONE,
         backgroundProgress = BackgroundProgressMode.FILL)
     check(light.desktopBackdrop == null && light.copy(lowPerformance = true).desktopBackdrop == null)
-    val tinted = light.copy(backgroundCoverColor = true, lyricCoverColor = true, spectrumCoverColor = true)
+    val tinted = light.copy(coverColor = true)
     for (cover in listOf(null, 0x000000, 0xffffff, 0xff0000, 0x00ff00, 0x0000ff)) {
         val palette = IslandPalette.from(tinted, cover)
         check(IslandPalette.from(tinted, cover) === palette)

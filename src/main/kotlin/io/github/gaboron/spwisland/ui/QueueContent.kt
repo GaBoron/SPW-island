@@ -12,13 +12,20 @@ import java.util.Locale
 
 /** Cache text outlines, row highlights and the scrollbar until the visible rows change. */
 internal class QueueContent(width: Int, rows: Int, queue: PlaybackQueue?, first: Int, hovered: Int,
-                            scrollbar: QueueScrollbar?, active: Boolean, val theme: IslandTheme) {
+                            scrollbar: QueueScrollbar?, active: Boolean, palette: IslandPalette) {
+    val theme = palette.theme
+    val accent = palette.accent
     data class Part(val shape: Shape, val x: Float, val y: Float, val color: Color)
     val parts = buildList {
         val primary = if (theme.light) theme.button else Color(230, 234, 242)
         val muted = theme.muted
-        val accent = if (theme.light) theme.activeButton else Color(174, 212, 255)
-        val selection = if (theme.light) Color(19, 105, 212, 28) else Color(130, 182, 255, 36)
+        val colored = accent != theme.foreground
+        val selection = Color(accent.red, accent.green, accent.blue,
+            when {
+                theme.light && colored -> 28
+                theme.light -> 18
+                else -> 36
+            })
         val highlight = if (theme.light) Color(0, 0, 0, 24) else Color(255, 255, 255, 45)
         val thumb = if (theme.light) Color(0, 0, 0, 96) else Color(255, 255, 255, 96)
         fun label(text: ShapedText, x: Float, baseline: Float, color: Color) {

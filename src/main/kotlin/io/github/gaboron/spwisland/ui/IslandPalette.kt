@@ -28,7 +28,6 @@ internal enum class IslandTheme(val light: Boolean, val dim: Color, val translat
     val waiting = if (light) Color(39, 53, 72) else Color(190, 204, 221)
     val button = if (light) Color(36, 43, 56) else Color(223, 228, 237)
     val disabledButton = if (light) Color(128, 135, 148) else Color(110, 118, 132)
-    val activeButton = if (light) Color(0, 87, 177) else Color(144, 196, 255)
     val track = if (light) Color(189, 194, 205) else Color(72, 77, 89)
     val info = LyricColors(muted, dim, null)
 }
@@ -36,7 +35,7 @@ internal enum class IslandTheme(val light: Boolean, val dim: Color, val translat
 data class LyricColors(val text: Color, val dim: Color, val outline: Color?)
 
 internal data class IslandPalette(val theme: IslandTheme, val lyric: Color, val background: Color,
-                                  val spectrum: Color, val lyricOutline: Boolean) {
+                                  val spectrum: Color, val accent: Color, val lyricOutline: Boolean) {
     fun colors(text: Color, forceOutline: Boolean = false) =
         LyricColors(text, theme.dim, theme.outline.takeIf { lyricOutline || forceOutline })
 
@@ -55,6 +54,11 @@ internal data class IslandPalette(val theme: IslandTheme, val lyric: Color, val 
         private const val BACKGROUND_BRIGHTNESS = .11f
         private const val MAX_BACKGROUND_SATURATION = .65f
         private const val MAX_LYRIC_SATURATION = .42f
+        // Match the neutral/chromatic saturation cutoff used when sampling artwork in Artwork.cpp.
+        private const val MIN_COVER_SATURATION = .12f
+        private const val MAX_LIGHT_ACCENT_SATURATION = .85f
+        private const val LIGHT_ACCENT_BRIGHTNESS = .68f
+        private const val MIN_LIGHT_ACCENT_BRIGHTNESS = .21f
         private const val MIN_COVER_CONTRAST = 10.0
         private const val MIN_TRANSPARENT_CONTRAST = 4.5
 
@@ -79,34 +83,54 @@ internal data class IslandPalette(val theme: IslandTheme, val lyric: Color, val 
             val flow = theme == IslandTheme.FLOW
             val cover = coverRgb?.let { Color(it) }
             val hsb = cover?.let { Color.RGBtoHSB(it.red, it.green, it.blue, null) }
+            val coverHsb = if (settings.coverColor && hsb != null && hsb[1] >= MIN_COVER_SATURATION) hsb else null
             val background = when {
                 flow -> if (hsb == null) FLOW_BACKGROUND else Color.getHSBColor(hsb[0], hsb[1].coerceAtMost(.65f), .24f)
-                !settings.backgroundCoverColor || hsb == null -> theme.background
-                theme.light -> Color.getHSBColor(hsb[0], hsb[1] * .09f, .99f)
-                else -> Color.getHSBColor(hsb[0], hsb[1].coerceAtMost(MAX_BACKGROUND_SATURATION), BACKGROUND_BRIGHTNESS)
+                coverHsb == null -> theme.background
+                theme.light -> Color.getHSBColor(coverHsb[0], coverHsb[1] * .09f, .99f)
+                else -> Color.getHSBColor(coverHsb[0], coverHsb[1].coerceAtMost(MAX_BACKGROUND_SATURATION), BACKGROUND_BRIGHTNESS)
             }
             val lyric = when {
-                !settings.lyricCoverColor || hsb == null -> theme.foreground
-                theme.light -> Color.getHSBColor(hsb[0], hsb[1].coerceAtMost(.8f), .21f)
-                else -> brightCoverColor(hsb[0], hsb[1], background)
+                coverHsb == null -> theme.foreground
+                theme.light -> Color.getHSBColor(coverHsb[0], coverHsb[1].coerceAtMost(.8f), .21f)
+                else -> brightCoverColor(coverHsb[0], coverHsb[1], background)
             }
             val spectrum = when {
-                !settings.spectrumCoverColor || hsb == null -> theme.foreground
-                theme.light -> Color.getHSBColor(hsb[0], hsb[1].coerceAtMost(.85f), .35f)
-                else -> Color.getHSBColor(hsb[0], hsb[1].coerceAtMost(.55f), 1f)
+                coverHsb == null -> theme.foreground
+                theme.light -> Color.getHSBColor(coverHsb[0], coverHsb[1].coerceAtMost(.85f), .35f)
+                else -> Color.getHSBColor(coverHsb[0], coverHsb[1].coerceAtMost(.55f), 1f)
+            }
+            val accent = when {
+                coverHsb == null -> theme.foreground
+                theme.light -> lightAccentColor(coverHsb[0], coverHsb[1], background)
+                else -> brightCoverColor(coverHsb[0], coverHsb[1], background)
             }
             // Test the least distinct lyric shade over the worst-case desktop for this palette.
             val outline = when {
                 flow -> true
                 theme.light -> contrast(theme.dim, composite(background, settings.opacity, 0)) < MIN_TRANSPARENT_CONTRAST
-                settings.lyricCoverColor && settings.backgroundCoverColor && cover != null -> {
+                coverHsb != null -> {
                     val visible = composite(background, settings.opacity, 255)
                     minOf(contrast(lyric, visible), contrast(theme.dim, visible),
                         contrast(theme.translation, visible)) < MIN_TRANSPARENT_CONTRAST
                 }
                 else -> false
             }
-            return IslandPalette(theme, lyric, background, spectrum, outline)
+            return IslandPalette(theme, lyric, background, spectrum, accent, outline)
+        }
+
+        private fun lightAccentColor(hue: Float, saturation: Float, background: Color): Color {
+            val preferred = saturation.coerceAtMost(MAX_LIGHT_ACCENT_SATURATION)
+            val color = Color.getHSBColor(hue, preferred, LIGHT_ACCENT_BRIGHTNESS)
+            if (contrast(color, background) >= MIN_TRANSPARENT_CONTRAST) return color
+            var low = MIN_LIGHT_ACCENT_BRIGHTNESS
+            var high = LIGHT_ACCENT_BRIGHTNESS
+            repeat(8) {
+                val middle = (low + high) / 2f
+                if (contrast(Color.getHSBColor(hue, preferred, middle), background) >= MIN_TRANSPARENT_CONTRAST)
+                    low = middle else high = middle
+            }
+            return Color.getHSBColor(hue, preferred, low)
         }
 
         private fun brightCoverColor(hue: Float, saturation: Float, background: Color): Color {

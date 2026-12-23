@@ -161,9 +161,9 @@ internal class QueuePanel(private val actions: PlaybackActions) : JComponent() {
         }
     }
 
-    fun content(island: QueueIsland?, theme: IslandTheme): QueueContent? {
+    fun content(island: QueueIsland?, palette: IslandPalette): QueueContent? {
         if (island == null || island.opacity <= 0f) return null
-        return cached?.takeIf { it.theme == theme }
-            ?: QueueContent(width, rows, data, first, hovered, scrollbar, barActive, theme).also { cached = it }
+        return cached?.takeIf { it.theme == palette.theme && it.accent == palette.accent }
+            ?: QueueContent(width, rows, data, first, hovered, scrollbar, barActive, palette).also { cached = it }
     }
 }
