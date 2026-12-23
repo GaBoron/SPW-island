@@ -1,0 +1,128 @@
+name: Bug 报告
+description: 反馈显示异常、歌词不同步、崩溃、性能或兼容性问题
+title: "[Bug] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请先查看 [故障排查](https://github.com/GaBoron/SPW-island/blob/main/docs/troubleshooting.md) 与 [兼容性与限制](https://github.com/GaBoron/SPW-island/blob/main/docs/compatibility.md)。
+        如需日志，请在 **SPW 插件设置 → 隐私与诊断 → 导出诊断包** 生成 ZIP，分享前请自行检查内容（详见 [隐私条款](https://github.com/GaBoron/SPW-island/blob/main/docs/privacy.md)）。
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: 问题分类
+      options:
+        - 显示与隐藏 / 置顶与穿透
+        - 歌词显示 / 翻译 / 逐字时序
+        - 播放控制 / 队列 / 音量
+        - 封面 / 配色 / 实时频谱
+        - 高斯模糊 / 液态玻璃 / 流光背景
+        - 性能与卡顿 / 崩溃
+        - 安装 / 更新 / 权限 / 快捷键
+        - 托盘 / 设置 / 字体
+        - 其他
+    validations:
+      required: true
+
+  - type: input
+    id: plugin_version
+    attributes:
+      label: 插件版本
+      description: 可在 SPW 插件列表或“关于与状态”中查看
+      placeholder: 例如：3.1.0
+    validations:
+      required: true
+
+  - type: input
+    id: spw_version
+    attributes:
+      label: SPW 版本
+      description: 可注明正式版或测试版渠道
+      placeholder: 例如：1.19.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统
+      options:
+        - Windows 11 x64
+        - Windows 10 x64
+        - 其他（请在补充信息说明）
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install_source
+    attributes:
+      label: 安装方式
+      options:
+        - Steam 创意工坊
+        - GitHub Releases
+        - 预览包 / 自行构建
+
+  - type: dropdown
+    id: background_style
+    attributes:
+      label: 背景样式
+      description: 涉及显示、材质或性能问题时请选择
+      options:
+        - 深色
+        - 深色（多彩）
+        - 浅色
+        - 浅色（多彩）
+        - 流光背景
+        - 高斯模糊
+        - 液态玻璃
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 问题描述与复现步骤
+      description: 请尽可能说明触发条件和稳定复现步骤
+      placeholder: |
+        1. 打开 ……
+        2. 切换到 ……
+        3. 出现 ……
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: 预期表现与实际表现
+      placeholder: |
+        预期：……
+        实际：……
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: 补充信息
+      description: |
+        - 歌词 / 音频问题：歌曲格式、歌词来源、播放倍速、是否开启多行歌词
+        - 图形 / 遮挡问题：显卡、多屏 / HDR 设置、是否开启低性能模式、是否使用了 Win+D
+        - 频谱问题：音频输出模式（共享 / 独占 / ASIO）
+      placeholder: 可在此补充环境变量或已尝试的排查操作
+
+  - type: textarea
+    id: attachments
+    attributes:
+      label: 截图、录屏或诊断包
+      description: 可直接将图片、录屏或导出的诊断 ZIP 拖入下方（卡顿问题建议在对应场景持续操作至少 60 秒后导出）。
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已查看故障排查文档，并搜索过现有 Issue 确认未重复提交
+          required: true
+        - label: 我已检查上传的截图、录屏或诊断包，确认不包含不想公开的个人信息
+          required: true

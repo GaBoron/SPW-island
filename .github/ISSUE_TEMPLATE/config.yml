@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 故障排查
+    url: https://github.com/GaBoron/SPW-island/blob/main/docs/troubleshooting.md
+    about: 常见显示、歌词、频谱、背景材质与性能问题排查步骤
+  - name: 兼容性与限制
+    url: https://github.com/GaBoron/SPW-island/blob/main/docs/compatibility.md
+    about: 系统版本、SPW 版本、背景材质与实时频谱的环境要求
+  - name: 使用与设置
+    url: https://github.com/GaBoron/SPW-island/blob/main/docs/usage.md
+    about: 常用操作、快捷键、歌词、外观与播放控制说明
