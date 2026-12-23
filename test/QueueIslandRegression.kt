@@ -273,37 +273,51 @@ private fun checkQueueAccentModes(
     val green = 0xff1ea84c.toInt()
     val covers = listOf(0xffd93025.toInt(), 0xffead020.toInt(), 0xff1ea84c.toInt(),
         0xff18a8b8.toInt(), 0xff2266dd.toInt(), 0xff8f3ad9.toInt())
-    for (style in listOf(IslandBackgroundStyle.CLASSIC, IslandBackgroundStyle.CLASSIC_LIGHT, IslandBackgroundStyle.ARTWORK_FLOW)) {
-        val monoSettings = baseSettings.copy(backgroundStyle = style, coverColor = false)
-        val monoTheme = monoSettings.islandTheme
-        val monoPalette = IslandPalette.from(monoSettings, red)
-        check(monoPalette.accent == monoTheme.foreground)
-        check(monoPalette.lyric == monoTheme.foreground)
-        check(monoPalette.spectrum == monoTheme.foreground)
-        if (style != IslandBackgroundStyle.ARTWORK_FLOW) check(monoPalette.background == monoTheme.background)
+    val modePairs = listOf(
+        Triple(IslandBackgroundStyle.CLASSIC, IslandBackgroundStyle.CLASSIC_COLOR, false),
+        Triple(IslandBackgroundStyle.CLASSIC_LIGHT, IslandBackgroundStyle.CLASSIC_LIGHT_COLOR, false),
+        Triple(null, IslandBackgroundStyle.ARTWORK_FLOW, true)
+    )
+    for ((monoStyle, coloredStyle, isFlow) in modePairs) {
+        if (monoStyle != null) {
+            val monoSettings = baseSettings.copy(backgroundStyle = monoStyle)
+            val monoTheme = monoSettings.islandTheme
+            val monoPalette = IslandPalette.from(monoSettings, red)
+            check(monoPalette.accent == monoTheme.foreground)
+            check(monoPalette.lyric == monoTheme.foreground)
+            check(monoPalette.spectrum == monoTheme.foreground)
+            check(monoPalette.background == monoTheme.background)
+        }
 
-        val coloredSettings = monoSettings.copy(coverColor = true)
+        val coloredSettings = baseSettings.copy(backgroundStyle = coloredStyle)
+        val coloredTheme = coloredSettings.islandTheme
         for (fallback in listOf(null, 0xff808080.toInt(), 0xffa09898.toInt())) {
             val fallbackPalette = IslandPalette.from(coloredSettings, fallback)
-            check(fallbackPalette.accent == monoTheme.foreground)
-            check(fallbackPalette.lyric == monoTheme.foreground)
-            check(fallbackPalette.spectrum == monoTheme.foreground)
-            if (style != IslandBackgroundStyle.ARTWORK_FLOW) check(fallbackPalette.background == monoTheme.background)
+            check(fallbackPalette.accent == coloredTheme.foreground)
+            check(fallbackPalette.lyric == coloredTheme.foreground)
+            check(fallbackPalette.spectrum == coloredTheme.foreground)
+            if (!isFlow) check(fallbackPalette.background == coloredTheme.background)
         }
-        val minContrast = if (monoTheme.light) 4.5 else 10.0
+        val minContrast = if (coloredTheme.light) 4.5 else 10.0
         for (cover in covers) {
             val palette = IslandPalette.from(coloredSettings, cover)
-            check(palette.accent != monoTheme.foreground)
-            check(palette.lyric != monoTheme.foreground)
-            check(palette.spectrum != monoTheme.foreground)
-            if (style != IslandBackgroundStyle.ARTWORK_FLOW) check(palette.background != monoTheme.background)
+            check(palette.accent != coloredTheme.foreground)
+            check(palette.lyric != coloredTheme.foreground)
+            check(palette.spectrum != coloredTheme.foreground)
+            if (!isFlow) check(palette.background != coloredTheme.background)
             check(contrast(palette.accent, palette.background) >= minContrast) {
-                "Insufficient accent contrast for style=$style cover=${cover.toUInt().toString(16)}"
+                "Insufficient accent contrast for style=$coloredStyle cover=${cover.toUInt().toString(16)}"
             }
         }
     }
+    for (style in listOf(IslandBackgroundStyle.GAUSSIAN_BLUR, IslandBackgroundStyle.LIQUID_GLASS)) {
+        val backdropPalette = IslandPalette.from(baseSettings.copy(backgroundStyle = style), red)
+        check(backdropPalette.accent == IslandTheme.DARK.foreground)
+        check(backdropPalette.lyric == IslandTheme.DARK.foreground)
+        check(backdropPalette.spectrum == IslandTheme.DARK.foreground)
+    }
 
-    val coloredDark = baseSettings.copy(coverColor = true)
+    val coloredDark = baseSettings.copy(backgroundStyle = IslandBackgroundStyle.CLASSIC_COLOR)
     panel.settings = coloredDark
     panel.snapshot = baseSnapshot.copy(metadata = TrackMetadata(coverRgb = red))
     frame()
@@ -335,7 +349,7 @@ private fun checkQueueAccentModes(
     }
 
     // A light theme with a colorful cover uses a readable dark-toned album accent.
-    val coloredLight = baseSettings.copy(backgroundStyle = IslandBackgroundStyle.CLASSIC_LIGHT, coverColor = true)
+    val coloredLight = baseSettings.copy(backgroundStyle = IslandBackgroundStyle.CLASSIC_LIGHT_COLOR)
     panel.settings = coloredLight
     panel.snapshot = baseSnapshot.copy(metadata = TrackMetadata(coverRgb = red))
     frame()

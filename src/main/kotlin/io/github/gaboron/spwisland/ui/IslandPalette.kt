@@ -9,7 +9,8 @@ import kotlin.math.pow
 
 internal val IslandSettings.islandTheme: IslandTheme
     get() = when (backgroundStyle) {
-        IslandBackgroundStyle.CLASSIC_LIGHT -> IslandTheme.LIGHT
+        IslandBackgroundStyle.CLASSIC_LIGHT,
+        IslandBackgroundStyle.CLASSIC_LIGHT_COLOR -> IslandTheme.LIGHT
         IslandBackgroundStyle.ARTWORK_FLOW -> IslandTheme.FLOW
         else -> IslandTheme.DARK
     }
@@ -83,7 +84,7 @@ internal data class IslandPalette(val theme: IslandTheme, val lyric: Color, val 
             val flow = theme == IslandTheme.FLOW
             val cover = coverRgb?.let { Color(it) }
             val hsb = cover?.let { Color.RGBtoHSB(it.red, it.green, it.blue, null) }
-            val coverHsb = if (settings.coverColor && hsb != null && hsb[1] >= MIN_COVER_SATURATION) hsb else null
+            val coverHsb = if (settings.backgroundStyle.usesCoverColor && hsb != null && hsb[1] >= MIN_COVER_SATURATION) hsb else null
             val background = when {
                 flow -> if (hsb == null) FLOW_BACKGROUND else Color.getHSBColor(hsb[0], hsb[1].coerceAtMost(.65f), .24f)
                 coverHsb == null -> theme.background

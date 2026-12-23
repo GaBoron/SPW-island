@@ -19,7 +19,6 @@ internal class IslandConfigFile(private val path: Path) : ConfigHelper {
     private var loaded: ByteArray? = null
 
     override fun getConfigPath() = path
-    fun has(key: String): Boolean = values[key]?.takeUnless { it.isJsonNull } != null
     @Suppress("UNCHECKED_CAST")
     override fun <T> get(key: String, defaultValue: T): T {
         val element = values[key]?.takeUnless { it.isJsonNull } ?: return defaultValue

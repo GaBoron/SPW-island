@@ -186,21 +186,25 @@
           "key": "background_style",
           "title": "背景样式",
           "entries": [
-            "经典背景",
-            "经典（浅色）",
+            "深色",
+            "深色（多彩）",
+            "浅色",
+            "浅色（多彩）",
             "流光背景",
             "高斯模糊",
             "液态玻璃（实验性）"
           ],
           "entry_values": [
             "classic",
+            "classic_color",
             "classic_light",
+            "classic_light_color",
             "artwork_flow",
             "gaussian_blur",
             "liquid_glass"
           ],
           "default_value": "classic",
-          "summary": "流光背景随封面变色，低性能模式下静止。高斯模糊和液态玻璃需要 Windows 11 和 GPU 绘制，高斯模糊跟随系统透明效果。"
+          "summary": "多彩与流光背景随封面变色，无封面或封面偏灰时使用黑白；流光背景在低性能模式下静止。高斯模糊和液态玻璃需要 Windows 11 和 GPU 绘制，高斯模糊跟随系统透明效果。"
         },
         {
           "type": "seekbar",
@@ -209,13 +213,6 @@
           "default_value": 96,
           "min": 35,
           "max": 100
-        },
-        {
-          "type": "switch",
-          "key": "cover_color",
-          "title": "使用封面颜色",
-          "default_value": false,
-          "summary": "统一控制歌词、背景（经典样式）、播放条、播放队列与频谱；关闭、无封面或封面偏灰时使用黑白。"
         },
         {
           "type": "list",

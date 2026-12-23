@@ -57,8 +57,10 @@ internal object IslandRuntimeStatus {
     private fun material(settings: IslandSettings, glass: GlassStatus,
                          flowFailure: String?): List<IslandStatusEntry> {
         val name = when (settings.backgroundStyle) {
-            IslandBackgroundStyle.CLASSIC -> "经典背景"
-            IslandBackgroundStyle.CLASSIC_LIGHT -> "经典（浅色）"
+            IslandBackgroundStyle.CLASSIC -> "深色"
+            IslandBackgroundStyle.CLASSIC_COLOR -> "深色（多彩）"
+            IslandBackgroundStyle.CLASSIC_LIGHT -> "浅色"
+            IslandBackgroundStyle.CLASSIC_LIGHT_COLOR -> "浅色（多彩）"
             IslandBackgroundStyle.ARTWORK_FLOW -> "流光背景"
             IslandBackgroundStyle.LIQUID_GLASS -> "液态玻璃"
             IslandBackgroundStyle.GAUSSIAN_BLUR -> "高斯模糊"
