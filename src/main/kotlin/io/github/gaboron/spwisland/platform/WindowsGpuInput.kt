@@ -67,6 +67,12 @@ internal class WindowsGpuInput(private val owner: Window) : AutoCloseable {
         }
     }
 
+    fun raiseTopmost() {
+        if (owner.isVisible && window.isVisible) {
+            check(native.reinforceTopmost(window, force = true)) { "辅助窗口输入层不可用" }
+        }
+    }
+
     override fun close() {
         owner.removeComponentListener(visibility)
         owner.removeWindowListener(activation)

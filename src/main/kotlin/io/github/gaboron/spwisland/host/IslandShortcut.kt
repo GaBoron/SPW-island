@@ -9,8 +9,11 @@ import java.awt.event.KeyEvent
 import io.github.gaboron.spwisland.diagnostics.IslandLog
 
 /** Registration must stay on the plugin start thread; SPW owns bindings and conflicts. */
-internal class IslandShortcut(private val toggle: () -> Unit) : AutoCloseable {
-    private var registration: AutoCloseable? = null
+internal class IslandShortcut(
+    private val toggle: () -> Unit,
+    private val raise: () -> Unit
+) : AutoCloseable {
+    private val registrations = mutableListOf<AutoCloseable>()
     @Volatile private var closed = false
 
     fun start() {
@@ -18,16 +21,35 @@ internal class IslandShortcut(private val toggle: () -> Unit) : AutoCloseable {
         val granted = WorkshopApi.manager.isPermissionGranted(PluginPermission.KEY_BINDINGS)
         IslandLog.state("permissions", "key_bindings", granted.toString())
         if (!granted) return
+        registerShortcut(
+            id = "toggle-island",
+            label = "显示 / 隐藏词岛",
+            defaultShortcut = ActionShortcut(KeyEvent.VK_D, ActionShortcut.CONTROL or ActionShortcut.SHIFT),
+            action = toggle
+        )
+        registerShortcut(
+            id = "raise-island",
+            label = "强制唤醒并置顶词岛",
+            defaultShortcut = ActionShortcut(
+                KeyEvent.VK_D,
+                ActionShortcut.CONTROL or ActionShortcut.ALT
+            ),
+            action = raise
+        )
+    }
+
+    private fun registerShortcut(id: String, label: String, defaultShortcut: ActionShortcut, action: () -> Unit) {
         try {
-            registration = WorkshopApi.manager.keyBindingManager.register(
-                "toggle-island", "显示 / 隐藏词岛",
-                ActionShortcut(KeyEvent.VK_D, ActionShortcut.CONTROL or ActionShortcut.SHIFT),
+            val handle = WorkshopApi.manager.keyBindingManager.register(
+                id, label,
+                defaultShortcut,
                 hasGlobal = true,
                 handler = Runnable {
-                    if (!closed && WorkshopApi.manager.isPermissionGranted(PluginPermission.KEY_BINDINGS)) toggle()
+                    if (!closed && WorkshopApi.manager.isPermissionGranted(PluginPermission.KEY_BINDINGS)) action()
                 }
             )
-            IslandLog.event("shortcut", "registered")
+            registrations += handle
+            IslandLog.event("shortcut", "registered", mapOf("id" to id))
         } catch (error: PluginPermissionDeniedException) {
             IslandLog.failure("shortcut", "permission.revoked", error)
             // Permission can be revoked between the check and registration.
@@ -36,7 +58,7 @@ internal class IslandShortcut(private val toggle: () -> Unit) : AutoCloseable {
 
     override fun close() {
         closed = true
-        registration?.close()
-        registration = null
+        registrations.forEach { it.close() }
+        registrations.clear()
     }
 }

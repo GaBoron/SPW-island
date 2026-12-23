@@ -282,6 +282,10 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
 
+    fun raiseInputPeer() {
+        nativeInput?.raiseTopmost()
+    }
+
     /** Suspend input and desktop capture at the start of a policy collapse, before its last frame. */
     fun suppressInput(value: Boolean) {
         if (inputSuppressed == value) return

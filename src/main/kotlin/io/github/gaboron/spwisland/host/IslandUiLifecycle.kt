@@ -48,6 +48,7 @@ internal class IslandUiLifecycle(
         }
     }
     fun reload() = dispatch { if (!closed.get()) window?.reload() }
+    fun raise() = dispatch { if (!closed.get()) window?.raiseToTop() }
     fun about() = dispatch { if (!closed.get()) window?.about() }
     fun showPrivacyDialog() = dispatch { if (!closed.get()) window?.showPrivacyDialog() }
 

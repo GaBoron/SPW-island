@@ -54,7 +54,57 @@ internal fun checkWindowsOverlay() {
     check(NativeOverlay.clickThrough(peer, true) == 1400)
     check(!NativeOverlay.fullscreen(peer))
     println("Windows overlay state, transparency, healthy peer and disposed peer checks passed")
+    checkForcedTopmostReorder()
     checkObserverLifecycle()
+}
+
+private fun isWindowAbove(upper: HWND, lower: HWND): Boolean {
+    var cursor = User32.INSTANCE.GetWindow(lower, com.sun.jna.platform.win32.WinDef.DWORD(User32.GW_HWNDPREV.toLong()))
+    var steps = 0
+    while (cursor != null && steps < 128) {
+        if (cursor.pointer == upper.pointer) return true
+        cursor = User32.INSTANCE.GetWindow(cursor, com.sun.jna.platform.win32.WinDef.DWORD(User32.GW_HWNDPREV.toLong()))
+        steps++
+    }
+    return false
+}
+
+private fun checkForcedTopmostReorder() {
+    SwingUtilities.invokeAndWait {
+        val overlay = WindowsOverlay()
+        val lower = JWindow().apply {
+            focusableWindowState = false
+            isAutoRequestFocus = false
+            isAlwaysOnTop = true
+            opacity = 0f
+            setBounds(-30000, -30000, 32, 32)
+        }
+        val upper = JWindow().apply {
+            focusableWindowState = false
+            isAutoRequestFocus = false
+            isAlwaysOnTop = true
+            opacity = 0f
+            setBounds(-30000, -30000, 32, 32)
+        }
+        try {
+            lower.isVisible = true
+            val lowerHandle = HWND(Native.getWindowPointer(lower))
+            check(overlay.reinforceTopmost(lower))
+            upper.isVisible = true
+            val upperHandle = HWND(Native.getWindowPointer(upper))
+            check(isWindowAbove(upperHandle, lowerHandle)) { "Expected second topmost peer to start above first" }
+            // Normal periodic reinforcement keeps a healthy topmost peer untouched.
+            check(overlay.reinforceTopmost(lower, force = false))
+            check(isWindowAbove(upperHandle, lowerHandle)) { "Periodic check should not reorder healthy topmost peer" }
+            // Explicit forced raise promotes the island above the competing topmost peer.
+            check(overlay.reinforceTopmost(lower, force = true))
+            check(isWindowAbove(lowerHandle, upperHandle)) { "Forced raise must promote peer above competing topmost peer" }
+        } finally {
+            upper.dispose()
+            lower.dispose()
+        }
+    }
+    println("Forced topmost Z-order promotion above competing topmost window passed")
 }
 
 private fun checkObserverLifecycle() {

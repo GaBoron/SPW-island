@@ -80,7 +80,10 @@ class IslandRuntime(
             settings.setFont(family, weight)
         }
     }, ::report)
-    private val shortcut = IslandShortcut { safely { settings.set("enabled", !settings.read().enabled) } }
+    private val shortcut = IslandShortcut(
+        toggle = { safely { settings.set("enabled", !settings.read().enabled) } },
+        raise = ::raiseIsland
+    )
     private val volume = HostVolumeControl(::report)
     private val playbackQueue = HostPlaybackQueue({ settings.read() }, { external.current == null },
         timeline::playbackModeChanged, ::report)
@@ -173,6 +176,10 @@ class IslandRuntime(
             if (!wasEnabled) TelemetryService.shared.recordLaunch()
             TelemetryService.shared.recordSettings(current)
         }
+    }
+    private fun raiseIsland() = safely("shortcut.raise") {
+        if (!settings.read().enabled) settings.set("enabled", true)
+        ui.raise()
     }
     fun recover() = safely("window.recover") {
         settings.set("auto_hide_on_hover", false); settings.set("click_through", false)

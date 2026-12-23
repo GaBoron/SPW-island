@@ -80,6 +80,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
     private var fullscreen = false
     private var nextScreenCheck = 0L
     private var nextTopmostCheck = 0L
+    private var forceTopmostPending = false
     private var topmostAvailable = true
     private var lastFrame = System.nanoTime()
     private var lastTelemetryDisplaySample = Long.MIN_VALUE
@@ -216,6 +217,12 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         nextScreenCheck = 0
         refreshFrame()
     }
+    fun raiseToTop() {
+        if (closed) return
+        forceTopmostPending = true
+        nextTopmostCheck = 0
+        refreshFrame()
+    }
     fun about() = menu.about()
     fun showPrivacyDialog() {
         if (!closed) privacyDialog.show(store.read().telemetryEnabled)
@@ -316,13 +323,18 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             hoverActive = false
             nextTopmostCheck = 0
             frameInterval = 200_000_000L
-            sampleWindow(snap, when {
+            val hiddenReason = when {
                 !settings.enabled -> "disabled"
                 systemHidden != null -> systemHidden
                 playerHidden -> "host_player_foreground"
                 settings.hidePaused && !snap.playing -> "paused"
                 else -> "fullscreen"
-            })
+            }
+            if (forceTopmostPending) {
+                forceTopmostPending = false
+                IslandLog.event("window", "topmost.force_skipped", mapOf("reason" to hiddenReason))
+            }
+            sampleWindow(snap, hiddenReason)
             if (TelemetryService.shared.needsRenderBackend || TelemetryService.shared.needsRenderGpu) {
                 renderer.reportTelemetryEnvironment()
             }
@@ -336,6 +348,10 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             surface.pauseFrameDiagnostics()
             spectrumCapture?.update(settings, snap.playing, surface.hoverPose, now)
             frameInterval = performance.hiddenPointerIntervalNs
+            if (forceTopmostPending) {
+                forceTopmostPending = false
+                IslandLog.event("window", "topmost.force_skipped", mapOf("reason" to "hover_hidden"))
+            }
             sampleWindow(snap, "hover_hidden", pointerValid = true)
             return
         }
@@ -449,15 +465,21 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             nextTopmostCheck = 0
         }
         spectrumCapture?.update(settings, snap.playing, surface.hoverPose, now)
-        if (showContent && now >= nextTopmostCheck) {
+        val forcedTopmost = forceTopmostPending && showContent
+        if (forcedTopmost) {
+            forceTopmostPending = false
+            nextTopmostCheck = 0
+        }
+        if (showContent && (forcedTopmost || now >= nextTopmostCheck)) {
             val wasAvailable = topmostAvailable
-            try { topmostAvailable = native.reinforceTopmost(window) }
+            try { topmostAvailable = native.reinforceTopmost(window, force = forcedTopmost) }
             catch (error: Exception) {
                 IslandLog.failure("IslandWindow", "topmost.failed", error)
                 topmostAvailable = false
-                if (wasAvailable) report(error)
+                if (wasAvailable || forcedTopmost) report(error)
             }
             if (!wasAvailable && topmostAvailable) IslandLog.event("window", "topmost.recovered")
+            if (forcedTopmost && topmostAvailable) IslandLog.event("window", "topmost.forced")
             nextTopmostCheck = now + if (topmostAvailable) performance.topmostCheckIntervalNs
                 else performance.topmostRetryIntervalNs
         }
@@ -468,6 +490,14 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         }
         renderer.draw()
         if (renderingStopped) return
+        if (forcedTopmost && topmostAvailable) {
+            try { renderer.raiseInputPeer() }
+            catch (error: Exception) {
+                IslandLog.failure("IslandWindow", "topmost.input_failed", error)
+                topmostAvailable = false
+                report(error)
+            }
+        }
         sampleWindow(snap, when {
             systemHidden != null -> systemHidden
             playerHidden -> "host_player_foreground"

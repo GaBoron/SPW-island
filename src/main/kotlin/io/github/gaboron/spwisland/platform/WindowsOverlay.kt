@@ -29,11 +29,12 @@ class WindowsOverlay {
     private var lastTopmostPeer = 0L
     private var peerGeneration = 0L
 
-    fun reinforceTopmost(window: Window): Boolean {
+    fun reinforceTopmost(window: Window, force: Boolean = false): Boolean {
         if (!window.isDisplayable || !window.isVisible) return false
         val hwnd = Native.getWindowID(window)
         val peerChanged = hwnd != lastTopmostPeer
-        NativeOverlay.topmostState(hwnd, peerChanged, state)
+        val shouldReinforce = peerChanged || force
+        NativeOverlay.topmostState(hwnd, shouldReinforce, state)
         val before = state[0]
         if (before == 0) {
             lastTopmostPeer = 0L
@@ -47,7 +48,7 @@ class WindowsOverlay {
         val wasTopmost = before and NativeOverlay.TOPMOST != 0
         val wasVisible = before and NativeOverlay.VISIBLE != 0
         val wasMinimized = before and NativeOverlay.MINIMIZED != 0
-        if (!peerChanged && wasTopmost && wasVisible && !wasMinimized) return true
+        if (!shouldReinforce && wasTopmost && wasVisible && !wasMinimized) return true
 
         val after = state[1]
         val exists = after != 0
@@ -57,6 +58,7 @@ class WindowsOverlay {
         val requested = state[2] != 0
         val errorCode = state[3]
         val result = mapOf("peerGeneration" to peerGeneration, "peerChanged" to peerChanged,
+            "forced" to force,
             "pointerBits" to Long.SIZE_BITS, "insertAfter" to (-1L).toULong().toString(16),
             "wasTopmost" to wasTopmost, "wasVisible" to wasVisible, "wasMinimized" to wasMinimized,
             "requestSucceeded" to requested, "errorCode" to errorCode,
