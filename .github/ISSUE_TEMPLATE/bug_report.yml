@@ -65,20 +65,6 @@ body:
         - GitHub Releases
         - 预览包 / 自行构建
 
-  - type: dropdown
-    id: background_style
-    attributes:
-      label: 背景样式
-      description: 涉及显示、材质或性能问题时请选择
-      options:
-        - 深色
-        - 深色（多彩）
-        - 浅色
-        - 浅色（多彩）
-        - 流光背景
-        - 高斯模糊
-        - 液态玻璃
-
   - type: textarea
     id: reproduction
     attributes:
@@ -106,10 +92,12 @@ body:
     attributes:
       label: 补充信息
       description: |
-        - 歌词 / 音频问题：歌曲格式、歌词来源、播放倍速、是否开启多行歌词
-        - 图形 / 遮挡问题：显卡、多屏 / HDR 设置、是否开启低性能模式、是否使用了 Win+D
-        - 频谱问题：音频输出模式（共享 / 独占 / ASIO）
-      placeholder: 可在此补充环境变量或已尝试的排查操作
+        按问题类型补充相关设置或环境即可，无关项可留空：
+        - 歌词 / 翻译 / 时序：歌曲格式、歌词来源、播放倍速、是否开启多行歌词或强制逐字显示
+        - 显示 / 材质 / 性能：背景样式、外观（胶囊 / 顶部刘海）、是否开启低性能模式、显卡、多屏 / HDR 设置、是否使用了 Win+D
+        - 交互 / 队列 / 快捷键：是否开启鼠标穿透、悬停隐藏、播放页前台隐藏、控制播放队列，以及相关权限状态
+        - 频谱：音频输出模式（共享 / 独占 / ASIO）
+      placeholder: 可在此补充相关设置、环境或已尝试的排查操作
 
   - type: textarea
     id: attachments
