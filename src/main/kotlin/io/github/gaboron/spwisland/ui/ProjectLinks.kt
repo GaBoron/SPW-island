@@ -15,7 +15,11 @@ object ProjectLinks {
     val privacy: URI by lazy {
         URI("${source.toString().trimEnd('/')}/blob/main/docs/privacy.md")
     }
+    val feedback: URI by lazy {
+        URI("${source.toString().trimEnd('/')}/issues/new/choose")
+    }
     fun openSource() = open(source)
+    fun openFeedback() = open(feedback)
     fun openSponsor() = open(sponsor)
     fun openPrivacy() = open(privacy)
 

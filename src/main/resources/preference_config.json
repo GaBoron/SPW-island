@@ -317,6 +317,13 @@
         },
         {
           "type": "button",
+          "title": "提交反馈（GitHub Issues）",
+          "summary": "报告问题或提出功能建议；附诊断包前请先检查内容。",
+          "arrow_type": "link",
+          "on_click": "io.github.gaboron.spwisland.host.IslandPlugin.openFeedback"
+        },
+        {
+          "type": "button",
           "title": "赞助支持（爱发电）",
           "summary": "https://afdian.com/a/gaboron",
           "arrow_type": "link",

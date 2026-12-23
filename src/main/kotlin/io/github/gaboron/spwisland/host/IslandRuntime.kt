@@ -202,6 +202,7 @@ class IslandRuntime(
     }
 
     fun openSource() = openProjectLink(ProjectLinks::openSource)
+    fun openFeedback() = openProjectLink(ProjectLinks::openFeedback)
     fun openSponsor() = openProjectLink(ProjectLinks::openSponsor)
 
     private fun openProjectLink(open: () -> Unit) {

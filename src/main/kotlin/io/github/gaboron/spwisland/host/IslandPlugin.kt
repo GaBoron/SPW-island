@@ -73,6 +73,7 @@ class IslandPlugin(context: PluginContext) : SpwPlugin(context) {
         @JvmStatic @JvmName("chooseFont") fun chooseFont() { runtime?.chooseFont() }
         @JvmStatic @JvmName("resetSettings") fun resetSettings() { runtime?.resetSettings() }
         @JvmStatic @JvmName("openSource") fun openSource() { runtime?.openSource() }
+        @JvmStatic @JvmName("openFeedback") fun openFeedback() { runtime?.openFeedback() }
         @JvmStatic @JvmName("openSponsor") fun openSponsor() { runtime?.openSponsor() }
         @JvmStatic @JvmName("openLogs") fun openLogs() { HostDiagnosticActions.openLogs() }
         @JvmStatic @JvmName("exportDiagnostics") fun exportDiagnostics() { HostDiagnosticActions.export() }

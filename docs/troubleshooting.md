@@ -100,6 +100,6 @@
 
 ## 提交 Issue
 
-到 [Issues](https://github.com/GaBoron/SPW-island/issues) 提供系统、SPW 与插件版本、复现步骤、预期和实际表现。歌词问题附歌曲及歌词来源，图形问题附截图或录屏。
+在 **SPW 插件设置 → 工具与关于 → 提交反馈（GitHub Issues）** 打开反馈页，或直接前往 [Issues](https://github.com/GaBoron/SPW-island/issues/new/choose) 按模板填写系统、SPW 与插件版本、复现步骤、预期和实际表现。歌词问题附歌曲及歌词来源，图形问题附截图或录屏。
 
-在 **SPW 插件设置 → 工具与关于 → 导出诊断包** 生成诊断 ZIP。文件不会自动上传，分享前请检查其中的个人信息。
+在 **SPW 插件设置 → 隐私与诊断 → 导出诊断包** 生成诊断 ZIP。文件不会自动上传，分享前请检查其中的个人信息。
