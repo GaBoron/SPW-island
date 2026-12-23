@@ -59,6 +59,7 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
         telemetryPrompted = config.get("telemetry_prompted", false),
         notch = config.get("shape", "pill") == "notch",
         cornerRoundness = number("corner_roundness", 95, 0, 100),
+        coverColor = config.get("cover_color", false),
         backgroundStyle = IslandBackgroundStyle.fromStorage(config.get("background_style", "classic")),
         backgroundProgress = backgroundProgressMode(),
         fixedWidth = config.get("fixed_width", false),

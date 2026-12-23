@@ -84,33 +84,35 @@ internal data class IslandPalette(val theme: IslandTheme, val lyric: Color, val 
             val flow = theme == IslandTheme.FLOW
             val cover = coverRgb?.let { Color(it) }
             val hsb = cover?.let { Color.RGBtoHSB(it.red, it.green, it.blue, null) }
-            val coverHsb = if (settings.backgroundStyle.usesCoverColor && hsb != null && hsb[1] >= MIN_COVER_SATURATION) hsb else null
+            val chromaticHsb = hsb?.takeIf { it[1] >= MIN_COVER_SATURATION }
+            val backgroundHsb = if (settings.backgroundStyle.tintBackground) chromaticHsb else null
+            val foregroundHsb = if (settings.coverColor) chromaticHsb else null
             val background = when {
                 flow -> if (hsb == null) FLOW_BACKGROUND else Color.getHSBColor(hsb[0], hsb[1].coerceAtMost(.65f), .24f)
-                coverHsb == null -> theme.background
-                theme.light -> Color.getHSBColor(coverHsb[0], coverHsb[1] * .09f, .99f)
-                else -> Color.getHSBColor(coverHsb[0], coverHsb[1].coerceAtMost(MAX_BACKGROUND_SATURATION), BACKGROUND_BRIGHTNESS)
+                backgroundHsb == null -> theme.background
+                theme.light -> Color.getHSBColor(backgroundHsb[0], backgroundHsb[1] * .09f, .99f)
+                else -> Color.getHSBColor(backgroundHsb[0], backgroundHsb[1].coerceAtMost(MAX_BACKGROUND_SATURATION), BACKGROUND_BRIGHTNESS)
             }
             val lyric = when {
-                coverHsb == null -> theme.foreground
-                theme.light -> Color.getHSBColor(coverHsb[0], coverHsb[1].coerceAtMost(.8f), .21f)
-                else -> brightCoverColor(coverHsb[0], coverHsb[1], background)
+                foregroundHsb == null -> theme.foreground
+                theme.light -> Color.getHSBColor(foregroundHsb[0], foregroundHsb[1].coerceAtMost(.8f), .21f)
+                else -> brightCoverColor(foregroundHsb[0], foregroundHsb[1], background)
             }
             val spectrum = when {
-                coverHsb == null -> theme.foreground
-                theme.light -> Color.getHSBColor(coverHsb[0], coverHsb[1].coerceAtMost(.85f), .35f)
-                else -> Color.getHSBColor(coverHsb[0], coverHsb[1].coerceAtMost(.55f), 1f)
+                foregroundHsb == null -> theme.foreground
+                theme.light -> Color.getHSBColor(foregroundHsb[0], foregroundHsb[1].coerceAtMost(.85f), .35f)
+                else -> Color.getHSBColor(foregroundHsb[0], foregroundHsb[1].coerceAtMost(.55f), 1f)
             }
             val accent = when {
-                coverHsb == null -> theme.foreground
-                theme.light -> lightAccentColor(coverHsb[0], coverHsb[1], background)
-                else -> brightCoverColor(coverHsb[0], coverHsb[1], background)
+                foregroundHsb == null -> theme.foreground
+                theme.light -> lightAccentColor(foregroundHsb[0], foregroundHsb[1], background)
+                else -> brightCoverColor(foregroundHsb[0], foregroundHsb[1], background)
             }
             // Test the least distinct lyric shade over the worst-case desktop for this palette.
             val outline = when {
                 flow -> true
                 theme.light -> contrast(theme.dim, composite(background, settings.opacity, 0)) < MIN_TRANSPARENT_CONTRAST
-                coverHsb != null -> {
+                foregroundHsb != null && backgroundHsb != null -> {
                     val visible = composite(background, settings.opacity, 255)
                     minOf(contrast(lyric, visible), contrast(theme.dim, visible),
                         contrast(theme.translation, visible)) < MIN_TRANSPARENT_CONTRAST

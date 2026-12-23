@@ -11,14 +11,14 @@ enum class BackgroundProgressMode { OFF, FILL, TOP_LINE }
 
 enum class IslandBackgroundStyle(
     val storageName: String,
-    val usesCoverColor: Boolean = false,
+    val tintBackground: Boolean = false,
     val isClassic: Boolean = false
 ) {
     CLASSIC("classic", isClassic = true),
-    CLASSIC_COLOR("classic_color", usesCoverColor = true, isClassic = true),
+    CLASSIC_COLOR("classic_color", tintBackground = true, isClassic = true),
     CLASSIC_LIGHT("classic_light", isClassic = true),
-    CLASSIC_LIGHT_COLOR("classic_light_color", usesCoverColor = true, isClassic = true),
-    ARTWORK_FLOW("artwork_flow", usesCoverColor = true),
+    CLASSIC_LIGHT_COLOR("classic_light_color", tintBackground = true, isClassic = true),
+    ARTWORK_FLOW("artwork_flow"),
     GAUSSIAN_BLUR("gaussian_blur"),
     LIQUID_GLASS("liquid_glass");
 
@@ -46,6 +46,7 @@ data class IslandSettings(
     val telemetryPrompted: Boolean = false,
     val notch: Boolean = false,
     val cornerRoundness: Int = 95,
+    val coverColor: Boolean = false,
     val backgroundStyle: IslandBackgroundStyle = IslandBackgroundStyle.CLASSIC,
     val backgroundProgress: BackgroundProgressMode = BackgroundProgressMode.OFF,
     val fixedWidth: Boolean = false,

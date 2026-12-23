@@ -22,6 +22,7 @@ object IslandSettingsDefaults {
         "telemetry_prompted" to defaults.telemetryPrompted,
         "shape" to "pill",
         "corner_roundness" to defaults.cornerRoundness,
+        "cover_color" to defaults.coverColor,
         "background_style" to defaults.backgroundStyle.storageName,
         "background_progress" to "off",
         "fixed_width" to defaults.fixedWidth,
