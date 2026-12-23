@@ -68,8 +68,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
     private val privacyDialog = TelemetryConsentDialog(
         owner = null,
         onDecision = { enable ->
-            store.set("telemetry_prompted", true)
-            store.set("telemetry_enabled", enable)
+            TelemetryConsentPolicy.applyDialogDecision(store, enable)
         },
         onOpenFullPolicy = ProjectLinks::openPrivacy,
         report = report

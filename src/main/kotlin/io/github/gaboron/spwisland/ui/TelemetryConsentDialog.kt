@@ -47,7 +47,7 @@ import javax.swing.WindowConstants
  */
 internal class TelemetryConsentDialog(
     private val owner: Window?,
-    private val onDecision: (enableTelemetry: Boolean) -> Unit,
+    private val onDecision: (enableTelemetry: Boolean?) -> Unit,
     private val onOpenFullPolicy: () -> Unit,
     private val report: (Throwable) -> Unit
 ) : AutoCloseable {
@@ -76,14 +76,14 @@ internal class TelemetryConsentDialog(
                 preferredSize = Dimension(600, 660)
                 addWindowListener(object : WindowAdapter() {
                     override fun windowClosing(event: WindowEvent) {
-                        finish(currentEnabled)
+                        finish(null)
                     }
                     override fun windowClosed(event: WindowEvent) {
                         if (dialog === event.component) dialog = null
                     }
                 })
                 rootPane.registerKeyboardAction(
-                    { finish(currentEnabled) },
+                    { finish(null) },
                     KeyStroke.getKeyStroke("ESCAPE"),
                     JComponent.WHEN_IN_FOCUSED_WINDOW
                 )
@@ -116,7 +116,7 @@ internal class TelemetryConsentDialog(
         }
     }
 
-    private fun finish(enableTelemetry: Boolean) {
+    private fun finish(enableTelemetry: Boolean?) {
         if (!decided) {
             decided = true
             IslandLog.attempt("privacy", "save_decision_failed") { onDecision(enableTelemetry) }

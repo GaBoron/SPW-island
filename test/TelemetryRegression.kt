@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.telemetry
 
+import io.github.gaboron.spwisland.core.IslandAnchor
 import io.github.gaboron.spwisland.core.IslandSettings
 import io.github.gaboron.spwisland.core.PerformanceProfile
+import io.github.gaboron.spwisland.core.SettingsStore
 import io.github.gaboron.spwisland.ui.TelemetryConsentPolicy
 import java.nio.file.Files
 import java.nio.file.Path
@@ -346,6 +348,59 @@ private fun checkConsentPolicy() {
     check(!TelemetryConsentPolicy.shouldPromptOnStartup(IslandSettings(telemetryEnabled = true)))
     check(!TelemetryConsentPolicy.shouldPromptOnStartup(IslandSettings(telemetryEnabled = true, telemetryPrompted = true)))
     check(TelemetryConsentPolicy.SECTIONS.isNotEmpty())
+
+    // First-run dismissal marks prompted while preserving default OFF without writing telemetry_enabled.
+    val firstRun = FakeSettingsStore(IslandSettings(telemetryEnabled = false, telemetryPrompted = false))
+    TelemetryConsentPolicy.applyDialogDecision(firstRun, null)
+    check(firstRun.read().telemetryPrompted)
+    check(!firstRun.read().telemetryEnabled)
+    check(firstRun.writes == listOf("telemetry_prompted" to true))
+
+    // External opt-out while dialog is open must not be overwritten on dismiss.
+    val revokedWhileOpen = FakeSettingsStore(IslandSettings(telemetryEnabled = true, telemetryPrompted = true))
+    revokedWhileOpen.set("telemetry_enabled", false)
+    revokedWhileOpen.writes.clear()
+    TelemetryConsentPolicy.applyDialogDecision(revokedWhileOpen, null)
+    check(!revokedWhileOpen.read().telemetryEnabled)
+    check(revokedWhileOpen.writes.isEmpty())
+
+    // External opt-in while dialog is open must not be overwritten on dismiss.
+    val enabledWhileOpen = FakeSettingsStore(IslandSettings(telemetryEnabled = false, telemetryPrompted = true))
+    enabledWhileOpen.set("telemetry_enabled", true)
+    enabledWhileOpen.writes.clear()
+    TelemetryConsentPolicy.applyDialogDecision(enabledWhileOpen, null)
+    check(enabledWhileOpen.read().telemetryEnabled)
+    check(enabledWhileOpen.writes.isEmpty())
+
+    // Explicit accept and decline update telemetry_enabled and record prompted state.
+    val accepted = FakeSettingsStore(IslandSettings(telemetryEnabled = false, telemetryPrompted = false))
+    TelemetryConsentPolicy.applyDialogDecision(accepted, true)
+    check(accepted.read().telemetryPrompted)
+    check(accepted.read().telemetryEnabled)
+
+    val declined = FakeSettingsStore(IslandSettings(telemetryEnabled = true, telemetryPrompted = true))
+    TelemetryConsentPolicy.applyDialogDecision(declined, false)
+    check(declined.read().telemetryPrompted)
+    check(!declined.read().telemetryEnabled)
+}
+
+private class FakeSettingsStore(private var value: IslandSettings) : SettingsStore {
+    val writes = mutableListOf<Pair<String, Any>>()
+
+    override fun read(): IslandSettings = value
+
+    override fun set(key: String, value: Any) {
+        writes.add(key to value)
+        this.value = when (key) {
+            "telemetry_prompted" -> this.value.copy(telemetryPrompted = value as Boolean)
+            "telemetry_enabled" -> this.value.copy(telemetryEnabled = value as Boolean)
+            else -> error("Unexpected setting key: $key")
+        }
+    }
+
+    override fun savePosition(screen: String, x: Int, y: Int, anchor: IslandAnchor) = error("unused")
+    override fun resetPosition() = error("unused")
+    override fun resetAll() = error("unused")
 }
 
 private fun deleteTree(path: Path) {

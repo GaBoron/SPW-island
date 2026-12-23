@@ -2,6 +2,7 @@
 package io.github.gaboron.spwisland.ui
 
 import io.github.gaboron.spwisland.core.IslandSettings
+import io.github.gaboron.spwisland.core.SettingsStore
 
 internal data class PrivacySection(val title: String, val body: String)
 
@@ -47,4 +48,17 @@ internal object TelemetryConsentPolicy {
 
     fun shouldPromptOnStartup(settings: IslandSettings): Boolean =
         !settings.telemetryPrompted && !settings.telemetryEnabled
+
+    /**
+     * Persist dialog result without overwriting `telemetry_enabled` when dismissed via close/Esc.
+     * Explicit accept/decline writes both `telemetry_prompted` and the chosen consent flag.
+     */
+    fun applyDialogDecision(store: SettingsStore, enableTelemetry: Boolean?) {
+        if (!store.read().telemetryPrompted) {
+            store.set("telemetry_prompted", true)
+        }
+        if (enableTelemetry != null) {
+            store.set("telemetry_enabled", enableTelemetry)
+        }
+    }
 }
