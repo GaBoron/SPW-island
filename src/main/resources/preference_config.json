@@ -296,6 +296,13 @@
           "summary": "导出日志和运行环境，不会自动上传；分享前请检查个人信息。",
           "arrow_type": "none",
           "on_click": "io.github.gaboron.spwisland.host.IslandPlugin.exportDiagnostics"
+        },
+        {
+          "type": "button",
+          "title": "提交反馈（GitHub Issues）",
+          "summary": "报告问题或提出功能建议；附诊断包前请先检查内容。",
+          "arrow_type": "link",
+          "on_click": "io.github.gaboron.spwisland.host.IslandPlugin.openFeedback"
         }
       ]
     },
@@ -314,13 +321,6 @@
           "title": "项目源代码（GitHub）",
           "arrow_type": "link",
           "on_click": "io.github.gaboron.spwisland.host.IslandPlugin.openSource"
-        },
-        {
-          "type": "button",
-          "title": "提交反馈（GitHub Issues）",
-          "summary": "报告问题或提出功能建议；附诊断包前请先检查内容。",
-          "arrow_type": "link",
-          "on_click": "io.github.gaboron.spwisland.host.IslandPlugin.openFeedback"
         },
         {
           "type": "button",
