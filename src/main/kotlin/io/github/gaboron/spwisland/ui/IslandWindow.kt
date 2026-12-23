@@ -323,11 +323,8 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
                 settings.hidePaused && !snap.playing -> "paused"
                 else -> "fullscreen"
             })
-            if (TelemetryService.shared.needsRenderBackend) {
-                val backend = renderer.diagnosticState()["actualBackend"] as? String
-                if (!backend.isNullOrBlank()) {
-                    TelemetryService.shared.recordEnvironment(renderBackendRaw = backend)
-                }
+            if (TelemetryService.shared.needsRenderBackend || TelemetryService.shared.needsRenderGpu) {
+                renderer.reportTelemetryEnvironment()
             }
             return
         }

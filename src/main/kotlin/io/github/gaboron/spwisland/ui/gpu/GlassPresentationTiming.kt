@@ -3,6 +3,7 @@ package io.github.gaboron.spwisland.ui.gpu
 
 import io.github.gaboron.spwisland.core.PerformanceProfile
 import io.github.gaboron.spwisland.diagnostics.DiagnosticLatency
+import io.github.gaboron.spwisland.telemetry.TelemetryGpuSource
 import io.github.gaboron.spwisland.telemetry.TelemetryService
 import org.jetbrains.skiko.ExperimentalSkikoApi
 import org.jetbrains.skiko.GraphicsApi
@@ -17,9 +18,16 @@ internal class GlassPresentationTiming : SkiaLayerAnalytics, SkiaLayerAnalytics.
     private val interval = DiagnosticLatency("capture.fresh_present_interval")
     private var previousNs: Long? = null
     var sourceNs: Long? = null
+    @Volatile var deviceName: String? = null
+        private set
 
     override fun device(skikoVersion: String, os: OS, api: GraphicsApi, deviceName: String?) = also {
-        TelemetryService.shared.recordEnvironment(gpuRaw = deviceName, renderBackendRaw = api.name)
+        this.deviceName = deviceName?.takeIf { it.isNotBlank() }
+        TelemetryService.shared.recordEnvironment(
+            gpuRaw = this.deviceName,
+            renderBackendRaw = api.name,
+            gpuSource = TelemetryGpuSource.RENDERER
+        )
     }
 
     override fun afterFrameRender() {

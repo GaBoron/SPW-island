@@ -3,6 +3,7 @@ package io.github.gaboron.spwisland.ui.gpu
 
 import io.github.gaboron.spwisland.diagnostics.IslandLog
 import io.github.gaboron.spwisland.telemetry.TelemetryError
+import io.github.gaboron.spwisland.telemetry.TelemetryGpuSource
 import io.github.gaboron.spwisland.telemetry.TelemetryService
 
 import io.github.gaboron.spwisland.platform.AwtGraphicsDiagnostics
@@ -46,6 +47,8 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
     private val blur = WindowsGaussianBlur(owner)
     private var inputSuppressed = false
     private var textureImport: WindowsGpuTextureImport? = null
+    private var cachedRenderGpu: String? = null
+    private var renderGpuProbed = false
     private val requiredRenderApi = GraphicsApi.DIRECT3D
     @Volatile var frames = 0L
         private set
@@ -133,14 +136,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
             IslandLog.attempt("rendering", "layer_sample.failed", ::diagnosticState)
                 .onSuccess {
                     IslandLog.event("rendering", "gpu_layer.created", it)
-                    val info = created.renderInfo
-                    val adapterLine = info.lineSequence()
-                        .firstOrNull { line -> line.contains("adapter", ignoreCase = true) || line.contains("device", ignoreCase = true) }
-                        ?.substringAfter(':')?.trim()
-                    TelemetryService.shared.recordEnvironment(
-                        gpuRaw = adapterLine,
-                        renderBackendRaw = created.renderApi.name
-                    )
+                    reportTelemetryEnvironment()
                 }
             // Adding the native peer may silently select a different backend.
             checkRenderApi(created)
@@ -173,14 +169,9 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
         try {
             // Catch runtime backend changes even when no render delegate is invoked.
             checkRenderApi(current)
-            if (TelemetryService.shared.needsRenderBackend) {
-                val adapterLine = current.renderInfo.lineSequence()
-                    .firstOrNull { line -> line.contains("adapter", ignoreCase = true) || line.contains("device", ignoreCase = true) }
-                    ?.substringAfter(':')?.trim()
-                TelemetryService.shared.recordEnvironment(
-                    gpuRaw = adapterLine,
-                    renderBackendRaw = current.renderApi.name
-                )
+            val telemetry = TelemetryService.shared
+            if (telemetry.needsRenderBackend || (telemetry.needsRenderGpu && resolveRenderGpu(current) != null)) {
+                reportTelemetryEnvironment()
             }
             resize()
             if (owner.isDisplayable && current.isDisplayable) {
@@ -255,7 +246,41 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
         presentation?.close()
         presentation = null
         textureImport = null
+        cachedRenderGpu = null
+        renderGpuProbed = false
     }
+
+    fun reportTelemetryEnvironment() {
+        val current = layer ?: return
+        TelemetryService.shared.recordEnvironment(
+            gpuRaw = resolveRenderGpu(current),
+            renderBackendRaw = current.renderApi.name,
+            gpuSource = TelemetryGpuSource.RENDERER
+        )
+    }
+
+    private fun resolveRenderGpu(current: SkiaLayer): String? {
+        presentation?.deviceName?.let { return it }
+        if (!renderGpuProbed) {
+            val adapter = extractAdapterName(current.renderInfo)
+            if (adapter != null) {
+                cachedRenderGpu = adapter
+                renderGpuProbed = true
+            } else if (frames > 0L) {
+                renderGpuProbed = true
+            }
+        }
+        return cachedRenderGpu
+    }
+
+    private fun extractAdapterName(renderInfo: String?): String? =
+        renderInfo?.lineSequence()
+            ?.firstOrNull { line ->
+                line.contains("adapter", ignoreCase = true) || line.contains("device", ignoreCase = true)
+            }
+            ?.substringAfter(':', "")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
 
     /** Suspend input and desktop capture at the start of a policy collapse, before its last frame. */
     fun suppressInput(value: Boolean) {

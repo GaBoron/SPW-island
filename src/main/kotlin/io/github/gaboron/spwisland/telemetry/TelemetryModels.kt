@@ -37,11 +37,19 @@ internal enum class TelemetryFallback(val key: String) {
     CONTRAST_OUTLINE("contrast_outline")
 }
 
+/** Source priority for `TelemetryEnvironment.gpu`: active rendering adapter wins over display probe. */
+internal enum class TelemetryGpuSource {
+    UNKNOWN,
+    DISPLAY_PROBE,
+    RENDERER
+}
+
 internal data class TelemetryEnvironment(
     val pluginVersion: String = "unknown",
     val spwVersion: String = "unknown",
     val channel: String = "other",
     val os: String = "other",
+    /** Normalized adapter used for rendering; display-output probe is used only as a fallback. */
     val gpu: String = "unknown",
     val refreshHz: Int = 60,
     val dpiPercent: Int = 100,

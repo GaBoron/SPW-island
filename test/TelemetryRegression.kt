@@ -5,6 +5,7 @@ import io.github.gaboron.spwisland.core.IslandAnchor
 import io.github.gaboron.spwisland.core.IslandSettings
 import io.github.gaboron.spwisland.core.PerformanceProfile
 import io.github.gaboron.spwisland.core.SettingsStore
+import io.github.gaboron.spwisland.platform.ProbedDisplayEnv
 import io.github.gaboron.spwisland.ui.TelemetryConsentPolicy
 import java.nio.file.Files
 import java.nio.file.Path
@@ -23,6 +24,7 @@ internal fun checkTelemetry() {
     checkRolloverFaultAndBackoff()
     checkQueueBounds()
     checkLowPerformanceProfile()
+    checkHybridGpuPrecedence()
     checkConsentPolicy()
 }
 
@@ -340,6 +342,130 @@ private fun checkLowPerformanceProfile() {
     check(PerformanceProfile.STANDARD.collectTelemetryFrameHistograms)
     check(!PerformanceProfile.LOW.collectTelemetryFrameHistograms)
     check(PerformanceProfile.LOW.telemetryFlushIntervalMs > PerformanceProfile.STANDARD.telemetryFlushIntervalMs)
+}
+
+private fun checkHybridGpuPrecedence() {
+    // 1) Renderer confirms dGPU BEFORE background display probe finishes reporting iGPU.
+    val rendererFirstDir = Files.createTempDirectory("spw-island-telemetry-gpu-renderer-first")
+    val probeEntered = CountDownLatch(1)
+    val allowProbe = CountDownLatch(1)
+    try {
+        val store = TelemetryStore(rendererFirstDir)
+        val service = TelemetryService(
+            store = store,
+            endpointRaw = "",
+            displayProbe = {
+                probeEntered.countDown()
+                check(allowProbe.await(10L, TimeUnit.SECONDS))
+                ProbedDisplayEnv(
+                    gpu = "Intel(R) Iris(R) Xe Graphics LUID=0x00001234",
+                    refreshHz = 165,
+                    dpiPercent = 125,
+                    hdr = true
+                )
+            }
+        )
+        service.configure(true, PerformanceProfile.STANDARD)
+        check(probeEntered.await(10L, TimeUnit.SECONDS))
+        service.recordEnvironment(
+            gpuRaw = "NVIDIA(R) GeForce(TM) RTX 4070 Laptop GPU PCI\\VEN_10DE&DEV_2820",
+            renderBackendRaw = "DIRECT3D",
+            gpuSource = TelemetryGpuSource.RENDERER
+        )
+        check(!service.needsRenderGpu)
+        check(!service.needsRenderBackend)
+        allowProbe.countDown()
+        service.performMaintenance(forceCheckpoint = true)
+        val saved = store.loadCurrent() ?: error("Expected saved report for renderer-first hybrid GPU")
+        check(saved.env.gpu == "NVIDIA GeForce RTX 4070 Laptop GPU") { "Unexpected GPU: ${saved.env.gpu}" }
+        check(saved.env.renderBackend == "d3d")
+        // Display probe metadata still updates even when its GPU is ignored.
+        check(saved.env.refreshHz == 165)
+        check(saved.env.dpiPercent == 125)
+        check(saved.env.hdr)
+
+        // Late display-output probe record must not overwrite confirmed rendering GPU.
+        service.recordEnvironment(
+            gpuRaw = "Intel(R) Iris(R) Xe Graphics",
+            gpuSource = TelemetryGpuSource.DISPLAY_PROBE
+        )
+        service.performMaintenance(forceCheckpoint = true)
+        check(store.loadCurrent()?.env?.gpu == "NVIDIA GeForce RTX 4070 Laptop GPU")
+        service.disableAndPurge()
+        service.awaitIdle()
+    } finally {
+        allowProbe.countDown()
+        deleteTree(rendererFirstDir)
+    }
+
+    // 2) Background display probe completes FIRST with iGPU, then renderer confirms dGPU.
+    val probeFirstDir = Files.createTempDirectory("spw-island-telemetry-gpu-probe-first")
+    try {
+        val store = TelemetryStore(probeFirstDir)
+        val service = TelemetryService(
+            store = store,
+            endpointRaw = "",
+            displayProbe = {
+                ProbedDisplayEnv(
+                    gpu = "Intel(R) Iris(R) Xe Graphics PCI\\VEN_8086&DEV_A7A0",
+                    refreshHz = 144,
+                    dpiPercent = 150,
+                    hdr = false
+                )
+            }
+        )
+        service.configure(true, PerformanceProfile.STANDARD)
+        service.performMaintenance(forceCheckpoint = true)
+        check(service.needsRenderGpu)
+        check(store.loadCurrent()?.env?.gpu == "Intel Iris Xe Graphics")
+
+        service.recordEnvironment(
+            gpuRaw = "NVIDIA GeForce RTX 4070 Laptop GPU (WDDM 3.2)",
+            renderBackendRaw = "DIRECT3D",
+            gpuSource = TelemetryGpuSource.RENDERER
+        )
+        check(!service.needsRenderGpu)
+        service.performMaintenance(forceCheckpoint = true)
+        val updated = store.loadCurrent() ?: error("Expected saved report for probe-first hybrid GPU")
+        check(updated.env.gpu == "NVIDIA GeForce RTX 4070 Laptop GPU") { "Unexpected GPU: ${updated.env.gpu}" }
+        check(updated.env.renderBackend == "d3d")
+        check(updated.env.refreshHz == 144)
+        check(updated.env.dpiPercent == 150)
+        service.disableAndPurge()
+        service.awaitIdle()
+    } finally {
+        deleteTree(probeFirstDir)
+    }
+
+    // 3) Invalid/empty renderer GPU does not block display-probe fallback, and missing both reports unknown.
+    val fallbackDir = Files.createTempDirectory("spw-island-telemetry-gpu-fallback")
+    try {
+        val store = TelemetryStore(fallbackDir)
+        var probeGpu: String? = null
+        val service = TelemetryService(
+            store = store,
+            endpointRaw = "",
+            displayProbe = { ProbedDisplayEnv(gpu = probeGpu) }
+        )
+        service.configure(true, PerformanceProfile.STANDARD)
+        service.recordEnvironment(gpuRaw = "   ", gpuSource = TelemetryGpuSource.RENDERER)
+        service.recordEnvironment(gpuRaw = "C:\\secret\\path", gpuSource = TelemetryGpuSource.RENDERER)
+        check(service.needsRenderGpu)
+        service.performMaintenance(forceCheckpoint = true)
+        check(store.loadCurrent()?.env?.gpu == "unknown")
+
+        service.recordEnvironment(
+            gpuRaw = "AMD Radeon(TM) RX 7800 XT 16GB",
+            gpuSource = TelemetryGpuSource.DISPLAY_PROBE
+        )
+        check(service.needsRenderGpu)
+        service.performMaintenance(forceCheckpoint = true)
+        check(store.loadCurrent()?.env?.gpu == "AMD Radeon RX 7800 XT")
+        service.disableAndPurge()
+        service.awaitIdle()
+    } finally {
+        deleteTree(fallbackDir)
+    }
 }
 
 private fun checkConsentPolicy() {

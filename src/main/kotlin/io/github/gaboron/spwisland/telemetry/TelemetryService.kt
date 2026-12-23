@@ -4,6 +4,7 @@ package io.github.gaboron.spwisland.telemetry
 import io.github.gaboron.spwisland.core.IslandBackgroundStyle
 import io.github.gaboron.spwisland.core.IslandSettings
 import io.github.gaboron.spwisland.core.PerformanceProfile
+import io.github.gaboron.spwisland.platform.ProbedDisplayEnv
 import io.github.gaboron.spwisland.platform.WindowsEnvironmentProbe
 import java.time.Instant
 import java.time.ZoneOffset
@@ -26,7 +27,8 @@ internal class TelemetryService(
     private val store: TelemetryStore = TelemetryStore(),
     endpointRaw: String = loadConfiguredEndpoint(),
     private val transportFactory: (String) -> TelemetryTransport = ::HttpTelemetryTransport,
-    private val clockEpochMs: () -> Long = System::currentTimeMillis
+    private val clockEpochMs: () -> Long = System::currentTimeMillis,
+    private val displayProbe: () -> ProbedDisplayEnv = { WindowsEnvironmentProbe.probeDisplay() }
 ) {
     private val endpoint = TelemetryNormalizer.sanitizeEndpoint(endpointRaw)
     @Volatile private var transport: TelemetryTransport? = null
@@ -46,6 +48,8 @@ internal class TelemetryService(
     private var activeDayUtc: String = utcDayOf(clockEpochMs())
     private var seq: Int = 1
     private var env = TelemetryEnvironment()
+    @Volatile private var gpuSource = TelemetryGpuSource.UNKNOWN
+    @Volatile private var renderBackendUnknown = true
     private val launches = AtomicInteger(0)
     private val uptimeRemainderMs = AtomicLong(0L)
     private val uptimeSec = AtomicLong(0L)
@@ -76,7 +80,8 @@ internal class TelemetryService(
     val isEnabled: Boolean get() = enabled.get()
     val hasEndpoint: Boolean get() = endpoint.isNotEmpty()
     val currentInstallId: String? get() = synchronized(lock) { identity?.id }
-    val needsRenderBackend: Boolean get() = enabled.get() && synchronized(lock) { env.renderBackend == "unknown" }
+    val needsRenderBackend: Boolean get() = enabled.get() && renderBackendUnknown
+    val needsRenderGpu: Boolean get() = enabled.get() && gpuSource != TelemetryGpuSource.RENDERER
 
     /** Start or reconfigure telemetry on plugin start or settings reload. Never blocks caller on I/O. */
     fun configure(
@@ -176,26 +181,43 @@ internal class TelemetryService(
         dpiPercent: Int? = null,
         hdr: Boolean? = null,
         renderBackendRaw: String? = null,
-        capturePathRaw: String? = null
+        capturePathRaw: String? = null,
+        gpuSource: TelemetryGpuSource = TelemetryGpuSource.RENDERER
     ) {
         if (!enabled.get()) return
         synchronized(lock) {
             if (!enabled.get()) return
-            if (gpuRaw == null && renderBackendRaw == null &&
-                (refreshHz == null || refreshHz == env.refreshHz) &&
-                (dpiPercent == null || dpiPercent == env.dpiPercent) &&
+            val nextGpu = resolveGpuUpdateLocked(gpuRaw, gpuSource)
+            val nextBackend = renderBackendRaw?.let(TelemetryNormalizer::normalizeRenderBackend)
+                ?.takeIf { it != "unknown" }
+            val nextHz = refreshHz?.takeIf { it in 24..1000 }
+            val nextDpi = dpiPercent?.takeIf { it in 50..600 }
+            val nextCapture = capturePathRaw?.let(TelemetryNormalizer::normalizeCapturePath)
+            if (nextGpu == null &&
+                nextBackend == null &&
+                (nextHz == null || nextHz == env.refreshHz) &&
+                (nextDpi == null || nextDpi == env.dpiPercent) &&
                 (hdr == null || hdr == env.hdr) &&
-                (capturePathRaw == null || capturePathRaw == env.capturePath)) return
+                (nextCapture == null || nextCapture == env.capturePath)
+            ) return
             env = env.copy(
-                gpu = gpuRaw?.let(TelemetryNormalizer::normalizeGpu)?.takeIf { it != "unknown" } ?: env.gpu,
-                refreshHz = refreshHz?.takeIf { it in 24..1000 } ?: env.refreshHz,
-                dpiPercent = dpiPercent?.takeIf { it in 50..600 } ?: env.dpiPercent,
+                gpu = nextGpu ?: env.gpu,
+                refreshHz = nextHz ?: env.refreshHz,
+                dpiPercent = nextDpi ?: env.dpiPercent,
                 hdr = hdr ?: env.hdr,
-                renderBackend = renderBackendRaw?.let(TelemetryNormalizer::normalizeRenderBackend)
-                    ?.takeIf { it != "unknown" } ?: env.renderBackend,
-                capturePath = capturePathRaw?.let(TelemetryNormalizer::normalizeCapturePath) ?: env.capturePath
+                renderBackend = nextBackend ?: env.renderBackend,
+                capturePath = nextCapture ?: env.capturePath
             )
+            if (nextGpu != null) this.gpuSource = gpuSource
+            if (nextBackend != null) renderBackendUnknown = false
         }
+    }
+
+    /** Only let a display-output probe fill `env.gpu` when no rendering adapter has been confirmed. */
+    private fun resolveGpuUpdateLocked(raw: String?, source: TelemetryGpuSource): String? {
+        if (source == TelemetryGpuSource.UNKNOWN || raw == null) return null
+        if (source == TelemetryGpuSource.DISPLAY_PROBE && gpuSource == TelemetryGpuSource.RENDERER) return null
+        return TelemetryNormalizer.normalizeGpu(raw).takeIf { it != "unknown" }
     }
 
     /** Zero-allocation hot-path frame recording; skips active sampling under LOW performance profile. */
@@ -455,23 +477,25 @@ internal class TelemetryService(
         val loadedId = store.loadOrCreateIdentity(today)
         val saved = store.loadCurrent()
         val faultSent = store.wasFaultSent(today)
-        val probed = runCatching { WindowsEnvironmentProbe.probeDisplay() }.getOrNull()
+        val probed = runCatching { displayProbe() }.getOrNull()
         val osBuild = runCatching { WindowsEnvironmentProbe.readWindowsBuild() }.getOrNull()
         synchronized(lock) {
             if (!active(session)) return
             identity = loadedId
             faultSentDay = today.takeIf { faultSent }
+            val probedGpu = resolveGpuUpdateLocked(probed?.gpu, TelemetryGpuSource.DISPLAY_PROBE)
             env = env.copy(
                 os = TelemetryNormalizer.normalizeOs(
                     System.getProperty("os.name"),
                     System.getProperty("os.version"),
                     osBuild
                 ),
-                gpu = probed?.gpu?.let(TelemetryNormalizer::normalizeGpu)?.takeIf { it != "unknown" } ?: env.gpu,
+                gpu = probedGpu ?: env.gpu,
                 refreshHz = probed?.refreshHz?.takeIf { it in 24..1000 } ?: env.refreshHz,
                 dpiPercent = probed?.dpiPercent?.takeIf { it in 50..600 } ?: env.dpiPercent,
                 hdr = probed?.hdr ?: env.hdr
             )
+            if (probedGpu != null) gpuSource = TelemetryGpuSource.DISPLAY_PROBE
             if (saved != null && saved.installId == loadedId.id && saved.dayUtc == activeDayUtc) {
                 seq = (saved.seq + 1).coerceAtMost(1000)
                 launches.addAndGet(saved.launches)
