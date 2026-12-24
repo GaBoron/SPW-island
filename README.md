@@ -6,23 +6,7 @@
 
 <p align="center">让 Salt Player 的歌词成为桌面的一部分。<br>逐字高亮、流畅动效、液态玻璃与便捷的播放控制。</p>
 
-<p align="center">
-  <a href="https://github.com/GaBoron/SPW-island/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/GaBoron/SPW-island?style=flat-square&logo=github&label=Release"></a>
-  <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3821553308"><img alt="Steam 创意工坊" src="https://img.shields.io/badge/Steam-创意工坊-1B2838?style=flat-square&logo=steam&logoColor=white"></a>
-  <a href="docs/compatibility.md"><img alt="Windows 10 / 11" src="https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&logo=windows&logoColor=white"></a>
-  <a href="docs/installation.md"><img alt="SPW 1.19.0+" src="https://img.shields.io/badge/SPW-1.19.0%2B-6750A4?style=flat-square"></a>
-  <a href="LICENSE"><img alt="GPL-3.0 与 AGPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0%20%2B%20AGPL--3.0-blue?style=flat-square"></a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/GaBoron/SPW-island/releases/latest">下载插件</a>
-  &nbsp;·&nbsp;
-  <a href="docs/README.md">使用文档</a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/GaBoron/SPW-island/issues">问题反馈</a>
-  &nbsp;·&nbsp;
-  <a href="https://afdian.com/a/gaboron">赞助支持（爱发电）</a>
-</p>
+<p align="center"><a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3821553308"><img src="docs/badges/workshop.svg" alt="创意工坊"></a> <a href="https://github.com/GaBoron/SPW-island/releases/latest"><img src="docs/badges/release.svg" alt="最新版本"></a> <a href="docs/compatibility.md"><img src="docs/badges/windows-10-11.svg" alt="Windows 10 / 11"></a> <a href="docs/installation.md"><img src="docs/badges/spw-119.svg" alt="SPW 1.19.0+"></a> <a href="docs/README.md"><img src="docs/badges/docs.svg" alt="文档中心"></a> <a href="docs/obs.md"><img src="docs/badges/obs.svg" alt="OBS 兼容"></a> <a href="https://github.com/GaBoron/SPW-island/issues"><img src="docs/badges/issues.svg" alt="问题反馈"></a> <a href="https://afdian.com/a/gaboron"><img src="docs/badges/sponsor.svg" alt="赞助支持"></a> <a href="LICENSE"><img src="docs/badges/gpl-agpl.svg" alt="GPL-3.0 + AGPL-3.0"></a></p>
 
 ## ✨ 功能亮点
 
