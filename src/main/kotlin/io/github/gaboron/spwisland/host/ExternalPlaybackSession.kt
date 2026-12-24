@@ -17,6 +17,7 @@ internal class ExternalPlaybackSession(
     private val restoreHost: () -> Unit,
 ) : PlaybackSource, AutoCloseable {
     private val timeline = PlaybackTimeline()
+    private val lyricsResolver = LyricsTranslationResolver(timeline, performance = performance, enabled = enabled)
     val client = ExternalPlaybackClient()
     @Volatile var current: ExternalPlayback? = null
         private set
@@ -65,6 +66,7 @@ internal class ExternalPlaybackSession(
         if (next == null) {
             if (previous != null) {
                 lyricsRevision = -1L
+                lyricsResolver.cancel()
                 timeline.stateChanged(PlaybackStatus.IDLE)
                 restoreHost()
             }
@@ -73,6 +75,7 @@ internal class ExternalPlaybackSession(
         val changedTrack = next.identity != previous?.identity
         if (changedTrack) {
             requestedVolume = null
+            lyricsResolver.cancel()
             timeline.stateChanged(PlaybackStatus.IDLE)
             val token = timeline.trackChanged(Track(next.title, next.artist, "", next.identity))
             timeline.metadataLoaded(token, TrackMetadata(next.durationMs))
@@ -114,7 +117,26 @@ internal class ExternalPlaybackSession(
                             Word((it.startMs + offset).coerceAtLeast(0), (it.endMs + offset).coerceAtLeast(0), it.text)
                         })
                 }
-            timeline.lyricsChanged(lines)
+            val update = timeline.lyricsChanged(lines)
+            if (update != null && update.rawLines.isNotEmpty() && enabled()) {
+                val expectedIdentity = next.identity
+                lyricsResolver.resolve(update) {
+                    current?.takeIf { it.identity == expectedIdentity }?.let { active ->
+                        AuthoritativeTrackIdentity.external(
+                            provider = active.provider,
+                            uri = active.uri,
+                            sessionId = active.sessionId,
+                            trackRevision = active.trackRevision,
+                            objectName = active.sourceName.canonicalName,
+                            title = active.title,
+                            artist = active.artist,
+                            durationMs = active.durationMs,
+                        )
+                    }
+                }
+            } else {
+                lyricsResolver.cancel()
+            }
         }
     }
 
@@ -123,6 +145,7 @@ internal class ExternalPlaybackSession(
             closed = true
             current = null
         }
+        lyricsResolver.close()
         worker.shutdownNow()
         artwork.shutdownNow()
     }

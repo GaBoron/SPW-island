@@ -3,6 +3,7 @@
 package io.github.gaboron.spwisland.host
 
 import com.xuncorp.spw.workshop.api.WorkshopApi
+import io.github.gaboron.spwisland.core.AuthoritativeTrackIdentity
 import io.github.gaboron.spwisland.core.PlaybackTimeline
 import io.github.gaboron.spwisland.core.performance
 import io.github.gaboron.spwisland.core.PerformanceProfile
@@ -30,6 +31,10 @@ class IslandRuntime(
     private fun needsPlayback() = settings.read().let { it.enabled || it.obsEnabled }
     private val metadata = TrackMetadataLoader(timeline, performance = { settings.read().performance },
         enabled = ::needsPlayback)
+    private val lyricsResolver = LyricsTranslationResolver(timeline,
+        performance = { settings.read().performance }, enabled = ::needsPlayback)
+    private val trackLock = Any()
+    private var currentMediaTrackId = -1L to ""
     private val external = ExternalPlaybackSession(timeline, { settings.read().performance }, ::needsPlayback) {
         metadata.recoverMissingTrack(allowIdle = true)
         metadata.observeCurrent(force = true)
@@ -38,6 +43,9 @@ class IslandRuntime(
                      item: com.xuncorp.spw.workshop.api.PlaybackExtensionPoint.MediaItem? = null) {
         IslandLog.event("playback", "track.changed")
         metadata.load(track, item)
+        val generation = timeline.trackGeneration()
+        synchronized(trackLock) { currentMediaTrackId = generation to item?.id.orEmpty() }
+        lyricsResolver.cancel()
         playbackQueue.trackChanged()
     }
     fun stateChanged(value: io.github.gaboron.spwisland.core.PlaybackStatus) {
@@ -68,7 +76,26 @@ class IslandRuntime(
     }
     fun lyricsChanged(lines: List<io.github.gaboron.spwisland.core.LyricLine>) {
         IslandLog.event("playback", "lyrics.document_changed", mapOf("lines" to lines.size))
-        timeline.lyricsChanged(lines)
+        val update = timeline.lyricsChanged(lines)
+        if (update != null && update.rawLines.isNotEmpty() && needsPlayback()) {
+            val mediaId = synchronized(trackLock) {
+                currentMediaTrackId.takeIf { it.first == update.trackGeneration }?.second.orEmpty()
+            }
+            lyricsResolver.resolve(update) {
+                val snapshot = timeline.snapshot()
+                snapshot.track?.let { track ->
+                    AuthoritativeTrackIdentity.host(
+                        trackId = mediaId.ifBlank { track.playbackId },
+                        path = track.path,
+                        title = track.title,
+                        artist = track.artist,
+                        durationMs = snapshot.metadata.durationMs,
+                    )
+                }
+            }
+        } else {
+            lyricsResolver.cancel()
+        }
     }
     private val ui = IslandUiLifecycle(::createWindow, ::report)
     private val spectrum = ProcessSpectrum(::notifySpectrumFallback)
@@ -255,7 +282,7 @@ class IslandRuntime(
         closed = true
         positionLatency.close(); lineLatency.close()
         ui.close()
-        listOfNotNull(obs, playbackQueue, external, playerVisibility, shortcut, volume, fontPicker, metadata, settings, spectrum).forEach { resource ->
+        listOfNotNull(obs, playbackQueue, external, playerVisibility, shortcut, volume, fontPicker, lyricsResolver, metadata, settings, spectrum).forEach { resource ->
             try { IslandLog.timed("runtime.close.${resource.javaClass.simpleName}") { resource.close() } } catch (error: Throwable) {
                 IslandLog.failure("IslandRuntime", "caught.error", error); report(error) }
         }

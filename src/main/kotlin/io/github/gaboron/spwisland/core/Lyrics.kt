@@ -29,7 +29,8 @@ data class PlaybackSnapshot(val track: Track?, val line: LyricLine?, val positio
                             val playbackRate: Double = 1.0,
                             val usesWordTiming: Boolean = lyrics.ifEmpty { listOfNotNull(line) }
                                 .any { it.hasWordTimingEvidence },
-                            val playbackMode: PlaybackMode? = null) : java.io.Serializable
+                            val playbackMode: PlaybackMode? = null,
+                            val translationsResolved: Boolean = false) : java.io.Serializable
 
 class CoverArtwork(val width: Int, val height: Int, internal val argb: IntArray) : java.io.Serializable
 data class TrackMetadata(val durationMs: Long = 0, val coverRgb: Int? = null,

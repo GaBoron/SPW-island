@@ -7,6 +7,7 @@ import io.github.gaboron.spwisland.host.checkConfigWatch
 import io.github.gaboron.spwisland.host.checkQueueSelection
 import io.github.gaboron.spwisland.core.PlaybackRateRegression
 import io.github.gaboron.spwisland.core.checkActiveLyrics
+import io.github.gaboron.spwisland.core.checkLyricsTranslation
 import io.github.gaboron.spwisland.platform.checkDesktopCropRequests
 import io.github.gaboron.spwisland.ui.checkClassicLight
 import io.github.gaboron.spwisland.ui.checkControlIsland
@@ -24,6 +25,10 @@ import io.github.gaboron.spwisland.telemetry.checkTelemetry
 
 object RegressionChecks {
     @JvmStatic fun main(args: Array<String>) {
+        if (args.contentEquals(arrayOf("--lyrics-translation"))) {
+            checkLyricsTranslation()
+            return
+        }
         if (args.firstOrNull() == "--lyrics-benchmark") {
             io.github.gaboron.spwisland.ui.gpu.LyricBenchmark.main(args.drop(1).toTypedArray())
             return
@@ -54,6 +59,7 @@ object RegressionChecks {
         check(externalModes.values.toList() == PlaybackMode.entries)
         PlaybackRateRegression.main(args)
         checkActiveLyrics()
+        checkLyricsTranslation()
         checkDesktopCropRequests()
         checkLyricPreparation()
         checkWindowSpectrumCapture()

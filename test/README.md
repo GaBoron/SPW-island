@@ -11,6 +11,7 @@
 - 配置监听模拟读取中的连续宿主通知，检查合并、部分写入后的重试和关闭，不接触实际配置文件。
 - 播放时钟覆盖速率估计、回调间隔与抖动、跳转、暂停恢复、显式速率范围和重置。
 - 多行歌词对照逐行扫描结果，验证重叠、空档、回调领先、跳转和歌词替换。
+- 歌词翻译与空耳过滤可用 `.\gradlew.bat regressionTest --args="--lyrics-translation" --no-daemon` 单独检查，使用合成歌词和隔离 MBeanServer 覆盖权威翻译/音译分离、偏移兼容、外部曲目身份校验、切歌与文档版本竞态、低性能重试次数及无接口回退。
 - 歌词预热检查当前行优先级、同一时间开始的行序、性能档限制，以及跳转后能否及时停止旧任务。
 - 频谱使用模拟时钟，验证窗口隐藏与恢复、暂停、设置切换和关闭时的采集启停。
 - 在 x64 开发者 PowerShell 中运行 `cl /nologo /std:c++20 /EHsc /O2 /W4 "/Fo$env:TEMP\SpectrumRegression.obj" "/Fe$env:TEMP\SpectrumRegression.exe" test/SpectrumRegression.cpp`，编译成功后运行 `& "$env:TEMP\SpectrumRegression.exe"`。合成信号覆盖四个频段、反相声道、分包、静音与重置，无需音频设备。
