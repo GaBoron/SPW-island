@@ -9,6 +9,10 @@ import io.github.gaboron.spwisland.core.PerformanceProfile
 import io.github.gaboron.spwisland.diagnostics.DiagnosticLatency
 import io.github.gaboron.spwisland.ui.*
 import io.github.gaboron.spwisland.platform.ProcessSpectrum
+import io.github.gaboron.spwisland.platform.WindowsApplicationData
+import java.awt.Desktop
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import io.github.gaboron.spwisland.ui.WindowsFontPicker
 import javax.swing.SwingUtilities
 import io.github.gaboron.spwisland.diagnostics.IslandLog
@@ -23,9 +27,10 @@ class IslandRuntime(
     @Volatile private var diagnosticProfile = PerformanceProfile.STANDARD
     private val positionLatency = DiagnosticLatency("callback.position")
     private val lineLatency = DiagnosticLatency("callback.line")
+    private fun needsPlayback() = settings.read().let { it.enabled || it.obsEnabled }
     private val metadata = TrackMetadataLoader(timeline, performance = { settings.read().performance },
-        enabled = { settings.read().enabled })
-    private val external = ExternalPlaybackSession(timeline, { settings.read().performance }, { settings.read().enabled }) {
+        enabled = ::needsPlayback)
+    private val external = ExternalPlaybackSession(timeline, { settings.read().performance }, ::needsPlayback) {
         metadata.recoverMissingTrack(allowIdle = true)
         metadata.observeCurrent(force = true)
     }
@@ -67,6 +72,13 @@ class IslandRuntime(
     }
     private val ui = IslandUiLifecycle(::createWindow, ::report)
     private val spectrum = ProcessSpectrum(::notifySpectrumFallback)
+    private var desktopAudio = false
+    private var obsAudio = false
+    @Synchronized private fun requestSpectrum(desktop: Boolean, enabled: Boolean) {
+        if (desktop) desktopAudio = enabled else obsAudio = enabled
+        spectrum.setEnabled(desktopAudio || obsAudio)
+    }
+    private val obs = ObsOutput(external::snapshot, spectrum, { requestSpectrum(false, it) }, ::report)
     @Volatile private var closed = false
     @Volatile private var playerVisibility: HostPlayerVisibility? = null
     private val settings = IslandLog.timed("runtime.settings.construct") {
@@ -105,7 +117,7 @@ class IslandRuntime(
     private fun createWindow(): IslandWindow = IslandWindow(external, settings, playbackActions(), ::report,
         spectrum::levels, spectrum::usesSyntheticFallback, { spectrum.status }, active = { !closed },
         hostPlayerForeground = { playerVisibility?.hidden == true },
-        setSpectrumEnabled = spectrum::setEnabled)
+        setSpectrumEnabled = { requestSpectrum(true, it) })
 
     private fun playbackActions(): PlaybackActions = object : PlaybackActions {
         override fun previous() = safely("playback.previous") {
@@ -162,6 +174,7 @@ class IslandRuntime(
         val current = settings.read()
         playerVisibility?.refresh()
         playbackQueue.refresh()
+        obs.configure(current)
         diagnosticProfile = current.performance
         IslandLog.cadence(current.performance.diagnosticSampleIntervalNs, current.performance.performanceReportIntervalNs)
         val wasEnabled = TelemetryService.shared.isEnabled
@@ -201,6 +214,16 @@ class IslandRuntime(
         if (!closed) fontPicker.show(settings.read())
     }
 
+    fun openObs() = safely("obs.script") {
+        val directory = WindowsApplicationData.local()
+            .resolve("SPW Island/OBS")
+        Files.createDirectories(directory)
+        checkNotNull(javaClass.getResourceAsStream("/spw-island.lua")).use {
+            Files.copy(it, directory.resolve("spw-island.lua"), StandardCopyOption.REPLACE_EXISTING)
+        }
+        Desktop.getDesktop().open(directory.toFile())
+    }
+
     fun openSource() = openProjectLink(ProjectLinks::openSource)
     fun openFeedback() = openProjectLink(ProjectLinks::openFeedback)
     fun openSponsor() = openProjectLink(ProjectLinks::openSponsor)
@@ -232,7 +255,7 @@ class IslandRuntime(
         closed = true
         positionLatency.close(); lineLatency.close()
         ui.close()
-        listOfNotNull(playbackQueue, external, playerVisibility, shortcut, volume, fontPicker, metadata, settings, spectrum).forEach { resource ->
+        listOfNotNull(obs, playbackQueue, external, playerVisibility, shortcut, volume, fontPicker, metadata, settings, spectrum).forEach { resource ->
             try { IslandLog.timed("runtime.close.${resource.javaClass.simpleName}") { resource.close() } } catch (error: Throwable) {
                 IslandLog.failure("IslandRuntime", "caught.error", error); report(error) }
         }

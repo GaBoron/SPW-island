@@ -66,6 +66,7 @@ object RegressionChecks {
         checkLineContrast()
         checkClassicLight()
         checkFontPreview()
+        io.github.gaboron.spwisland.ui.checkObs()
         checkArtworkFlow()
         checkGaussianBlur()
         checkTelemetry()

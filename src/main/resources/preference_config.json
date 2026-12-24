@@ -307,6 +307,74 @@
       ]
     },
     {
+      "title": "OBS 兼容",
+      "config": "island.json",
+      "preferences": [
+        {
+          "type": "switch",
+          "key": "obs_enabled",
+          "title": "启用 OBS 输出",
+          "default_value": false,
+          "summary": "独立于桌面显隐。请在 OBS 的工具 → 脚本中加载配套脚本，再为场景添加灵动词岛滤镜。"
+        },
+        {
+          "type": "button",
+          "title": "提取并打开 OBS 脚本目录",
+          "summary": "将随插件提供的 spw-island.lua 写入本地应用数据目录。更新后请在 OBS 中重新加载。",
+          "arrow_type": "none",
+          "on_click": "io.github.gaboron.spwisland.host.IslandPlugin.openObs"
+        },
+        {
+          "type": "seekbar",
+          "key": "obs_x",
+          "title": "水平位置（%）",
+          "default_value": 50,
+          "min": 0,
+          "max": 100
+        },
+        {
+          "type": "seekbar",
+          "key": "obs_y",
+          "title": "垂直位置（%）",
+          "default_value": 0,
+          "min": 0,
+          "max": 100
+        },
+        {
+          "type": "seekbar",
+          "key": "obs_scale",
+          "title": "词岛缩放（%）",
+          "default_value": 100,
+          "min": 25,
+          "max": 300
+        },
+        {
+          "type": "seekbar",
+          "key": "obs_fps",
+          "title": "输出帧率上限（低性能模式最高 15）",
+          "default_value": 30,
+          "min": 1,
+          "max": 60
+        },
+        {
+          "type": "seekbar",
+          "key": "obs_width",
+          "title": "透明源画布宽度（像素）",
+          "default_value": 1920,
+          "min": 320,
+          "max": 7680
+        },
+        {
+          "type": "seekbar",
+          "key": "obs_height",
+          "title": "透明源画布高度（像素）",
+          "default_value": 1080,
+          "min": 180,
+          "max": 4320
+        }
+      ]
+    },
+    {
       "title": "工具与关于",
       "config": "island.json",
       "preferences": [

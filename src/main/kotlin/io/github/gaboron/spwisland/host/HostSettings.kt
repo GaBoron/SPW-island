@@ -55,6 +55,13 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
         controlPlaybackQueue = config.get("control_playback_queue", false),
         // Keep the original key so existing users retain their enabled setting after the rename.
         lowPerformance = config.get("reduced_motion", false),
+        obsEnabled = config.get("obs_enabled", false),
+        obsX = number("obs_x", 50, 0, 100),
+        obsY = number("obs_y", 0, 0, 100),
+        obsScale = number("obs_scale", 100, 25, 300),
+        obsFps = number("obs_fps", 30, 1, 60),
+        obsWidth = number("obs_width", 1920, 320, 7680),
+        obsHeight = number("obs_height", 1080, 180, 4320),
         telemetryEnabled = config.get("telemetry_enabled", false),
         telemetryPrompted = config.get("telemetry_prompted", false),
         notch = config.get("shape", "pill") == "notch",
@@ -274,6 +281,12 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
 
     private companion object {
         val INTEGER_SETTINGS = mapOf(
+            "obs_x" to IntegerLimits(50, 0, 100),
+            "obs_y" to IntegerLimits(0, 0, 100),
+            "obs_scale" to IntegerLimits(100, 25, 300),
+            "obs_fps" to IntegerLimits(30, 1, 60),
+            "obs_width" to IntegerLimits(1920, 320, 7680),
+            "obs_height" to IntegerLimits(1080, 180, 4320),
             "corner_roundness" to IntegerLimits(95, 0, 100),
             "font_size" to IntegerLimits(22, 12, 72),
             "max_width" to IntegerLimits(640, 280, 1200),

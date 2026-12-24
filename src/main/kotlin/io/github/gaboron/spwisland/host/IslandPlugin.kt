@@ -72,6 +72,7 @@ class IslandPlugin(context: PluginContext) : SpwPlugin(context) {
         @JvmStatic @JvmName("showPrivacyDialog") fun showPrivacyDialog() { runtime?.showPrivacyDialog() }
         @JvmStatic @JvmName("chooseFont") fun chooseFont() { runtime?.chooseFont() }
         @JvmStatic @JvmName("resetSettings") fun resetSettings() { runtime?.resetSettings() }
+        @JvmStatic @JvmName("openObs") fun openObs() { runtime?.openObs() }
         @JvmStatic @JvmName("openSource") fun openSource() { runtime?.openSource() }
         @JvmStatic @JvmName("openFeedback") fun openFeedback() { runtime?.openFeedback() }
         @JvmStatic @JvmName("openSponsor") fun openSponsor() { runtime?.openSponsor() }

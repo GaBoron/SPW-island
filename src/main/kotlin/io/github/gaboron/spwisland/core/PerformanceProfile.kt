@@ -6,6 +6,7 @@ enum class SpectrumMode { LIVE, SYNTHETIC }
 /** Central performance budget for rendering, background work and optional host integration. */
 enum class PerformanceProfile(
     val maxFrameRate: Int,
+    val maxObsFrameRate: Int,
     val animateLayout: Boolean,
     val detailedKaraoke: Boolean,
     val renderBackgroundProgress: Boolean,
@@ -29,7 +30,7 @@ enum class PerformanceProfile(
     val collectTelemetryFrameHistograms: Boolean,
     val telemetryFlushIntervalMs: Long
 ) {
-    STANDARD(120, true, true, true, true, animateArtworkFlow = true, spectrumMode = SpectrumMode.LIVE,
+    STANDARD(120, 60, true, true, true, true, animateArtworkFlow = true, spectrumMode = SpectrumMode.LIVE,
         lyricLookAhead = 3,
         maxBackdropFrameRate = 240,
         preciseFrameTiming = true,
@@ -46,7 +47,7 @@ enum class PerformanceProfile(
         performanceReportIntervalNs = 10_000_000_000L,
         collectTelemetryFrameHistograms = true,
         telemetryFlushIntervalMs = 15L * 60L * 1_000L),
-    LOW(15, false, false, false, false, animateArtworkFlow = false, spectrumMode = SpectrumMode.SYNTHETIC,
+    LOW(15, 15, false, false, false, false, animateArtworkFlow = false, spectrumMode = SpectrumMode.SYNTHETIC,
         lyricLookAhead = 1,
         maxBackdropFrameRate = 15,
         preciseFrameTiming = false,
