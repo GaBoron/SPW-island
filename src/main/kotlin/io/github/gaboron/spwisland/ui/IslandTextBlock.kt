@@ -20,7 +20,7 @@ class IslandTextBlock(snapshot: PlaybackSnapshot, settings: IslandSettings,
     val shapedSub = sub?.let { LyricTypography.shape(it, subFont, subFallbackFont) }
     private val wordTiming = LyricWordTiming.resolve(line, snapshot.usesWordTiming, settings.forceKaraoke)
     val timedWords = wordTiming.words
-    val allowLongTone = !wordTiming.estimated
+    val longTones = if (settings.karaoke && settings.performance.detailedKaraoke) wordTiming.longTones() else null
     val gap = if (sub == null) 0f else 8f
     val height = shapedMain.height + gap + (shapedSub?.height ?: 0f)
 }

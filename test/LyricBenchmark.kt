@@ -2,7 +2,7 @@
 package io.github.gaboron.spwisland.ui.gpu
 
 import io.github.gaboron.spwisland.core.Word
-import io.github.gaboron.spwisland.longtone.LongToneAnalysis
+import io.github.gaboron.spwisland.core.LyricWordTiming
 import io.github.gaboron.spwisland.ui.*
 import org.jetbrains.skia.*
 import org.jetbrains.skiko.ExperimentalSkikoApi
@@ -57,7 +57,7 @@ object LyricBenchmark {
             check(System.nanoTime() < deadline) { "Geometry preparation timed out" }
             Thread.sleep(5)
         }
-        val analysis = LongToneAnalysis()
+        val flags = LyricWordTiming(words).longTones()
         val theme = IslandTheme.DARK
         val colors = LyricColors(theme.foreground, theme.dim, theme.outline)
         fun draw(i: Int) {
@@ -66,7 +66,7 @@ object LyricBenchmark {
             canvas.scoped {
                 canvas.scale(1.5f, 1.5f)
                 lyrics.line(canvas, shaped, text, words, (i - 8) * 88L, 16f, 54f, 448f, 32f, true, true,
-                    colors, if (i < 6) .61f else 1f, analysis)
+                    colors, if (i < 6) .61f else 1f, flags)
             }
         }
         if (directory != null) Bitmap().use { bitmap ->

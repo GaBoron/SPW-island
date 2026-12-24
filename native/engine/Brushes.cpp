@@ -6,7 +6,6 @@ namespace {
 void dispose(JNIEnv* env, jclass managed, skiko::Brushes* brushes) {
     using skiko::api;
     if (brushes->solid) api.release(env, managed, api.paintFinalizer, brushes->solid);
-    if (brushes->glow) api.release(env, managed, api.paintFinalizer, brushes->glow);
     if (brushes->highlight) api.release(env, managed, api.paintFinalizer, brushes->highlight);
     if (brushes->colors) env->DeleteGlobalRef(brushes->colors);
     delete brushes;
@@ -35,18 +34,13 @@ Java_io_github_gaboron_spwisland_ui_gpu_NativeDraw_createBrushes(JNIEnv* env, jo
     brushes->colors = static_cast<jfloatArray>(env->NewGlobalRef(colors));
     if (!brushes->colors) { delete brushes; return 0; }
     brushes->solid = api.makePaint(env, paint);
-    brushes->glow = api.makePaint(env, paint);
     brushes->highlight = api.makePaint(env, paint);
-    if (!brushes->solid || !brushes->glow || !brushes->highlight) {
+    if (!brushes->solid || !brushes->highlight) {
         dispose(env, managed, brushes);
         return 0;
     }
     api.antiAlias(env, paint, brushes->solid, JNI_TRUE);
-    api.antiAlias(env, paint, brushes->glow, JNI_TRUE);
     api.antiAlias(env, paint, brushes->highlight, JNI_TRUE);
-    api.mode(env, paint, brushes->glow, 1); // STROKE
-    api.cap(env, paint, brushes->glow, 1); // ROUND
-    api.join(env, paint, brushes->glow, 1); // ROUND
     return reinterpret_cast<jlong>(brushes);
 }
 

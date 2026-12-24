@@ -18,7 +18,7 @@ internal object WindowsEngine {
     external fun restoreFramePower(previous: Long)
 
     external fun sampleMotion(input: LongBuffer, words: Int, time: Long, poses: DoubleBuffer): Int
-    external fun lineProgress(transition: Double): Double
+    external fun stepLyricRow(state: DoubleBuffer, y: Double, scale: Double, seconds: Double)
     external fun transition(state: DoubleBuffer, show: Boolean, dt: Double, instant: Boolean,
                             travel: Double, overshoot: Double, settle: Double): Boolean
 }

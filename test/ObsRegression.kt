@@ -39,6 +39,31 @@ internal fun checkObs() {
         first
     }
 
+    // The lyric springs must not feed their overshoot back into the OBS texture size.
+    ObsCanvas().use { canvas ->
+        val duet = LyricLine(500, 1900, "Duet", "合唱", emptyList())
+        val multi = options.copy(experimentalMultiLine = true, translation = true)
+        val document = snap.copy(lyrics = listOf(line, duet), translationsResolved = true)
+        val levels = FloatArray(4)
+        val first = canvas.render(document, multi, levels, .016)
+        val paused = document.copy(positionMs = 700, playing = false)
+        var height = first.height
+        repeat(64) {
+            val frame = canvas.render(paused, multi, levels, .016)
+            check(frame.width == first.width && frame.height >= height)
+            height = frame.height
+        }
+        check(height > first.height)
+        val frozen = canvas.render(paused, multi, levels, .016).pixels.let { ByteArray(it.remaining()).also(it::get) }
+        check(canvas.render(paused, multi, levels, .016).pixels == ByteBuffer.wrap(frozen))
+        repeat(64) {
+            val frame = canvas.render(document, multi, levels, .016)
+            check(frame.height <= height)
+            height = frame.height
+        }
+        check(height == first.height)
+    }
+
     val name = "Local\\IslandTest${UUID.randomUUID()}"
     val kernel = Kernel32.INSTANCE
     val producer = ObsChannel(name)

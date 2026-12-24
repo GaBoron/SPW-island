@@ -10,15 +10,15 @@ import java.nio.ByteOrder
 
 /** Native sampling and drawing share these buffers on the render thread. */
 internal class LyricMotionBatch {
-    // Per word: start, end, cluster count, emphasis. Per cluster: x/em, y/em, scale, glow.
-    val input = buffer().asLongBuffer()
-    val poses = buffer().asDoubleBuffer()
+    // Per word: start, end, cluster count, emphasis. Per cluster: x/em, y/em, scale, glow, blur/em.
+    val input = buffer(4).asLongBuffer()
+    val poses = buffer(5).asDoubleBuffer()
     private var lastWords: List<Word>? = null
     private var lastGeometry: List<WordGeometry.Cell>? = null
     private var lastFlags: BooleanArray? = null
     private var clusters = 0
 
-    private fun buffer() = ByteBuffer.allocateDirect(WordGeometry.MAX_CELLS * 4 * Long.SIZE_BYTES)
+    private fun buffer(stride: Int) = ByteBuffer.allocateDirect(WordGeometry.MAX_CELLS * stride * Long.SIZE_BYTES)
         .order(ByteOrder.nativeOrder())
 
     fun sample(words: List<Word>, geometry: List<WordGeometry.Cell>, flags: BooleanArray?, time: Long) {
@@ -40,8 +40,9 @@ internal class LyricMotionBatch {
         }
     }
 
-    fun xEm(index: Int) = poses[index * 4]
-    fun yEm(index: Int) = poses[index * 4 + 1]
-    fun scale(index: Int) = poses[index * 4 + 2]
-    fun glow(index: Int) = poses[index * 4 + 3]
+    fun xEm(index: Int) = poses[index * 5]
+    fun yEm(index: Int) = poses[index * 5 + 1]
+    fun scale(index: Int) = poses[index * 5 + 2]
+    fun glow(index: Int) = poses[index * 5 + 3]
+    fun blurEm(index: Int) = poses[index * 5 + 4]
 }

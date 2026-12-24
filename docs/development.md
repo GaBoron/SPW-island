@@ -31,7 +31,7 @@ SPW → host/ → core/ → ui/
 | --- | --- |
 | 插件生命周期与 SPW 回调 | `IslandPlugin`、`IslandRuntime`、`IslandPlaybackExtension` |
 | 播放时间与歌词数据 | `PlaybackTimeline`、`PlaybackClock`、`TrackMetadataLoader` |
-| 歌词布局与绘制 | `ActiveLyrics`、`IslandLyricsLayout`、`IslandGpuLyrics`、`longtone/` |
+| 歌词布局与绘制 | `ActiveLyrics`、`IslandLyricsLayout`、`IslandGpuLyrics`、`LyricWordTiming` |
 | 窗口、轮廓与拖动 | `IslandWindow`、`IslandPlacement`、`IslandGeometry`、`IslandHoverGeometry` |
 | 帧调度与动效 | `IslandFrameScheduler`、`WindowsFrameQueue`、`IslandTransitionMotion`、`LyricMotionBatch`、`native/engine/` |
 | GPU 绘制 | `ui/gpu/IslandGpuRenderer`、`IslandGpuScene`、`IslandGpuResources` |
@@ -52,11 +52,11 @@ SPW → host/ → core/ → ui/
 
 `spw-island-engine.dll` 通过 JNI 接收帧开始时间、目标间隔与请求序号。C++ 根据上一帧的截止时间补偿轻微延迟，换频或卡顿后重新计时。新的请求和关闭操作可打断工作线程上的等待。EDT 只执行最新序号的回调。精确计时期间，线程节能策略只在绘制范围内临时调整。低性能模式和隐藏状态使用普通等待。
 
-逐字歌词按行传入时间、字形簇数量和长音标记。C++ 将位移、缩放和发光强度写入可复用缓冲区。窗口、播放控件、队列、音量和进度的过渡各自保存位置与速度，反向时继承当前速度。缓冲区指针只在调用期间有效。
+`LyricWordTiming` 仅对有真实逐字时间的歌词判定长音。排版时按行保存标记，绘制时连同时间和字形簇数量一起传给原生引擎。C++ 将位移、缩放和发光强度写入可复用缓冲区。窗口、播放控件、队列、音量和进度的过渡各自保存位置与速度，反向时继承当前速度。缓冲区指针只在调用期间有效。
 
 `native/engine/Outline.cpp` 生成词岛、刘海、播放控件和队列的贝塞尔曲线。`IslandOutline` 将每条轮廓转为独立的双精度路径，供绘制、玻璃材质和鼠标命中测试共用。
 
-绘制线程通过 `NativeDraw` 向 Skia 批量提交逐字歌词、播放按钮和队列。字形就绪前按逻辑选区裁剪，字形就绪后按实际墨迹范围保留可见的描边和发光。每个场景在 C++ 中持有独立的填充、发光和高亮画笔，结束绘制时随场景释放。逐字高亮的渐变直接在原生批次内创建。外部传入的路径和描边画笔仅在调用期间借用。升级 Skiko 时需核对 `native/engine/Skiko.cpp` 中的 JNI 签名和原生导出，并运行 [离屏绘制测试](../test/README.md)。
+绘制线程通过 `NativeDraw` 向 Skia 批量提交逐字歌词、播放按钮和队列。字形就绪前按逻辑选区裁剪，字形就绪后按实际墨迹范围保留可见的描边和发光。每个场景独立管理画笔，长音的高斯模糊遮罩随字形路径缓存和释放。逐字高亮的渐变直接在原生批次内创建。外部传入的路径和描边画笔仅在调用期间借用。升级 Skiko 时需核对 `native/engine/Skiko.cpp` 中的 JNI 签名和原生导出，并运行 [离屏绘制测试](../test/README.md)。
 
 `PerformanceProfile` 集中管理标准和低性能预算。渲染、采集和辅助进程须随隐藏、停用及关闭释放资源。诊断经 `IslandLog` 统一记录；日志清理保护活动文件，诊断导出不复制媒体、用户设置或宿主日志。
 

@@ -2,9 +2,6 @@
 package io.github.gaboron.spwisland.ui
 
 import io.github.gaboron.spwisland.core.*
-import io.github.gaboron.spwisland.longtone.LongToneRule
-import io.github.gaboron.spwisland.longtone.LongToneRuleContext
-import io.github.gaboron.spwisland.longtone.LongToneRuleRegistry
 
 internal fun checkLyricPreparation() {
     fun row(start: Long, end: Long, text: String) = LyricLine(start, end, text, null, emptyList())
@@ -65,17 +62,13 @@ internal fun checkLyricPreparation() {
 }
 
 private fun checkLongToneDurations() {
-    val rules = LongToneRuleRegistry()
-    for (text in listOf("歌", "あ", "나", "rain")) {
-        check(!rules.isLongTone(Word(500, 1499, text)))
-        check(rules.isLongTone(Word(500, 1500, text)))
+    val plain = LyricLine(0, 4000, "歌", null, emptyList())
+    check(LyricWordTiming.resolve(plain, false, true).longTones() == null)
+    fun sustained(text: String, duration: Long) =
+        checkNotNull(LyricWordTiming(listOf(Word(500, 500 + duration, text))).longTones()).single()
+    for (text in listOf("歌", "あ", "カ", "나", "rain", "can't", " 1234567 ", "a很longword")) {
+        check(!sustained(text, 999))
+        check(sustained(text, 1000))
     }
-    check(!rules.isLongTone(Word(0, 1100, "can't")))
-    val shortRule = object : LongToneRule {
-        override val id = "short"
-        override val priority = 300
-        override fun matches(context: LongToneRuleContext) = context.normalizedText == "歌"
-        override fun isLongTone(context: LongToneRuleContext) = context.durationMs >= 300
-    }
-    check(rules.withRule(shortRule).isLongTone(Word(0, 300, "歌")))
+    for (text in listOf(" ", " a ", "12345678")) check(!sustained(text, 3000))
 }

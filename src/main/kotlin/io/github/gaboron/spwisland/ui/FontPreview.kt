@@ -2,7 +2,6 @@
 package io.github.gaboron.spwisland.ui
 
 import io.github.gaboron.spwisland.core.*
-import io.github.gaboron.spwisland.longtone.LongToneAnalysis
 import io.github.gaboron.spwisland.ui.gpu.IslandGpuFrame
 import io.github.gaboron.spwisland.ui.gpu.IslandGpuScene
 import org.jetbrains.skia.Bitmap
@@ -13,7 +12,6 @@ import java.awt.Rectangle
 internal class FontPreview(private val current: IslandSettings) : AutoCloseable {
     private val scene = IslandGpuScene()
     private val layouts = IslandLyricsLayout.Cache()
-    private val longTones = LongToneAnalysis()
 
     fun render(family: String, weight: Int, primary: String, translation: String,
                width: Int, height: Int, dpi: Int): ByteArray {
@@ -27,8 +25,8 @@ internal class FontPreview(private val current: IslandSettings) : AutoCloseable 
         val bounds = layout.size(minOf(options.maxWidth, (width / scale).toInt().coerceAtLeast(1)))
         val content = IslandContentGeometry.from(Rectangle(bounds), bounds.width.toDouble(), bounds.height.toDouble(),
             IslandAnchor.TOP_CENTER, options.notch, options.cornerRoundness)
-        val frame = IslandGpuFrame(bounds.width, bounds.height, content, null, options, snapshot, null,
-            layout, null, longTones, floatArrayOf(.35f, .7f, .5f, .8f), 1.0, BackgroundProgressMode.OFF,
+        val frame = IslandGpuFrame(bounds.width, bounds.height, content, null, options, snapshot,
+            layout, floatArrayOf(.35f, .7f, .5f, .8f), 1.0, BackgroundProgressMode.OFF,
             0.0, null, null, emptyList(), null, null, null, false)
         val hover = IslandHoverGeometry.frame(bounds.width, bounds.height, options.notch, options.cornerRoundness,
             IslandHoverMotion.Pose.SHOWN)

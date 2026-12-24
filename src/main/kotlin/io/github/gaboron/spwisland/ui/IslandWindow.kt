@@ -390,16 +390,14 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         val visibleLines = activeLyrics.select(snap, settings.experimentalMultiLine)
         if (waking) {
             // Lyrics and size may have changed while idle. Never replay the pre-hide line.
-            panel.outgoing = null
             panel.transition = 1.0
             lastLines = visibleLines
         } else if (visibleLines != lastLines || snap.track != previousSnapshot?.track) {
-            panel.outgoing = previousSnapshot?.takeIf { it.track == snap.track }
             panel.transition = 0.0; lastLines = visibleLines
         }
         previousSnapshot = snap
         panel.transition = if (performance.animateLayout) {
-            (panel.transition + dt / .65).coerceAtMost(1.0)
+            (panel.transition + dt / IslandLyricPresentation.DURATION).coerceAtMost(1.0)
         } else 1.0
         panel.prepareLyrics(visibleLines)
         val desired = panel.desiredSize(screen.width)

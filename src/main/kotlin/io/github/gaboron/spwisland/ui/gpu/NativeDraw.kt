@@ -32,6 +32,6 @@ internal object NativeDraw {
     external fun glyphs(canvas: Canvas, brushes: Long, paths: Array<Path>,
                         layout: DoubleBuffer, timings: LongBuffer, poses: DoubleBuffer?, count: Int,
                         time: Long, size: Float, left: Float, right: Float, ltr: Boolean,
-                        text: Int, dim: Int, glowTint: Int, alpha: Float,
+                        text: Int, dim: Int, alpha: Float,
                         outline: Paint?, clipSource: Path?, ink: Array<Path?>?)
 }

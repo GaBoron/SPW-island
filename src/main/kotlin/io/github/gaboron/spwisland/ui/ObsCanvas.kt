@@ -3,7 +3,6 @@ package io.github.gaboron.spwisland.ui
 
 import com.sun.jna.Native
 import io.github.gaboron.spwisland.core.*
-import io.github.gaboron.spwisland.longtone.LongToneAnalysis
 import io.github.gaboron.spwisland.platform.ObsChannel
 import io.github.gaboron.spwisland.ui.gpu.IslandGpuFrame
 import io.github.gaboron.spwisland.ui.gpu.IslandGpuScene
@@ -22,11 +21,9 @@ internal class ObsCanvas : AutoCloseable {
     private val scene = IslandGpuScene()
     private val layouts = IslandLyricsLayout.Cache()
     private val active = ActiveLyrics()
-    private val tones = LongToneAnalysis()
     private val progress = IslandProgressTransition()
     private val bands = FloatArray(4)
     private var previous: PlaybackSnapshot? = null
-    private var outgoing: PlaybackSnapshot? = null
     private var lines = emptyList<LyricLine>()
     private var transition = 1.0
     private var width = 0.0
@@ -40,13 +37,11 @@ internal class ObsCanvas : AutoCloseable {
         val visible = active.select(snapshot, options.experimentalMultiLine)
         val instant = previous == null || !options.performance.animateLayout
         if (visible != lines || previous?.track != snapshot.track) {
-            outgoing = previous?.takeIf { it.track == snapshot.track }
             transition = 0.0
             lines = visible
         }
         previous = snapshot
-        transition = if (instant) 1.0 else (transition + dt / .65).coerceAtMost(1.0)
-        if (transition == 1.0) outgoing = null
+        transition = if (instant) 1.0 else (transition + dt / IslandLyricPresentation.DURATION).coerceAtMost(1.0)
         val layout = layouts.forSnapshot(snapshot, options, visible)
         val size = layout.size(options.maxWidth)
         val factor = if (instant) 1.0 else 1 - exp(-dt * 15)
@@ -68,8 +63,8 @@ internal class ObsCanvas : AutoCloseable {
             IslandBackgroundStyle.LIQUID_GLASS -> 2
             else -> 0
         }
-        val frame = IslandGpuFrame(w, h, content, null, options, snapshot, outgoing, layout,
-            outgoing?.let { layouts.forSnapshot(it, options) }, tones, bands, transition, progress.mode,
+        val frame = IslandGpuFrame(w, h, content, null, options, snapshot, layout,
+            bands, transition, progress.mode,
             progress.opacity, null, null, emptyList(), null, null, null, material != 0)
         val scale = minOf(options.obsScale / 100.0, ObsChannel.MAX_WIDTH.toDouble() / w, ObsChannel.MAX_HEIGHT.toDouble() / h)
         val pw = (w * scale).roundToInt().coerceAtLeast(1)

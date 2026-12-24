@@ -22,6 +22,7 @@ internal class IslandGpuResources : AutoCloseable {
         isAntiAlias = true; mode = PaintMode.STROKE
         strokeCap = PaintStrokeCap.ROUND; strokeJoin = PaintStrokeJoin.ROUND
     }
+    val glow = NativePaint()
     private val opacity = NativePaint()
     var brushes = NativeDraw.createBrushes().also { check(it != 0L) { "无法创建歌词画笔" } }
         private set
@@ -112,6 +113,7 @@ internal class IslandGpuResources : AutoCloseable {
         runs.clear()
         NativeDraw.destroyBrushes(brushes)
         brushes = 0L
+        glow.close()
         fill.close(); stroke.close(); opacity.close(); shader?.close(); shader = null
         paths.values.forEach(Path::close); paths.clear()
         timed.forEach(TimedRun::close)

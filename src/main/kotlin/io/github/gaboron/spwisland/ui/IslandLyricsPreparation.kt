@@ -8,11 +8,9 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
-import io.github.gaboron.spwisland.longtone.LongToneAnalysis
 
 /** Prepares a few imminent lines without waiting on the presentation thread or warming an entire song. */
 internal class IslandLyricsPreparation(private val layouts: IslandLyricsLayout.Cache,
-                                      private val longTones: LongToneAnalysis,
                                       private val report: (Throwable) -> Unit) : AutoCloseable {
     private val worker = ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, ArrayBlockingQueue(1),
         { task -> Thread(task, "island-lyrics-preparation").apply { isDaemon = true } },
@@ -27,7 +25,6 @@ internal class IslandLyricsPreparation(private val layouts: IslandLyricsLayout.C
     @Volatile private var closed = false
     @Volatile var preparedHeight = 0
         private set
-    private var analyzedTrack: Track? = null
 
     fun update(snapshot: PlaybackSnapshot, nextSettings: IslandSettings) {
         if (closed) return
@@ -49,10 +46,6 @@ internal class IslandLyricsPreparation(private val layouts: IslandLyricsLayout.C
     private fun isCurrent(request: Long) = !closed && request == generation
 
     private fun prepare(snapshot: PlaybackSnapshot, settings: IslandSettings, request: Long) {
-        if (analyzedTrack != snapshot.track) {
-            longTones.clear()
-            analyzedTrack = snapshot.track
-        }
         val profile = settings.performance
         var upcomingHeight = 0
         snapshot.forEachPreparationSample(profile, { isCurrent(request) }) { sample ->
@@ -65,8 +58,6 @@ internal class IslandLyricsPreparation(private val layouts: IslandLyricsLayout.C
                 block.shapedMain.outline
                 block.shapedSub?.outline
                 if (settings.karaoke && profile.detailedKaraoke && block.timedWords.isNotEmpty()) {
-                    if (!isCurrent(request)) return
-                    if (block.allowLongTone) longTones.forWords(block.timedWords)
                     if (!isCurrent(request)) return
                     WordGeometry.ready(block.shapedMain, block.main, block.timedWords)
                 }

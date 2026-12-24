@@ -45,9 +45,6 @@ Java_io_github_gaboron_spwisland_ui_gpu_NativeDraw_bind(JNIEnv* env, jobject, jl
         !resolve(env, dll, shaderFinalizer, "impl/RefCnt", "", "GetFinalizer", "()J") ||
         !resolve(env, dll, next.release, "impl/Managed", "", "InvokeFinalizer", "(JJ)V") ||
         !resolve(env, dll, next.antiAlias, "Paint", "", "SetAntiAlias", "(JZ)V") ||
-        !resolve(env, dll, next.mode, "Paint", "", "SetMode", "(JI)V") ||
-        !resolve(env, dll, next.cap, "Paint", "", "SetStrokeCap", "(JI)V") ||
-        !resolve(env, dll, next.join, "Paint", "", "SetStrokeJoin", "(JI)V") ||
         !resolve(env, dll, next.shader, "Paint", "", "SetShader", "(JJ)V") ||
         !resolve(env, dll, next.linear, "Shader", "", "MakeLinearGradient",
             "(FFFFLjava/lang/Object;JLjava/lang/Object;IIIIILjava/lang/Object;)J") ||
@@ -58,7 +55,6 @@ Java_io_github_gaboron_spwisland_ui_gpu_NativeDraw_bind(JNIEnv* env, jobject, jl
         !resolve(env, dll, next.clip, "Canvas", "", "ClipPath", "(JJIZ)V") ||
         !resolve(env, dll, next.draw, "Canvas", "", "DrawPath", "(JJJ)V") ||
         !resolve(env, dll, next.color, "Paint", "", "SetColor4f", "(JFFFFJ)V") ||
-        !resolve(env, dll, next.width, "Paint", "", "SetStrokeWidth", "(JF)V") ||
         !resolve(env, dll, next.moveTo, "PathBuilder", "PathBuilder", "MoveTo", "(JFF)V") ||
         !resolve(env, dll, next.lineTo, "PathBuilder", "PathBuilder", "LineTo", "(JFF)V") ||
         !resolve(env, dll, next.quadTo, "PathBuilder", "PathBuilder", "QuadTo", "(JFFFF)V") ||

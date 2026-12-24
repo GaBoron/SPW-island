@@ -5,7 +5,6 @@ package io.github.gaboron.spwisland.ui
 import io.github.gaboron.spwisland.core.*
 import java.awt.*
 import javax.swing.*
-import io.github.gaboron.spwisland.longtone.LongToneAnalysis
 import io.github.gaboron.spwisland.ui.gpu.IslandGpuFrame
 
 interface PlaybackActions {
@@ -22,8 +21,7 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
     private val backgroundProgress = IslandProgressTransition()
     private val volumeFeedback = IslandVolumeFeedback(actions::adjustVolume, actions::setVolume)
     private val lyricLayouts = IslandLyricsLayout.Cache()
-    private val longTones = LongToneAnalysis()
-    private val lyricsPreparation = IslandLyricsPreparation(lyricLayouts, longTones, report)
+    private val lyricsPreparation = IslandLyricsPreparation(lyricLayouts, report)
     private var measuredSnapshot: PlaybackSnapshot? = null
     private var measuredSettings: IslandSettings? = null
     private var measuredLayout: IslandLyricsLayout? = null
@@ -59,7 +57,6 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
     var animatedWidth = 280.0
     var animatedHeight = 58.0
     var transition = 1.0
-    var outgoing: PlaybackSnapshot? = null
     val progress = PlaybackProgress(::seekPlayback, volumeFeedback).also { add(it) }
     private fun seekPlayback(positionMs: Long) {
         actions.seek(positionMs)
@@ -148,8 +145,8 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
         val palette = IslandPalette.from(settings, snapshot.metadata.coverRgb)
         val info = if (controls.isNotEmpty()) trackInfo() else null
         return IslandGpuFrame(width, height, lyricGeometry, controlIsland, settings, snapshot,
-            outgoing, lyricsLayout(), outgoing?.takeIf { animation < 1.0 }?.let { lyricLayouts.forSnapshot(it, settings) },
-            longTones, bands, animation, backgroundProgress.mode, backgroundProgress.opacity,
+            lyricsLayout(),
+            bands, animation, backgroundProgress.mode, backgroundProgress.opacity,
             info, if (info != null) infoLabel else null, controls,
             if (controls.isNotEmpty()) progress.presentation() else null,
             if (controls.isNotEmpty()) progress.bounds else null, queue.content(controlIsland?.queue, palette), nativeBlur)
@@ -229,6 +226,5 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
     override fun close() {
         cancelInteractions()
         lyricsPreparation.close()
-        longTones.clear()
     }
 }

@@ -84,8 +84,29 @@ Java_io_github_gaboron_spwisland_platform_WindowsEngine_transition(
     return state.duration > 0 ? JNI_TRUE : JNI_FALSE;
 }
 
-extern "C" JNIEXPORT jdouble JNICALL
-Java_io_github_gaboron_spwisland_platform_WindowsEngine_lineProgress(JNIEnv*, jobject, jdouble transition) {
-    const double seconds = transition * .65;
-    return 1 - std::exp(-10 * seconds) * (std::cos(14 * seconds) + 10.0 / 14 * std::sin(14 * seconds));
+namespace {
+// Exact underdamped step. Compress AMLL's time scale for the short island viewport.
+void spring(double& value, double& velocity, double target, double dt, double stiffness, double damping) {
+    const double decay = damping * .5;
+    const double frequency = std::sqrt(stiffness - decay * decay);
+    const double attenuation = std::exp(-decay * dt);
+    const double c = std::cos(frequency * dt);
+    const double s = std::sin(frequency * dt) / frequency;
+    const double gap = value - target;
+    value = target + attenuation * (gap * c + (velocity + decay * gap) * s);
+    velocity = attenuation * (velocity * c - (stiffness * gap + decay * velocity) * s);
+}
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_gaboron_spwisland_platform_WindowsEngine_stepLyricRow(
+        JNIEnv* env, jobject, jobject buffer, jdouble y, jdouble scale, jdouble seconds) {
+    auto* state = buffer ? static_cast<double*>(env->GetDirectBufferAddress(buffer)) : nullptr;
+    if (!state || env->GetDirectBufferCapacity(buffer) != 4) {
+        if (auto error = env->FindClass("java/lang/IllegalArgumentException"))
+            env->ThrowNew(error, "Invalid lyric spring state");
+        return;
+    }
+    spring(state[0], state[1], y, seconds * 1.45, 76., std::sqrt(76.) * 1.44);
+    spring(state[2], state[3], scale, seconds * 1.45, 90., 18.);
 }

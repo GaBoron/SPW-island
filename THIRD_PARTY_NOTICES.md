@@ -14,7 +14,7 @@ Copyright © 2026 GaBoron
 
 ### AMLL 歌词动画与流光背景
 
-Copyright 归 Apple Music-like Lyrics 各贡献者所有，包括 Steve-xmh。GaBoron 于 2026-09-04 从提交 `58ccd3ffae7ec4e9a6d1cdb0dd88ac8c767f68a8` 的 `packages/core/src/lyric-player/dom/lyric-line.ts` 将逐字抬升、长音强调曲线、持续时间缩放与末词增强移植到灵动词岛，并于 2026-12-19 将曲线适配到 `native/engine/AmllMotion.cpp`，按行批量计算字形簇的位移、缩放和发光强度。插件未内嵌 AMLL 的 DOM、WebGL 或弹簧库。[AMLL 原始实现](https://github.com/amll-dev/applemusic-like-lyrics/blob/58ccd3ffae7ec4e9a6d1cdb0dd88ac8c767f68a8/packages/core/src/lyric-player/dom/lyric-line.ts)
+Copyright 归 Apple Music-like Lyrics 各贡献者所有，包括 Steve-xmh。GaBoron 于 2026-09-04 从提交 `58ccd3ffae7ec4e9a6d1cdb0dd88ac8c767f68a8` 的 `packages/core/src/lyric-player/dom/lyric-line.ts` 将逐字抬升、长音强调曲线、持续时间缩放与末词增强移植到灵动词岛，并于 2026-12-19 将曲线适配到 `native/engine/AmllMotion.cpp`，按行批量计算字形簇的位移、缩放和发光强度。长音判定、逐字错落与行间弹簧参数参照 GaBoron 的 [AMLL into SPW](https://github.com/GaBoron/AMLL-into-SPW/tree/469e976c09c827d623e17d1e2de1948221e2dcd4) 中的 `WordAnimation.kt`、`words.rs`、`ViewportMotion.kt` 和 `LyricStaggerSpacing.kt`。插件未内嵌 AMLL 的 DOM、WebGL 或弹簧库。[AMLL 原始实现](https://github.com/amll-dev/applemusic-like-lyrics/blob/58ccd3ffae7ec4e9a6d1cdb0dd88ac8c767f68a8/packages/core/src/lyric-player/dom/lyric-line.ts)
 
 `IslandArtworkFlow.kt` 改编自 GaBoron 的 [AMLL into SPW](https://github.com/GaBoron/AMLL-into-SPW/tree/e56035ab24482d08cc4d30c2dc251724c1f858ca/src/main/kotlin/io/github/gaboron/amllspw) 中的 `ui/ArtworkFlowRenderer.kt` 和 `cover/BlurredCoverArtwork.kt`，将普通流光的封面预处理、多层旋转和切歌过渡适配到词岛轮廓和播放进度。噪声和暗角来自 SteveXMH 及 AMLL 贡献者的 [Mesh 片段着色器](https://github.com/amll-dev/applemusic-like-lyrics/blob/832bad5f16ec2a7f96d06707ef927c9a4d3713d3/packages/core/src/bg-render/mesh-renderer/mesh.frag.glsl)。
 
