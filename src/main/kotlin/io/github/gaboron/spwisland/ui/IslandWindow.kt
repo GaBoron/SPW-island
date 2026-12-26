@@ -5,6 +5,7 @@ import io.github.gaboron.spwisland.diagnostics.IslandLog
 import io.github.gaboron.spwisland.diagnostics.DiagnosticLatency
 
 import io.github.gaboron.spwisland.core.*
+import io.github.gaboron.spwisland.platform.SpectrumSource
 import io.github.gaboron.spwisland.platform.WindowsOverlay
 import io.github.gaboron.spwisland.platform.WindowsSystemUi
 import java.awt.*
@@ -434,7 +435,8 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         if (resized) window.validate()
         surface.setSize(bounds.width, bounds.height)
         val pulse = if (vibrate && live != null && showContent && surface.hoverPose.fullyShown) {
-            bassMotion.update(live[0], dt).coerceAtMost(margin.toDouble())
+            val impact = live.getOrElse(SpectrumSource.IMPACT) { 0f }
+            bassMotion.update(impact, dt).coerceAtMost(margin.toDouble())
         } else {
             bassMotion.reset()
             0.0

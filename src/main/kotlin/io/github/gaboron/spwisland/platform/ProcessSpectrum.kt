@@ -8,12 +8,12 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
-/** The audio worker owns WASAPI. Only complete four-band frames cross into the JVM. */
+/** The audio worker owns WASAPI. Each frame contains four display bands and one low-frequency impact. */
 internal class ProcessSpectrum(private val notifyFallback: (String) -> Unit = {}) : SpectrumSource {
     @Volatile private var closed = false
     @Volatile private var enabled = false
     private var session = 0L
-    private val silence = FloatArray(4)
+    private val silence = FloatArray(SpectrumSource.IMPACT + 1)
     @Volatile private var sample = silence
     @Volatile private var receivedAt = 0L
     @Volatile private var syntheticFallback = false
@@ -66,7 +66,7 @@ internal class ProcessSpectrum(private val notifyFallback: (String) -> Unit = {}
                 IslandLog.state("spectrum", "capture", "ready")
             }
             while (active(token)) {
-                val next = FloatArray(4)
+                val next = FloatArray(silence.size)
                 if (!read(handle, next)) return
                 synchronized(this) {
                     if (!active(token)) return

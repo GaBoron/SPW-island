@@ -10,20 +10,14 @@ private fun checkBassMotion() {
     for (fps in listOf(30, 60, 120)) {
         val motion = IslandBassMotion()
         val dt = 1.0 / fps
-        check(motion.update(.22f, dt) == 0.0)
-        check(motion.update(.23f, dt) > 0.0)
-        repeat(fps) { motion.update(.7f, dt) }
-        check(motion.update(.7f, dt) > 5.9)
-        // Repeated hits 100 ms apart must regain the same amplitude without a cooldown.
+        check(motion.update(0f, dt) == 0.0)
+        // A single audio frame lasts about 46 ms. Leave a visible trough even at 10 hits/s.
         repeat(5) {
-            val low = motion.update(.1f, .05)
-            check(low < 2.0)
-            check(motion.update(.7f, .05) > 5.7)
+            val frames = List(fps / 10) { i -> motion.update(if (i * dt < .046) 1f else 0f, dt) }
+            check(frames.max() > 5.7 && frames.last() < 2.5)
         }
         repeat(fps / 4) { motion.update(0f, dt) }
         check(motion.update(0f, dt) == 0.0)
-        repeat(fps) { motion.update(.35f, dt) }
-        check(motion.update(.35f, dt) in 2.0..4.0)
         motion.reset()
         check(motion.update(0f, dt) == 0.0)
     }

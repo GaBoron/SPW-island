@@ -5,7 +5,7 @@ import java.awt.Insets
 import java.awt.Rectangle
 import kotlin.math.exp
 
-/** Follow the live low band directly, with a faster attack than release. */
+/** Expand on a detected impact and return quickly enough to separate adjacent beats. */
 internal class IslandBassMotion {
     private var expansion = 0.0
 
@@ -13,11 +13,9 @@ internal class IslandBassMotion {
         expansion = 0.0
     }
 
-    fun update(bass: Float, dt: Double): Double {
-        // Normalized 40–250 Hz energy. Previous beats never change the threshold or gain.
-        val strength = ((bass - THRESHOLD) / (FULL_BASS - THRESHOLD)).coerceIn(0f, 1f)
-        val target = MARGIN * strength.toDouble()
-        val response = if (target > expansion) .016 else .035
+    fun update(impact: Float, dt: Double): Double {
+        val target = MARGIN * impact.toDouble()
+        val response = if (target > expansion) .010 else .035
         expansion += (target - expansion) * (1 - exp(-dt / response))
         if (target == 0.0 && expansion < .04) expansion = 0.0
         return expansion
@@ -25,8 +23,6 @@ internal class IslandBassMotion {
 
     companion object {
         const val MARGIN = 6
-        private const val THRESHOLD = .22f
-        private const val FULL_BASS = .55f
 
         fun reserve(padding: Insets, notch: Boolean) {
             padding.left += MARGIN
