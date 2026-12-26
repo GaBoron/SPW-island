@@ -394,8 +394,8 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         placementAnchor = position.second
         panel.anchor = placementAnchor
         val vibrate = settings.vibrateOnBass
-        val restArea = if (vibrate) IslandBassMotion.workArea(screen, settings.notch, currentWidth, currentHeight)
-            else screen
+        val margin = if (vibrate) IslandBassMotion.margin(screen, settings.notch, currentWidth, currentHeight) else 0
+        val restArea = if (margin > 0) IslandBassMotion.workArea(screen, settings.notch, margin) else screen
         val main = IslandPlacement.bounds(restArea, position.first,
             currentWidth, currentHeight, placementAnchor)
         val hoverRegion = java.awt.geom.AffineTransform.getTranslateInstance(
@@ -433,14 +433,14 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         if (window.bounds != bounds) window.bounds = bounds
         if (resized) window.validate()
         surface.setSize(bounds.width, bounds.height)
-        // Move only the child, keeping the backing window and placement anchor still.
-        if (vibrate && live != null && showContent && surface.hoverPose.fullyShown) {
-            val offset = bassMotion.update(live[0], dt)
-            if (!panel.expanded && controls == null && press == null) {
-                IslandBassMotion.shift(islandBounds, screen, settings.notch, offset)
-            }
-        } else bassMotion.reset()
-        panel.setBounds(islandBounds.x - bounds.x, islandBounds.y - bounds.y, islandBounds.width, islandBounds.height)
+        val pulse = if (vibrate && live != null && showContent && surface.hoverPose.fullyShown) {
+            bassMotion.update(live[0], dt).coerceAtMost(margin.toDouble())
+        } else {
+            bassMotion.reset()
+            0.0
+        }
+        val resting = Rectangle(islandBounds).apply { translate(-bounds.x, -bounds.y) }
+        panel.place(resting, if (panel.expanded || controls != null || press != null) 0.0 else pulse)
         panel.hoverSettled = surface.hoverPose.fullyShown
         panel.updateProgressTransition(dt)
         panel.doLayout()

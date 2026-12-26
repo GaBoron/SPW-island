@@ -31,14 +31,25 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
     private var infoShape: ShapedText? = null
     private var previousFrame: IslandHoverGeometry.Frame? = null
     internal var controlIsland: ControlIsland? = null
-    internal val mainBounds get() = controlIsland?.main ?: Rectangle(0, 0, width, height)
+    private var rim = 0
+    private var outlineInset = 0.0
+    private val topRim get() = if (settings.notch) 0 else rim
+
+    // Swing needs integer bounds for input. Leave the fractional part to the Skia contour.
+    internal fun place(resting: Rectangle, pulse: Double) {
+        rim = kotlin.math.ceil(pulse).toInt()
+        outlineInset = rim - pulse
+        setBounds(resting.x - rim, resting.y - topRim, resting.width + 2 * rim, resting.height + topRim + rim)
+    }
+
+    internal val mainBounds get() = controlIsland?.main ?: Rectangle(rim, topRim, width - 2 * rim, height - topRim - rim)
     private val lyricGeometry get() = IslandContentGeometry.from(mainBounds, animatedWidth, animatedHeight,
         anchor, settings.notch, settings.cornerRoundness)
 
     internal fun frame(pose: IslandHoverMotion.Pose = IslandHoverMotion.Pose.SHOWN): IslandHoverGeometry.Frame {
-        val main = mainBounds
-        return IslandHoverGeometry.frame(main.width, main.height, settings.notch, settings.cornerRoundness,
-            pose, previousFrame, controlIsland).also { previousFrame = it }
+        val main = controlIsland?.main
+        return IslandHoverGeometry.frame(main?.width ?: width, main?.height ?: height, settings.notch,
+            settings.cornerRoundness, pose, previousFrame, controlIsland, outlineInset).also { previousFrame = it }
     }
 
     override fun contains(x: Int, y: Int) = super.contains(x, y) && frame().shape.contains(x.toDouble(), y.toDouble())

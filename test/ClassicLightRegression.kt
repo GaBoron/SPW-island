@@ -4,6 +4,7 @@ package io.github.gaboron.spwisland.ui
 import io.github.gaboron.spwisland.core.*
 import io.github.gaboron.spwisland.platform.LocalTrackMetadata
 import java.awt.Font
+import java.awt.Rectangle
 import java.awt.font.TextHitInfo
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
@@ -62,6 +63,7 @@ internal fun checkClassicLight() {
             val line = LyricLine(0, 1000, "MMMM", "歌词翻译", listOf(Word(0, 400, "MM"), Word(600, 1000, "MM")))
             panel.snapshot = PlaybackSnapshot(Track("Track", "", ""), line, 500, true,
                 PlaybackStatus.READY, TrackMetadata(1000), listOf(line))
+            checkBassContour(panel, light)
             for (low in listOf(false, true)) {
                 panel.settings = light.copy(lowPerformance = low)
                 repeat(3) { panel.updateProgressTransition(.25) }
@@ -80,6 +82,35 @@ internal fun checkClassicLight() {
         }
     }
     println("Classic light palette, cover accents, karaoke, translation and progress passed in Skia")
+}
+
+private fun checkBassContour(panel: IslandPanel, light: IslandSettings) {
+    val rest = Rectangle(20, 20, 320, 96)
+    for (notch in listOf(false, true)) {
+        panel.settings = light.copy(notch = notch, bassVibration = true)
+        panel.place(rest, 0.0)
+        val initial = panel.frame().shape.bounds2D
+        val content = panel.gpuFrame().content
+        val motion = IslandBassMotion()
+        var peakPixels = 0
+        repeat(16) {
+            val pulse = motion.update(.7f, 1.0 / 60)
+            panel.place(rest, pulse)
+            val shape = panel.frame().shape.bounds2D
+            val text = panel.gpuFrame().content
+            check(text.copy(x = text.x + (panel.x - rest.x), y = text.y + (panel.y - rest.y)) == content)
+            check(kotlin.math.abs(shape.centerX + panel.x - rest.x - initial.centerX) < .001)
+            check(kotlin.math.abs(shape.width - initial.width - 2 * pulse) < .001)
+            val top = if (notch) 0.0 else pulse
+            check(kotlin.math.abs(shape.minY + panel.y - rest.y - initial.minY + top) < .001)
+            check(kotlin.math.abs(shape.maxY + panel.y - rest.y - initial.maxY - pulse) < .001)
+            checkControlPixels(panel) { pixel ->
+                val bottom = (0 until panel.height).last { y -> pixel(panel.width / 2, y) ushr 24 > 100 }
+                peakPixels = maxOf(peakPixels, panel.y + bottom - rest.y - rest.height + 1)
+            }
+        }
+        check(peakPixels >= 5 && panel.bounds == rest)
+    }
 }
 
 private fun checkKaraokeBoundary() {

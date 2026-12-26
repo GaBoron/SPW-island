@@ -10,30 +10,23 @@ private fun checkBassMotion() {
     for (fps in listOf(30, 60, 120)) {
         val motion = IslandBassMotion()
         val dt = 1.0 / fps
-        repeat(fps) { check(motion.update(.05f, dt) == 0) }
+        check(motion.update(.16f, dt) == 0.0)
+        repeat(fps) { check(motion.update(0f, dt) == 0.0) }
         val frames = List(fps) { motion.update(.7f, dt) }
-        check(frames.max() >= 3 && frames.min() <= -1)
-        check(frames.drop(fps / 4).all { it == 0 })
-        repeat(fps / 2) { check(motion.update(0f, dt) == 0) }
-        check(List(fps / 5) { motion.update(.7f, dt) }.max() >= 3)
+        check(frames.max() > 5.0 && frames.all { it in 0.0..6.0 })
+        check(frames.drop(fps / 4).all { it == 0.0 })
+        repeat(fps / 2) { check(motion.update(0f, dt) == 0.0) }
+        check(List(fps / 5) { motion.update(.7f, dt) }.max() > 5.0)
         motion.reset()
-        check(motion.update(0f, dt) == 0)
-        val screen = Rectangle(-1280, 30, 1280, 720)
-        for (notch in listOf(false, true)) {
-            val area = IslandBassMotion.workArea(screen, notch, 400, 50)
-            val rest = Rectangle(area.x, area.y, 400, 50)
-            val canvas = Rectangle(rest)
-            val padding = java.awt.Insets(0, 0, 0, 0)
-            IslandBassMotion.reserve(padding, notch)
-            canvas.grow(padding.left, padding.top)
-            for (offset in frames) {
-                val moved = Rectangle(rest)
-                IslandBassMotion.shift(moved, screen, notch, offset)
-                check(canvas.contains(moved) && screen.contains(moved))
-                if (notch) check(moved.y == screen.y && moved.x == rest.x + offset)
-                else check(moved.x == rest.x && moved.y == rest.y + offset)
-            }
-        }
+        check(motion.update(0f, dt) == 0.0)
+    }
+    val screen = Rectangle(-1280, 30, 1280, 720)
+    for (notch in listOf(false, true)) {
+        val margin = IslandBassMotion.margin(screen, notch, 400, 50)
+        check(margin == 6 && IslandBassMotion.margin(screen, notch, 1278, 50) == 1)
+        val area = IslandBassMotion.workArea(screen, notch, margin)
+        check(area.x == screen.x + margin && area.maxX == screen.maxX - margin)
+        check(area.y == screen.y + (if (notch) 0 else margin) && area.maxY == screen.maxY - margin)
     }
 }
 

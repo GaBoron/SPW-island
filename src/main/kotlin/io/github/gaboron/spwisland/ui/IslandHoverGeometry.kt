@@ -9,21 +9,29 @@ import kotlin.math.ceil
 /** Maps visibility motion to a sticky notch or a centred capsule/circle, without scaling content. */
 internal object IslandHoverGeometry {
     data class MaskKey(val width: Int, val height: Int, val notch: Boolean, val roundness: Int,
-                       val reveal: Double, val prewarm: Boolean, val controls: ControlIsland?)
+                       val reveal: Double, val prewarm: Boolean, val controls: ControlIsland?, val inset: Double)
     data class Frame(val shape: Shape, val lyrics: Shape, val maskKey: MaskKey, val opacity: Double,
                      val contentOpacity: Double, val contentOffsetY: Double)
 
     fun frame(width: Int, height: Int, notch: Boolean, roundness: Int,
-              pose: IslandHoverMotion.Pose, previous: Frame? = null, controls: ControlIsland? = null): Frame {
+              pose: IslandHoverMotion.Pose, previous: Frame? = null, controls: ControlIsland? = null, inset: Double = 0.0): Frame {
         val reveal = pose.reveal
         val prewarm = reveal == 0.0 && pose.animating
-        val key = MaskKey(width, height, notch, roundness, reveal, prewarm, controls)
+        val key = MaskKey(width, height, notch, roundness, reveal, prewarm, controls, inset)
         if (previous != null && previous.maskKey == key) return previous
         val w = (width - 1.0).coerceAtLeast(0.0)
         val h = (height - 1.0).coerceAtLeast(0.0)
         // Request a useful glass crop before revealing, rather than sampling an empty contour.
-        val body = if (reveal == 1.0 || prewarm) IslandGeometry.silhouette(width, height, notch, roundness)
-            else IslandOutline.body(w, h, notch, roundness, reveal)
+        val body = when {
+            inset > 0.0 -> {
+                val top = if (notch) 0.0 else inset
+                IslandOutline.body(w - 2 * inset, h - top - inset, notch, roundness, reveal).apply {
+                    transform(AffineTransform.getTranslateInstance(inset, top))
+                }
+            }
+            reveal == 1.0 || prewarm -> IslandGeometry.silhouette(width, height, notch, roundness)
+            else -> IslandOutline.body(w, h, notch, roundness, reveal)
+        }
         val lyrics = if (controls == null || controls.main.x == 0 && controls.main.y == 0) body
             else AffineTransform.getTranslateInstance(controls.main.x.toDouble(), controls.main.y.toDouble())
                 .createTransformedShape(body)
