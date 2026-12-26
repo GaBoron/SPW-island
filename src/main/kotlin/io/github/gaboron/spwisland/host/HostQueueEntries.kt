@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.host
 
-import io.github.gaboron.spwisland.spwhooks.SpwHooks
+import io.github.gaboron.spwhooks.SpwHooks
 import io.github.gaboron.spwisland.core.PlaybackQueue
 
 /** Resolve SPW's renamed queue and media getters once, without loading a Compose player page. */

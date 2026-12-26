@@ -1,33 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.host
 
-import io.github.gaboron.spwisland.spwhooks.SpwHooks
+import io.github.gaboron.spwhooks.playback.VolumeBindings
+
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import java.lang.reflect.InvocationTargetException
-import java.lang.reflect.Method
 import javax.swing.SwingUtilities
 
 /** Updates SPW 1.19's player, Compose state and saved volume without the hotkey's toast. */
 internal class HostVolumeControl(private val report: (Throwable) -> Unit) : AutoCloseable {
-    private data class Binding(val config: Any, val read: Method, val update: Method,
-                               val controller: Any, val change: Method, val storage: Any, val save: Method)
-    private val binding by lazy { runCatching {
-        val loader = WorkshopApi::class.java.classLoader
-        val config = Class.forName("com.xuncorp.voxzen.util.AppConfig", false, loader)
-        val hooks = SpwHooks(loader)
-        val controller = hooks.resolve(SpwHooks.PLAYBACK)
-        val storage = Class.forName("com.xuncorp.voxzen.util.Spkv", false, loader)
-        val floatType = Float::class.javaPrimitiveType!!
-        val read = config.getMethod("getVolume")
-        val update = config.getMethod("updateVolume", floatType)
-        val change = hooks.resolve(SpwHooks.CHANGE_VOLUME)
-        val save = storage.getMethod("encode", String::class.java, floatType)
-        check(read.returnType == floatType && listOf(update, change, save).all { it.returnType == Void.TYPE }) {
-            "SPW 音量接口签名不兼容"
-        }
-        Binding(config.getField("INSTANCE").get(null), read, update,
-            controller.getField("INSTANCE").get(null), change, storage.getField("INSTANCE").get(null), save)
-    } }
+    private val binding by lazy { runCatching { VolumeBindings.resolve(WorkshopApi::class.java.classLoader) } }
     @Volatile private var closed = false
     private var failureReported = false
 

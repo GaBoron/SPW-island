@@ -21,6 +21,14 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check out SPW Hook Helper
+        uses: actions/checkout@v7
+        with:
+          repository: GaBoron/SPW-Hook-Helper
+          ref: de1c3830d82ef63910491f4464cc62e70891f997
+          path: .spw-helper
+          persist-credentials: false
+
       - name: Set up JDK 25
         uses: actions/setup-java@v6
         with:

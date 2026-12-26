@@ -2,6 +2,9 @@
 @file:OptIn(com.xuncorp.spw.workshop.api.UnstableSpwWorkshopApi::class)
 package io.github.gaboron.spwisland.host
 
+import io.github.gaboron.spwhooks.Members
+import io.github.gaboron.spwhooks.compose.HostPlayerTarget
+
 import com.xuncorp.spw.workshop.api.PluginPermission
 import com.xuncorp.spw.workshop.api.PluginPermissionDeniedException
 import com.xuncorp.spw.workshop.api.WorkshopApi
@@ -161,13 +164,8 @@ internal class HostPlayerVisibility(
         private val expanded = method(plan.expanded)
         private var handle: AutoCloseable? = null
 
-        private fun method(member: HostPlayerTarget.Member): Method {
-            val signature = MethodType.fromMethodDescriptorString(member.descriptor, loader)
-            return Class.forName(member.owner.replace('/', '.'), false, loader)
-                .getDeclaredMethod(member.name, *signature.parameterArray()).also {
-                    check(it.returnType == signature.returnType() && it.trySetAccessible())
-                }
-        }
+        private fun method(member: HostPlayerTarget.Member) =
+            Members.method(loader, member.owner, member.name, member.descriptor)
 
         fun install() {
             // Hook lambdas, Composer and all Kotlin/Compose helpers must resolve in the host runtime.

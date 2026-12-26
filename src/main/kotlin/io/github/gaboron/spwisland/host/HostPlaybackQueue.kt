@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.host
 
-import io.github.gaboron.spwisland.spwhooks.SpwHooks
+import io.github.gaboron.spwhooks.queue.PlaybackModes
+import io.github.gaboron.spwhooks.queue.HostQueueSelection
+
 import com.xuncorp.spw.workshop.api.PluginPermission
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import io.github.gaboron.spwisland.core.*
 import io.github.gaboron.spwisland.diagnostics.DiagnosticExecutors
 import io.github.gaboron.spwisland.diagnostics.IslandLog
 import java.lang.reflect.InvocationTargetException
-import java.lang.reflect.Method
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -20,21 +21,11 @@ internal class HostPlaybackQueue(
     private val changed: (PlaybackMode?) -> Unit,
     private val report: (Throwable) -> Unit
 ) : AutoCloseable {
-    private class Binding {
-        private val loader = WorkshopApi::class.java.classLoader
-        private val hooks = SpwHooks(loader)
-        private val controllerType = hooks.resolve(SpwHooks.PLAYBACK)
-        private val controller = controllerType.getField("INSTANCE").get(null)
-        private val queue = hooks.resolve(SpwHooks.QUEUE_FLOW)
-        private val value = loader.loadClass("kotlinx.coroutines.flow.StateFlow").getMethod("getValue")
-        private val change = hooks.resolve(SpwHooks.CHANGE_MODE)
-        private val modeType = change.parameterTypes.single()
-        private val modes = modeType.enumConstants.associateBy { (it as Enum<*>).name }
+    private class Binding : PlaybackModes(WorkshopApi::class.java.classLoader) {
         private val names = mapOf(
             PlaybackMode.SEQUENTIAL to "CircleEnd", PlaybackMode.REPEAT_ALL to "Circle",
             PlaybackMode.REPEAT_ONE to "RepeatOne", PlaybackMode.SHUFFLE to "Random"
         )
-        private var mode: Method? = null
         private val entries by lazy { runCatching { HostQueueEntries(hooks) } }
         val selection by lazy { HostQueueSelection(controller) }
 
@@ -43,11 +34,7 @@ internal class HostPlaybackQueue(
         fun state(): Any = checkNotNull(value.invoke(queue.invoke(controller))) { "SPW 播放队列状态不可用" }
 
         fun read(state: Any): PlaybackMode {
-            // SPW can rename the queue state and enum. The setter and getter still share the enum type.
-            val getter = mode?.takeIf { it.declaringClass.isInstance(state) } ?: state.javaClass.methods.single {
-                it.parameterCount == 0 && it.returnType == modeType
-            }.also { mode = it }
-            val name = (getter.invoke(state) as Enum<*>).name
+            val name = modeName(state)
             return names.entries.single { it.value == name }.key
         }
 

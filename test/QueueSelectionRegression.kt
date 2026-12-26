@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.host
 
+import io.github.gaboron.spwhooks.queue.HostQueueSelection
+
 import java.net.URLClassLoader
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
