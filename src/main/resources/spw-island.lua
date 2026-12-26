@@ -104,13 +104,36 @@ technique Draw {
 
 local capacity = 64 + 3600 * 1024 * 8
 local win = ffi.C
-local function disconnect(d)
+local function unmap(d)
     if d.header ~= nil then win.UnmapViewOfFile(ffi.cast("void *",d.header)) end
-    d.header, d.sequence, d.ready = nil, nil, false
+    d.header, d.sequence, d.ready, d.buffer = nil, nil, false, nil
+end
+
+local function release_frame(d)
     if d.texture ~= nil then gs.gs_texture_destroy(d.texture) end
-    d.texture, d.buffer = nil, nil
     if d.target then obs.gs_texrender_destroy(d.target) end
-    d.target = nil
+    d.texture, d.target = nil, nil
+end
+
+-- Source callbacks hold the Lua lock. Only the render thread may take the
+-- graphics lock first, so hand off GPU objects even for the last source.
+local pending = {}
+local function release_pending()
+    for i = #pending, 1, -1 do
+        local d = pending[i]
+        release_frame(d)
+        if d.effect then obs.gs_effect_destroy(d.effect) end
+        pending[i] = nil
+    end
+end
+
+function script_unload()
+    -- OBS detaches render callbacks and destroys Lua sources before unload.
+    if #pending == 0 then return end
+    obs.obs_enter_graphics()
+    local ok, err = pcall(release_pending)
+    obs.obs_leave_graphics()
+    if not ok then error(err) end
 end
 
 local function connect(d, now)
@@ -158,7 +181,8 @@ local function receive(d)
     a[0] = now
     local seq, stamp = a[1], a[2]
     if stamp == 0 or (now-stamp)%4294967296 > 2000 then
-        disconnect(d)
+        unmap(d)
+        release_frame(d)
         return false
     end
     if seq == d.sequence or seq%2 == 1 then return d.ready end
@@ -202,11 +226,24 @@ local function pair(param,x,y)
     obs.gs_effect_set_vec2(param,vec)
 end
 
+local function ensure_effect(d)
+    if d.params then return d.effect end
+    -- Cache compilation failure as well, to avoid retrying on every frame.
+    d.params = {}
+    d.effect = obs.gs_effect_create(shader,"spw-island.effect",nil)
+    if d.effect then
+        for _,name in ipairs({"origin","extent","pixel","mode","zoom","island"}) do
+            d.params[name] = obs.gs_effect_get_param_by_name(d.effect,name)
+        end
+    end
+    return d.effect
+end
+
 local function render_filter(d)
     local target = obs.obs_filter_get_target(d.source)
     local w = target and obs.obs_source_get_base_width(target) or 0
     local h = target and obs.obs_source_get_base_height(target) or 0
-    if not d.effect or w == 0 or h == 0 or not receive(d) then
+    if w == 0 or h == 0 or not ensure_effect(d) or not receive(d) then
         obs.obs_source_skip_video_filter(d.source)
         return
     end
@@ -247,24 +284,14 @@ local function register(filter)
         def.get_height = function(d) return d.ch end
     end
     def.create = function(settings,source)
-        local d = {source=source, filter=filter, cw=1920, ch=1080, params={}}
-        if filter then
-            obs.obs_enter_graphics()
-            d.effect = obs.gs_effect_create(shader,"spw-island.effect",nil)
-            if d.effect then
-                for _,name in ipairs({"origin","extent","pixel","mode","zoom","island"}) do
-                    d.params[name] = obs.gs_effect_get_param_by_name(d.effect,name)
-                end
-            end
-            obs.obs_leave_graphics()
-        end
-        return d
+        return {source=source, filter=filter, cw=1920, ch=1080}
     end
     def.destroy = function(d)
-        obs.obs_enter_graphics()
-        disconnect(d)
-        if d.effect then obs.gs_effect_destroy(d.effect) end
-        obs.obs_leave_graphics()
+        unmap(d)
+        if d.texture ~= nil or d.target or d.effect then
+            pending[#pending+1] = {texture=d.texture, target=d.target, effect=d.effect}
+            d.texture, d.target, d.effect, d.params = nil, nil, nil, nil
+        end
     end
     obs.obs_register_source(def)
 end
@@ -273,5 +300,6 @@ function script_description()
     return "在 SPW 中启用 OBS 输出。右键场景添加“灵动词岛 · 场景背景”效果滤镜以使用实时玻璃，或单独添加“灵动词岛 · 透明画布”来源。两者选一。"
 end
 
+obs.obs_add_main_render_callback(release_pending)
 register(true)
 register(false)
