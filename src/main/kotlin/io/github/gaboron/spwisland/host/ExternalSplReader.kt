@@ -15,15 +15,17 @@ internal object ExternalSplReader {
             Row(time(start), if (end == null) body else body.substring(0, end.range.first), end?.let(::time))
         }.toList()
         if (rows.isEmpty()) return listOf(ExternalLyricLine(0, durationMs.coerceAtLeast(1),
-            content.trim(), "", emptyList()))
+            content.trim(), "", emptyList(), hasExplicitEnd = true))
         val grouped = rows.groupBy { it.start }.entries.sortedBy { it.key }
         return grouped.mapIndexed { index, (start, group) ->
             val main = group.first()
             val nextStart = grouped.getOrNull(index + 1)?.key
-            val end = (main.end ?: nextStart ?: durationMs.takeIf { it > start } ?: start + 5_000).coerceAtLeast(start)
+            val explicitEnd = main.end?.takeIf { it > start }
+            val end = (explicitEnd ?: nextStart ?: durationMs.takeIf { it > start } ?: start + 5_000).coerceAtLeast(start)
             val words = words(main.body, start, end)
             ExternalLyricLine(start, end, wordTime.replace(main.body, ""),
-                group.drop(1).joinToString("\n") { wordTime.replace(it.body, "") }, words)
+                group.drop(1).joinToString("\n") { wordTime.replace(it.body, "") }, words,
+                hasExplicitEnd = explicitEnd != null)
         }
     }
 
@@ -54,5 +56,5 @@ internal object ExternalSplReader {
 }
 
 internal data class ExternalLyricLine(val startMs: Long, val endMs: Long, val text: String,
-    val translation: String, val words: List<ExternalLyricWord>)
+    val translation: String, val words: List<ExternalLyricWord>, val hasExplicitEnd: Boolean = endMs > startMs)
 internal data class ExternalLyricWord(val startMs: Long, val endMs: Long, val text: String)

@@ -43,5 +43,6 @@ class IslandPlaybackExtension : PlaybackExtensionPoint {
 }
 
 private fun PlaybackExtensionPoint.LyricsLine.toLyricLine() =
-    LyricLine(startTime, endTime, pureMainText, pureSubText,
-        lyricsCells.map { Word(it.startTime, it.endTime, it.text) })
+    LyricLine(startTime, maxOf(startTime, endTime), pureMainText, pureSubText,
+        lyricsCells.map { Word(it.startTime, it.endTime, it.text) },
+        hasExplicitEnd = endTime > startTime)

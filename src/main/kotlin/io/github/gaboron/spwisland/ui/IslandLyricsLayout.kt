@@ -10,7 +10,7 @@ class IslandLyricsLayout private constructor(snapshot: PlaybackSnapshot, private
                                              selectedLines: List<LyricLine>) {
     val blocks = selectedLines
         .map { IslandTextBlock(snapshot, settings, it) }
-        .ifEmpty { listOf(IslandTextBlock(snapshot, settings)) }
+        .ifEmpty { listOf(IslandTextBlock(snapshot, settings, null)) }
     private val rowGap = if (blocks.size > 1) maxOf(8f, settings.fontSize * .36f) else 0f
     private val contentHeight = blocks.sumOf { it.height.toDouble() }.toFloat() + rowGap * (blocks.size - 1)
     private val contentLayout = IslandContentLayout.from(

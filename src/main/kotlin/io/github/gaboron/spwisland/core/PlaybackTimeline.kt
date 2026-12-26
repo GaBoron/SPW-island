@@ -102,7 +102,8 @@ class PlaybackTimeline(nanoTime: () -> Long = System::nanoTime) : PlaybackSource
         val raw = value.filter {
             it.text.isNotBlank() && it.startMs >= 0 && it.endMs >= it.startMs
         }
-        val initial = ChineseTranslation.classifyDocument(raw)
+        val normalized = markSynthesizedEnds(raw)
+        val initial = ChineseTranslation.classifyDocument(normalized)
         val document = LyricsDocument.EMPTY.withUpdates(initial)
         synchronized(this) {
             if (token != generation || status == PlaybackStatus.ENDED) return
@@ -175,4 +176,22 @@ class PlaybackTimeline(nanoTime: () -> Long = System::nanoTime) : PlaybackSource
     }
     private data class PausedPresentation(val track: Track?, val line: LyricLine?,
                                           val positionMs: Long, val lyrics: LyricsDocument)
+
+    companion object {
+        // Host LRC parsers commonly fill endMs with the next line's startMs when the source has no
+        // explicit end timestamps. Detect that zero-gap, line-only pattern so the 4s fallback applies.
+        private fun markSynthesizedEnds(lines: List<LyricLine>): List<LyricLine> {
+            if (lines.any { it.hasWordTimingEvidence }) return lines
+            val distinctStarts = lines.map { it.startMs }.distinct().sorted()
+            if (distinctStarts.size < 3) return lines
+            val nextStart = distinctStarts.zipWithNext().toMap()
+            val lastStart = distinctStarts.last()
+            val synthesized = lines.all { line ->
+                val expected = nextStart[line.startMs]
+                if (expected != null) line.endMs == expected else true
+            } && lines.any { it.startMs == lastStart }
+            if (!synthesized) return lines
+            return lines.map { if (it.hasExplicitEnd) it.copy(hasExplicitEnd = false) else it }
+        }
+    }
 }

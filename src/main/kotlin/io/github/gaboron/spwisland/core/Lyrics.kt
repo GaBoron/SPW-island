@@ -4,7 +4,8 @@ package io.github.gaboron.spwisland.core
 data class Track(val title: String, val artist: String, val path: String, val playbackId: String = "") : java.io.Serializable
 data class Word(val startMs: Long, val endMs: Long, val text: String) : java.io.Serializable
 data class LyricLine(val startMs: Long, val endMs: Long, val text: String,
-                     val translation: String?, val words: List<Word>) : java.io.Serializable {
+                     val translation: String?, val words: List<Word>,
+                     val hasExplicitEnd: Boolean = endMs > startMs) : java.io.Serializable {
     // Keep every trustworthy cell, including a single cell spanning the full line. Whether those
     // cells represent line or word timing can only be decided from the complete song.
     val timedWords: List<Word> = words.takeIf { cells ->

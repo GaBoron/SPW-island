@@ -49,12 +49,21 @@ internal object CurrentLyricsDocument {
             val displayStart = maxOf(start, nextFreeStart)
             nextFreeStart = displayStart + 1
             val encoded = cells[displayStart to text] ?: cells[start to text]
-            val end = row.endMs.takeIf { it >= start } ?: span?.endMs
-                ?: nextStarts[start] ?: duration.takeIf { it > start } ?: (start + 5000)
+            val nextStart = nextStarts[start]
+            val explicitRowEnd = row.endMs.takeIf { it > start }?.takeUnless { candidate ->
+                span == null && encoded != null && !encoded.hasExplicitEnd &&
+                    (candidate == nextStart || (duration > start && candidate == duration))
+            }
+            val explicitEnd = span?.endMs?.takeIf { it > start }
+                ?: explicitRowEnd
+                ?: encoded?.takeIf { it.hasExplicitEnd }?.endMs?.takeIf { it > start }
+            val end = explicitEnd ?: row.endMs.takeIf { it >= start } ?: nextStart
+                ?: duration.takeIf { it > start } ?: (start + 5000)
             val words = align(row.text, span?.words.orEmpty()).ifEmpty {
                 align(row.text, encoded?.words.orEmpty())
             }
-            LyricLine(start, end, row.text, row.translation.trim().ifBlank { null }, words)
+            LyricLine(start, end, row.text, row.translation.trim().ifBlank { null }, words,
+                hasExplicitEnd = explicitEnd != null)
         }
     }
 
@@ -82,7 +91,7 @@ internal object CurrentLyricsDocument {
 }
 
 internal fun ExternalLyricLine.toLine() = LyricLine(startMs, endMs, text,
-    translation.takeIf(String::isNotBlank), words.map { Word(it.startMs, it.endMs, it.text) })
+    translation.takeIf(String::isNotBlank), words.map { Word(it.startMs, it.endMs, it.text) }, hasExplicitEnd)
 
 internal fun LyricLine.shifted(offset: Long): LyricLine {
     if (offset == 0L) return this
