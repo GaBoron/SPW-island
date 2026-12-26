@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="76" height="20" viewBox="0 0 76 20" role="img" aria-label="OBS 兼容">
   <title>OBS 兼容</title>
-  <rect width="76" height="20" rx="5" fill="#B45309"/>
+  <rect width="76" height="20" rx="5" fill="#292B32"/>
   <path transform="translate(6 4) scale(0.75)" d="M1 3h10v10H1ZM11 7l4-3v8l-4-3" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
   <text x="21" y="14" textLength="49" lengthAdjust="spacingAndGlyphs" fill="white" font-family="Arial, Liberation Sans, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="11" font-weight="600">OBS 兼容</text>
 </svg>

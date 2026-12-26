@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="131" height="20" viewBox="0 0 131 20" role="img" aria-label="GPL-3.0 + AGPL-3.0">
   <title>GPL-3.0 + AGPL-3.0</title>
-  <rect width="131" height="20" rx="5" fill="#278354"/>
+  <rect width="131" height="20" rx="5" fill="#286749"/>
   <path transform="translate(6 4) scale(0.75)" d="M8 1v13M4 14h8M2 4h12M4 4l-3 6q3 3 6 0ZM12 4l-3 6q3 3 6 0Z" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
   <text x="21" y="14" textLength="104" lengthAdjust="spacingAndGlyphs" fill="white" font-family="Arial, Liberation Sans, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="11" font-weight="600">GPL-3.0 + AGPL-3.0</text>
 </svg>
