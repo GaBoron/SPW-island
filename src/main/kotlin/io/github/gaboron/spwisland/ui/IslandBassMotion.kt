@@ -25,7 +25,7 @@ internal class IslandBassMotion {
 
     companion object {
         const val MARGIN = 6
-        private const val THRESHOLD = .18f
+        private const val THRESHOLD = .22f
         private const val FULL_BASS = .55f
 
         fun reserve(padding: Insets, notch: Boolean) {
