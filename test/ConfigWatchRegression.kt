@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 /** Simulate a host notification during a read without touching a user's settings. */
 internal fun checkConfigWatch() {
+    checkHostSettings()
     val file = Path.of(System.getProperty("java.io.tmpdir"), "island-${UUID.randomUUID()}.json")
     val reads = LinkedBlockingQueue<Int>()
     val resume = CountDownLatch(1)

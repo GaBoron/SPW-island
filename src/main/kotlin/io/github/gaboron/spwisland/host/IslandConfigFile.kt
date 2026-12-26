@@ -19,19 +19,22 @@ internal class IslandConfigFile(private val path: Path) : ConfigHelper {
     private var loaded: ByteArray? = null
 
     override fun getConfigPath() = path
-    @Suppress("UNCHECKED_CAST")
     override fun <T> get(key: String, defaultValue: T): T {
-        val element = values[key]?.takeUnless { it.isJsonNull } ?: return defaultValue
-        val value: Any = if (element.isJsonPrimitive) {
-            val primitive = element.asJsonPrimitive
-            when {
-                primitive.isBoolean -> primitive.asBoolean
-                primitive.isNumber -> primitive.asDouble
-                else -> primitive.asString
-            }
-        } else return defaultValue
+        val value = primitive(key) ?: return defaultValue
+        if (defaultValue != null && !defaultValue.javaClass.isInstance(value)) return defaultValue
+        @Suppress("UNCHECKED_CAST")
         return value as T
     }
+
+    fun primitive(key: String): Any? {
+        val value = values[key]?.takeIf { it.isJsonPrimitive }?.asJsonPrimitive ?: return null
+        return when {
+            value.isBoolean -> value.asBoolean
+            value.isNumber -> value.asDouble
+            else -> value.asString
+        }
+    }
+
     override fun set(key: String, value: Any) { values.add(key, gson.toJsonTree(value)) }
 
     override fun reload(): Boolean = IslandLog.attempt("IslandConfigFile", "reload.attempt1") { reload(Files.readAllBytes(path)) }.getOrDefault(false)

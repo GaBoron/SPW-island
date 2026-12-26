@@ -24,7 +24,7 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
     // mutable cache, which can still contain the position from before the latest drag.
     private val listener = Consumer<ConfigHelper> { watcher.request() }
     init {
-        migrateSettings()
+        loadSettings()
         accepted = decode()
         SettingsDiagnostics.changed(null, checkNotNull(accepted), "initial")
         manager.addConfigChangeListener("island.json", listener)
@@ -32,15 +32,14 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
     }
 
     override fun read(): IslandSettings = synchronized(lock) { accepted ?: decode() }
-    private fun migrateSettings() {
+    private fun loadSettings() {
         // Native sliders use floating-point values. Persist whole-number settings as integers
         // so reopening SPW does not inherit noisy fractional values from the slider thumb.
         if (!Files.exists(config.getConfigPath()) || !config.reload()) return
-        val migrated = migrateCornerRoundnessForV0100() or normalizeIntegerSettings() or
-            normalizeBackgroundProgressSetting()
-        if (migrated) check(saveConfig()) { "词岛旧设置迁移失败，请检查 SPW 配置目录权限。" }
+        val normalized = normalizeIntegerSettings() or normalizeBackgroundProgressSetting()
+        if (normalized) saveConfig()
     }
-    private fun decode(): IslandSettings = IslandSettings(
+    private fun decode(): IslandSettings = readPosition().applyTo(IslandSettings(
         // An incomplete settings write must not change an accepted visibility policy.
         enabled = config.get("enabled", accepted?.enabled ?: true), translation = config.get("translation", true),
         karaoke = config.get("karaoke", true),
@@ -78,17 +77,32 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
         },
         fontFamily = config.get("font_family", "").take(100).trim(),
         fontWeight = LyricFontWeight.fromStorage(
-            config.get<Any>("font_weight", "400").toString().toDoubleOrNull()?.toInt()?.toString() ?: "400"
+            config.primitive("font_weight").toString().toDoubleOrNull()?.toInt()?.toString() ?: "400"
         ),
         fontSize = number("font_size", 22, 12, 72), maxWidth = number("max_width", 640, 280, 1200),
-        opacity = number("opacity", 96, 35, 100), offsetMs = number("offset_ms", 0, -2000, 2000),
-        screen = config.get("screen", ""),
-        positionX = optionalNumber("position_x"),
-        positionY = optionalNumber("position_y"),
-        positionAnchor = IslandAnchor.fromStorage(config.get("position_anchor", "")),
-        legacyCenterX = optionalNumber("center_x"),
-        legacyTop = optionalNumber("top")
-    )
+        opacity = number("opacity", 96, 35, 100), offsetMs = number("offset_ms", 0, -2000, 2000)
+    ))
+
+    private fun readPosition(): PositionState {
+        val screen = config.get("screen", "")
+        if (screen.isEmpty()) return PositionState()
+        val anchor = IslandAnchor.fromStorage(config.get("position_anchor", ""))
+        if (anchor != null) {
+            val x = optionalNumber("position_x")
+            val y = optionalNumber("position_y")
+            val pivot = IslandAnchor(
+                if (x == null) HorizontalAnchor.CENTER else anchor.horizontal,
+                if (y == null) VerticalAnchor.TOP else anchor.vertical
+            )
+            return PositionState(screen, x, y, pivot)
+        }
+        // Old coordinates describe the top midpoint. Never mix axes from different anchors.
+        val center = optionalNumber("center_x")
+        val top = optionalNumber("top")
+        return if (center != null || top != null) PositionState(screen, center, top, IslandAnchor.TOP_CENTER)
+        else PositionState(screen)
+    }
+
     internal fun refresh(): Boolean {
         var retry = false
         val notify = synchronized(lock) {
@@ -134,19 +148,19 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
 
     /** Position is plugin-owned state; SPW's settings form can write back a stale config snapshot. */
     private fun restorePosition(retained: PositionState?): Boolean {
-        if (retained == null || decode().positionState() == retained) return false
-        config.set("screen", retained.screen)
-        config.set("position_x", retained.x ?: Int.MIN_VALUE)
-        config.set("position_y", retained.y ?: Int.MIN_VALUE)
-        config.set("position_anchor", retained.anchor?.storageName ?: "")
-        config.set("center_x", retained.legacyCenterX ?: Int.MIN_VALUE)
-        config.set("top", retained.legacyTop ?: Int.MIN_VALUE)
+        if (retained == null || readPosition() == retained) return false
+        writePosition(retained)
         return true
     }
 
-    private fun IslandSettings.positionState() = PositionState(
-        screen, positionX, positionY, positionAnchor, legacyCenterX, legacyTop
-    )
+    private fun writePosition(position: PositionState) {
+        config.set("screen", position.screen)
+        config.set("position_x", position.x ?: Int.MIN_VALUE)
+        config.set("position_y", position.y ?: Int.MIN_VALUE)
+        config.set("position_anchor", position.anchor?.storageName ?: "")
+    }
+
+    private fun IslandSettings.positionState() = PositionState(screen, positionX, positionY, positionAnchor)
 
     /** The font picker owns these keys; SPW's settings form can save an older snapshot. */
     private fun restoreFont(retained: FontState?): Boolean {
@@ -158,18 +172,22 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
 
     private fun IslandSettings.fontState() = FontState(fontFamily, fontWeight)
 
-    private fun number(key: String, default: Int, min: Int, max: Int): Int {
-        // Integer text fields coexist with numeric values saved by the original sliders.
-        val text = config.get<Any>(key, "") as? String
-        val value = text?.trim()?.toDoubleOrNull() ?: (config.get<Any>(key, default) as? Number)?.toDouble()
-        return value?.takeIf { it.isFinite() }?.coerceIn(min.toDouble(), max.toDouble())?.roundToInt() ?: default
+    // Text fields coexist with numeric values saved by sliders.
+    private fun numericValue(raw: Any?): Double? = when (raw) {
+        is String -> raw.trim().toDoubleOrNull()
+        is Number -> raw.toDouble()
+        else -> null
     }
+
+    private fun number(key: String, default: Int, min: Int, max: Int): Int =
+        numericValue(config.primitive(key))?.takeIf { it in min.toDouble()..max.toDouble() }
+            ?.roundToInt() ?: default
 
     private fun optionalNumber(key: String): Int? =
         number(key, Int.MIN_VALUE, Int.MIN_VALUE, Int.MAX_VALUE).takeUnless { it == Int.MIN_VALUE }
 
     private fun backgroundProgressMode(): BackgroundProgressMode =
-        when (val value = config.get<Any>("background_progress", "off")) {
+        when (val value = config.primitive("background_progress")) {
             true -> BackgroundProgressMode.FILL
             is String -> when (value) {
                 "fill" -> BackgroundProgressMode.FILL
@@ -180,27 +198,20 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
         }
 
     private fun normalizeBackgroundProgressSetting(): Boolean {
-        val value = config.get<Any>("background_progress", "off")
+        val value = config.primitive("background_progress")
         if (value !is Boolean) return false
         config.set("background_progress", if (value) "fill" else "off")
-        return true
-    }
-
-    private fun migrateCornerRoundnessForV0100(): Boolean {
-        if (config.get(CORNER_ROUNDNESS_V0100_MIGRATED, false)) return false
-        config.set("corner_roundness", 95)
-        config.set(CORNER_ROUNDNESS_V0100_MIGRATED, true)
         return true
     }
 
     private fun normalizeIntegerSettings(): Boolean {
         var changed = false
         for ((key, limits) in INTEGER_SETTINGS) {
-            val raw = config.get<Any>(key, "")
-            val value = (raw as? Number)?.toDouble() ?: (raw as? String)?.trim()?.toDoubleOrNull() ?: continue
-            val rounded = value.takeIf { it.isFinite() }
-                ?.coerceIn(limits.first.toDouble(), limits.last.toDouble())?.roundToInt() ?: limits.default
-            if (raw !is Number || raw.toDouble() != rounded.toDouble()) {
+            val raw = config.primitive(key)
+            val value = numericValue(raw) ?: continue
+            if (value !in limits.first.toDouble()..limits.last.toDouble()) continue
+            val rounded = value.roundToInt()
+            if (raw !is Number || value != rounded.toDouble()) {
                 config.set(key, rounded)
                 changed = true
             }
@@ -213,15 +224,10 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
         it.set("font_weight", weight.storageName)
     }
     override fun savePosition(screen: String, x: Int, y: Int, anchor: IslandAnchor) = update(replacesPosition = true) {
-        it.set("screen", screen); it.set("position_x", x); it.set("position_y", y)
-        it.set("position_anchor", anchor.storageName)
-        // Clear legacy center/top storage after the first drag on the automatic anchor model.
-        it.set("center_x", Int.MIN_VALUE); it.set("top", Int.MIN_VALUE); it.set("vertical_anchor", "free")
+        writePosition(PositionState(screen, x, y, anchor))
     }
     override fun resetPosition() = update(replacesPosition = true) {
-        it.set("screen", ""); it.set("position_x", Int.MIN_VALUE); it.set("position_y", Int.MIN_VALUE)
-        it.set("position_anchor", ""); it.set("center_x", Int.MIN_VALUE); it.set("top", Int.MIN_VALUE)
-        it.set("vertical_anchor", "free")
+        writePosition(PositionState())
     }
     override fun resetAll() = update(replacesPosition = true, replacesFont = true) { helper ->
         IslandSettingsDefaults.values.forEach { (key, value) -> helper.set(key, value) }
@@ -261,18 +267,15 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
         manager.removeConfigChangeListener(listener)
     }
 
-    private data class IntegerLimits(val default: Int, val first: Int, val last: Int)
+    private data class IntegerLimits(val first: Int, val last: Int)
     private data class PositionState(
-        val screen: String,
-        val x: Int?,
-        val y: Int?,
-        val anchor: IslandAnchor?,
-        val legacyCenterX: Int?,
-        val legacyTop: Int?
+        val screen: String = "",
+        val x: Int? = null,
+        val y: Int? = null,
+        val anchor: IslandAnchor? = null
     ) {
         fun applyTo(settings: IslandSettings) = settings.copy(
-            screen = screen, positionX = x, positionY = y, positionAnchor = anchor,
-            legacyCenterX = legacyCenterX, legacyTop = legacyTop
+            screen = screen, positionX = x, positionY = y, positionAnchor = anchor
         )
     }
     private data class FontState(val family: String, val weight: LyricFontWeight) {
@@ -281,18 +284,17 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
 
     private companion object {
         val INTEGER_SETTINGS = mapOf(
-            "obs_x" to IntegerLimits(50, 0, 100),
-            "obs_y" to IntegerLimits(0, 0, 100),
-            "obs_scale" to IntegerLimits(100, 25, 300),
-            "obs_fps" to IntegerLimits(30, 1, 60),
-            "obs_width" to IntegerLimits(1920, 320, 7680),
-            "obs_height" to IntegerLimits(1080, 180, 4320),
-            "corner_roundness" to IntegerLimits(95, 0, 100),
-            "font_size" to IntegerLimits(22, 12, 72),
-            "max_width" to IntegerLimits(640, 280, 1200),
-            "opacity" to IntegerLimits(96, 35, 100),
-            "offset_ms" to IntegerLimits(0, -2000, 2000)
+            "obs_x" to IntegerLimits(0, 100),
+            "obs_y" to IntegerLimits(0, 100),
+            "obs_scale" to IntegerLimits(25, 300),
+            "obs_fps" to IntegerLimits(1, 60),
+            "obs_width" to IntegerLimits(320, 7680),
+            "obs_height" to IntegerLimits(180, 4320),
+            "corner_roundness" to IntegerLimits(0, 100),
+            "font_size" to IntegerLimits(12, 72),
+            "max_width" to IntegerLimits(280, 1200),
+            "opacity" to IntegerLimits(35, 100),
+            "offset_ms" to IntegerLimits(-2000, 2000)
         )
-        const val CORNER_ROUNDNESS_V0100_MIGRATED = "corner_roundness_migrated_v0_10_0"
     }
 }

@@ -62,6 +62,8 @@ SPW → host/ → core/ → ui/
 
 新增设置同时检查 `IslandSettings`、`IslandSettingsDefaults`、`HostSettings` 和 `src/main/resources/preference_config.json`，保持已有配置兼容。
 
+`HostSettings` 按字段读取配置。旧位置的水平中心和顶部坐标对应上中锚点，已有有效锚点时优先使用当前坐标。拖动位置和字体选择由插件保存，合并 SPW 设置表单的更改时要保留这两项，避免旧表单覆盖最近的选择。
+
 ## 平台集成
 
 ### 高斯模糊

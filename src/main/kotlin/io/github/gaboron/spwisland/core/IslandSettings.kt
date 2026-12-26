@@ -67,9 +67,7 @@ data class IslandSettings(
     val screen: String = "",
     val positionX: Int? = null,
     val positionY: Int? = null,
-    val positionAnchor: IslandAnchor? = null,
-    val legacyCenterX: Int? = null,
-    val legacyTop: Int? = null
+    val positionAnchor: IslandAnchor? = null
 ) : java.io.Serializable
 
 interface SettingsStore {

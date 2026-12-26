@@ -595,8 +595,6 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
 
     private fun anchoredPosition(screen: Rectangle, deviceId: String, width: Int, height: Int): Pair<Point, IslandAnchor> {
         val savedAnchor = settings.positionAnchor
-        val savedX = settings.positionX
-        val savedY = settings.positionY
         val topLeft = dragTopLeft
         val position = when {
             topLeft != null -> {
@@ -604,16 +602,12 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
                 val locked = dragAnchor ?: placementAnchor
                 IslandPlacement.anchorPoint(bounds, locked) to locked
             }
-            settings.screen == deviceId && savedAnchor != null && savedX != null && savedY != null ->
-                Point(savedX, savedY) to savedAnchor
-            else -> {
-                val centerX = settings.legacyCenterX?.takeIf { settings.screen == deviceId }
-                    ?: (screen.x + screen.width / 2)
-                val top = settings.legacyTop?.takeIf { settings.screen == deviceId } ?: screen.y
-                val legacyBounds = Rectangle(centerX - width / 2, top, width, height)
-                val automatic = IslandPlacement.automaticAnchor(screen, legacyBounds)
-                IslandPlacement.anchorPoint(legacyBounds, automatic) to automatic
+            settings.screen == deviceId && savedAnchor != null -> {
+                val x = settings.positionX ?: (screen.x + screen.width / 2)
+                val y = settings.positionY ?: screen.y
+                Point(x, y) to savedAnchor
             }
+            else -> Point(screen.x + screen.width / 2, screen.y) to IslandAnchor.TOP_CENTER
         }
         return if (settings.notch) IslandPlacement.attachToTop(screen, position.first, position.second) else position
     }

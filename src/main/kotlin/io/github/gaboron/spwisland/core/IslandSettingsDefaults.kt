@@ -43,9 +43,6 @@ object IslandSettingsDefaults {
         "screen" to defaults.screen,
         "position_x" to Int.MIN_VALUE,
         "position_y" to Int.MIN_VALUE,
-        "position_anchor" to "",
-        "center_x" to Int.MIN_VALUE,
-        "top" to Int.MIN_VALUE,
-        "vertical_anchor" to "free"
+        "position_anchor" to ""
     )
 }
