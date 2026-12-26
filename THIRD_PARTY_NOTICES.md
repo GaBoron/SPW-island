@@ -26,10 +26,6 @@ Copyright 2025 Kyant。改编自提交 `65ab177e90e5c1d8c62e70cf7755841982da65f6
 
 - 2026-10-15 将折射、七采样色散与高光算法移植到 Windows 的 `IslandGlassShaders.kt`、`IslandGlassImage.kt` 和 `IslandGlassHighlight.kt`。改用桌面裁片与词岛动态轮廓，调整了滤镜合成、光照与色散范围。Backdrop 的 Compose 组件未随改编引入。
 
-### SPW Lyrics 宿主状态识别
-
-Copyright © 2026 GaBoron。`HostPlayerTarget.kt` 改编了 SPW Lyrics 的界面结构识别逻辑，用于观察宿主播放页与焦点状态。源许可为 [MIT](licenses/SPW-Lyrics-MIT.txt)。[SPW Lyrics](https://github.com/GaBoron/SPW-Lyrics)
-
 ### SPW Workshop 构建示例与 Gradle Wrapper
 
 构建布局改编自 Workshop API 的 `0.1.0-dev20` 示例，Copyright © 2025 SPW Workshop API Team。示例适用其单独的[上游许可原文](licenses/SPW-Workshop-Example-LICENSE.txt)。[Workshop 构建示例](https://github.com/Moriafly/spw-workshop-api/tree/0.1.0-dev20/example)
@@ -37,6 +33,8 @@ Copyright © 2026 GaBoron。`HostPlayerTarget.kt` 改编了 SPW Lyrics 的界面
 源码附带该仓库同一版本的 Gradle Wrapper，版权归 Gradle 贡献者所有，采用 [Apache-2.0](licenses/Apache-2.0.txt)。项目将 Wrapper 配置改为下载 Gradle 9.8.0 并校验发行包的 SHA-256。
 
 ## 随插件分发的依赖和字体
+
+[SPW Hook Helper](https://github.com/GaBoron/SPW-Hook-Helper) 用于适配 SPW 宿主内部接口，Copyright © 2026 GaBoron，采用 [GPL-3.0-only](https://github.com/GaBoron/SPW-Hook-Helper/blob/main/LICENSE)。插件内嵌该库，无需单独安装。完整许可与署名见包内 `classes/io/github/gaboron/spwhooks/` 下的 `LICENSE` 和 `NOTICE`。
 
 | 项目 | 用途 | 许可证与随附材料 |
 | --- | --- | --- |

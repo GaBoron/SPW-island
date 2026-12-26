@@ -25,7 +25,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: GaBoron/SPW-Hook-Helper
-          ref: de1c3830d82ef63910491f4464cc62e70891f997
+          ref: 0b637fa46c999a67bbfc325c2576f86eb42984bd
           path: .spw-helper
           persist-credentials: false
 
