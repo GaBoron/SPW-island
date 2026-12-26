@@ -10,13 +10,19 @@ private fun checkBassMotion() {
     for (fps in listOf(30, 60, 120)) {
         val motion = IslandBassMotion()
         val dt = 1.0 / fps
-        check(motion.update(.16f, dt) == 0.0)
-        repeat(fps) { check(motion.update(0f, dt) == 0.0) }
-        val frames = List(fps) { motion.update(.7f, dt) }
-        check(frames.max() > 5.0 && frames.all { it in 0.0..6.0 })
-        check(frames.drop(fps / 4).all { it == 0.0 })
-        repeat(fps / 2) { check(motion.update(0f, dt) == 0.0) }
-        check(List(fps / 5) { motion.update(.7f, dt) }.max() > 5.0)
+        check(motion.update(.18f, dt) == 0.0)
+        repeat(fps) { motion.update(.7f, dt) }
+        check(motion.update(.7f, dt) > 5.9)
+        // Repeated hits 100 ms apart must regain the same amplitude without a cooldown.
+        repeat(5) {
+            val low = motion.update(.1f, .05)
+            check(low < 2.0)
+            check(motion.update(.7f, .05) > 5.7)
+        }
+        repeat(fps / 4) { motion.update(0f, dt) }
+        check(motion.update(0f, dt) == 0.0)
+        repeat(fps) { motion.update(.35f, dt) }
+        check(motion.update(.35f, dt) in 2.0..4.0)
         motion.reset()
         check(motion.update(0f, dt) == 0.0)
     }

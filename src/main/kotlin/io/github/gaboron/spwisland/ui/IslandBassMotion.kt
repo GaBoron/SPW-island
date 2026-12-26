@@ -5,48 +5,28 @@ import java.awt.Insets
 import java.awt.Rectangle
 import kotlin.math.exp
 
-/** One outward pulse per low-band attack. The desktop frame clock owns this state. */
+/** Follow the live low band directly, with a faster attack than release. */
 internal class IslandBassMotion {
-    private var baseline = 0.0
-    private var previous = 0.0
-    private var age = DURATION
-    private var peak = 0.0
-    private var start = 0.0
+    private var expansion = 0.0
 
     fun reset() {
-        baseline = 0.0
-        previous = 0.0
-        age = DURATION
+        expansion = 0.0
     }
 
     fun update(bass: Float, dt: Double): Double {
-        val energy = bass.toDouble()
-        age += dt
-        // The first normalized band spans 40–250 Hz. Require a fresh rise as well as
-        // contrast against the recent level so a sustained bass note cannot retrigger.
-        val rise = energy - baseline * 1.2
-        if (age >= .13 && energy - previous > .09 && rise > .18) {
-            start = expansion()
-            peak = maxOf(start, MARGIN * (rise / .45).coerceAtMost(1.0))
-            age = 0.0
-        }
-        previous = energy
-        baseline += (energy - baseline) * (1 - exp(-dt / .20))
-        return expansion()
-    }
-
-    private fun expansion(): Double {
-        if (age >= DURATION) return 0.0
-        // Fast attack, longer release. Never contract below the resting outline.
-        val t = if (age < ATTACK) age / ATTACK else (DURATION - age) / (DURATION - ATTACK)
-        val base = if (age < ATTACK) start else 0.0
-        return base + (peak - base) * t * t * (3 - 2 * t)
+        // Normalized 40–250 Hz energy. Previous beats never change the threshold or gain.
+        val strength = ((bass - THRESHOLD) / (FULL_BASS - THRESHOLD)).coerceIn(0f, 1f)
+        val target = MARGIN * strength.toDouble()
+        val response = if (target > expansion) .016 else .035
+        expansion += (target - expansion) * (1 - exp(-dt / response))
+        if (target == 0.0 && expansion < .04) expansion = 0.0
+        return expansion
     }
 
     companion object {
         const val MARGIN = 6
-        private const val ATTACK = .04
-        private const val DURATION = .22
+        private const val THRESHOLD = .18f
+        private const val FULL_BASS = .55f
 
         fun reserve(padding: Insets, notch: Boolean) {
             padding.left += MARGIN

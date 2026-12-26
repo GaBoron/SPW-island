@@ -94,7 +94,7 @@ private fun checkBassContour(panel: IslandPanel, light: IslandSettings) {
         val motion = IslandBassMotion()
         var peakPixels = 0
         repeat(16) {
-            val pulse = motion.update(.7f, 1.0 / 60)
+            val pulse = motion.update(if (it < 4) .7f else 0f, 1.0 / 60)
             panel.place(rest, pulse)
             val shape = panel.frame().shape.bounds2D
             val text = panel.gpuFrame().content
