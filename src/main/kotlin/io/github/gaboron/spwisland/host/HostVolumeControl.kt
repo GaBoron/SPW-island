@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.host
 
+import io.github.gaboron.spwisland.spwhooks.SpwHooks
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
@@ -13,12 +14,13 @@ internal class HostVolumeControl(private val report: (Throwable) -> Unit) : Auto
     private val binding by lazy { runCatching {
         val loader = WorkshopApi::class.java.classLoader
         val config = Class.forName("com.xuncorp.voxzen.util.AppConfig", false, loader)
-        val controller = Class.forName("com.xuncorp.voxzen.service.PlaybackController", false, loader)
+        val hooks = SpwHooks(loader)
+        val controller = hooks.resolve(SpwHooks.PLAYBACK)
         val storage = Class.forName("com.xuncorp.voxzen.util.Spkv", false, loader)
         val floatType = Float::class.javaPrimitiveType!!
         val read = config.getMethod("getVolume")
         val update = config.getMethod("updateVolume", floatType)
-        val change = controller.getMethod("changeVolume", floatType)
+        val change = hooks.resolve(SpwHooks.CHANGE_VOLUME)
         val save = storage.getMethod("encode", String::class.java, floatType)
         check(read.returnType == floatType && listOf(update, change, save).all { it.returnType == Void.TYPE }) {
             "SPW 音量接口签名不兼容"

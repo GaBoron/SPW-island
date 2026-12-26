@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.host
 
+import io.github.gaboron.spwisland.spwhooks.SpwHooks
 import com.xuncorp.spw.workshop.api.PluginPermission
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import io.github.gaboron.spwisland.core.*
@@ -21,17 +22,12 @@ internal class HostPlaybackQueue(
 ) : AutoCloseable {
     private class Binding {
         private val loader = WorkshopApi::class.java.classLoader
-        private val controllerType = Class.forName("com.xuncorp.voxzen.service.PlaybackController", false, loader)
-        private val flowType = Class.forName("kotlinx.coroutines.flow.StateFlow", false, loader)
+        private val hooks = SpwHooks(loader)
+        private val controllerType = hooks.resolve(SpwHooks.PLAYBACK)
         private val controller = controllerType.getField("INSTANCE").get(null)
-        private val queue = controllerType.getMethod("getPlaybackQueueState").also {
-            check(flowType.isAssignableFrom(it.returnType))
-        }
-        private val value = flowType.getMethod("getValue")
-        private val change = controllerType.methods.single {
-            it.name == "changePlaybackMode" && it.returnType == Void.TYPE &&
-                it.parameterTypes.singleOrNull()?.isEnum == true
-        }
+        private val queue = hooks.resolve(SpwHooks.QUEUE_FLOW)
+        private val value = loader.loadClass("kotlinx.coroutines.flow.StateFlow").getMethod("getValue")
+        private val change = hooks.resolve(SpwHooks.CHANGE_MODE)
         private val modeType = change.parameterTypes.single()
         private val modes = modeType.enumConstants.associateBy { (it as Enum<*>).name }
         private val names = mapOf(
@@ -39,7 +35,7 @@ internal class HostPlaybackQueue(
             PlaybackMode.REPEAT_ONE to "RepeatOne", PlaybackMode.SHUFFLE to "Random"
         )
         private var mode: Method? = null
-        private val entries by lazy { runCatching { HostQueueEntries(state().javaClass, modeType) } }
+        private val entries by lazy { runCatching { HostQueueEntries(hooks) } }
         val selection by lazy { HostQueueSelection(controller) }
 
         init { check(modes.keys.containsAll(names.values)) { "SPW 播放模式不兼容" } }
