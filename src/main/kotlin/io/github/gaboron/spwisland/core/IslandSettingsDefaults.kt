@@ -25,8 +25,6 @@ object IslandSettingsDefaults {
         "obs_fps" to defaults.obsFps,
         "obs_width" to defaults.obsWidth,
         "obs_height" to defaults.obsHeight,
-        "telemetry_enabled" to defaults.telemetryEnabled,
-        "telemetry_prompted" to defaults.telemetryPrompted,
         "shape" to "pill",
         "corner_roundness" to defaults.cornerRoundness,
         "cover_color" to defaults.coverColor,

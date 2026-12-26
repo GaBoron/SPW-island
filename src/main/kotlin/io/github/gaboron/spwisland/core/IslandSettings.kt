@@ -49,8 +49,6 @@ data class IslandSettings(
     val obsFps: Int = 30,
     val obsWidth: Int = 1920,
     val obsHeight: Int = 1080,
-    val telemetryEnabled: Boolean = false,
-    val telemetryPrompted: Boolean = false,
     val notch: Boolean = false,
     val cornerRoundness: Int = 95,
     val coverColor: Boolean = false,

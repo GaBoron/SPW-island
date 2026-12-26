@@ -17,7 +17,6 @@ kotlin { compilerOptions {
 } }
 val workshop = "com.github.Moriafly.spw-workshop-api:spw-workshop-api:0.1.0-dev23"
 val projectUrl = providers.gradleProperty("projectUrl")
-val telemetryEndpoint = providers.gradleProperty("telemetryEndpoint").orElse("")
 val currentOs = OperatingSystem.current()
 val metadataSources = configurations.create("metadataSources") { isTransitive = false }
 val skikoNative = configurations.create("skikoNative") { isTransitive = false }
@@ -30,11 +29,9 @@ dependencies {
     compileOnly("net.java.dev.jna:jna-platform:5.17.0")
     implementation("net.jthink:jaudiotagger:3.0.1")
     implementation("com.google.code.gson:gson:2.11.0")
-    // HostPlayerObservation and TelemetryConsentDialog run with SPW's own Compose UI and SaltUI runtime.
+    // HostPlayerObservation runs with SPW's own Compose UI runtime.
     compileOnly("org.jetbrains.compose.ui:ui-desktop:1.12.1")
-    compileOnly("org.jetbrains.compose.foundation:foundation-desktop:1.12.1")
     compileOnly("org.jetbrains.compose.runtime:runtime-desktop:1.12.1")
-    compileOnly("io.github.moriafly:salt-ui-desktop:3.0.0-beta03") { isTransitive = false }
     implementation("org.jetbrains.skiko:skiko-awt:$skikoVersion")
     skikoNative("org.jetbrains.skiko:skiko-awt-runtime-windows-x64:$skikoVersion")
     metadataSources("net.jthink:jaudiotagger:3.0.1:sources")
@@ -59,9 +56,8 @@ tasks.processResources {
         include("skiko-windows-x64.dll", "icudtl.dat")
     }
     inputs.property("projectUrl", projectUrl)
-    inputs.property("telemetryEndpoint", telemetryEndpoint)
     filesMatching("project.properties") {
-        expand("projectUrl" to projectUrl.get(), "telemetryEndpoint" to telemetryEndpoint.get())
+        expand("projectUrl" to projectUrl.get())
     }
 }
 spmod {

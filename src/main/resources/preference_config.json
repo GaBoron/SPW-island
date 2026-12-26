@@ -270,20 +270,6 @@
       "config": "island.json",
       "preferences": [
         {
-          "type": "switch",
-          "key": "telemetry_enabled",
-          "title": "发送匿名使用与性能遥测",
-          "default_value": false,
-          "summary": "默认关闭。仅上报匿名版本、环境、功能使用、性能与故障计数；不含歌曲、歌词、路径或 IP。关闭后立即删除本地 ID 与待发数据。"
-        },
-        {
-          "type": "button",
-          "title": "隐私条款与遥测说明",
-          "summary": "查看隐私条款并选择是否开启匿名遥测。",
-          "arrow_type": "arrow",
-          "on_click": "io.github.gaboron.spwisland.host.IslandPlugin.showPrivacyDialog"
-        },
-        {
           "type": "button",
           "title": "打开日志目录",
           "summary": "保留最近 10 天日志。",

@@ -2,9 +2,6 @@
 package io.github.gaboron.spwisland.ui.gpu
 
 import io.github.gaboron.spwisland.diagnostics.IslandLog
-import io.github.gaboron.spwisland.telemetry.TelemetryError
-import io.github.gaboron.spwisland.telemetry.TelemetryGpuSource
-import io.github.gaboron.spwisland.telemetry.TelemetryService
 
 import io.github.gaboron.spwisland.platform.AwtGraphicsDiagnostics
 import io.github.gaboron.spwisland.platform.SkikoRuntime
@@ -47,8 +44,6 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
     private val blur = WindowsGaussianBlur(owner)
     private var inputSuppressed = false
     private var textureImport: WindowsGpuTextureImport? = null
-    private var cachedRenderGpu: String? = null
-    private var renderGpuProbed = false
     private val requiredRenderApi = GraphicsApi.DIRECT3D
     @Volatile var frames = 0L
         private set
@@ -134,10 +129,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
             surface.gpuRedraw = ::draw
             surface.add(created); surface.setComponentZOrder(created, 0)
             IslandLog.attempt("rendering", "layer_sample.failed", ::diagnosticState)
-                .onSuccess {
-                    IslandLog.event("rendering", "gpu_layer.created", it)
-                    reportTelemetryEnvironment()
-                }
+                .onSuccess { IslandLog.event("rendering", "gpu_layer.created", it) }
             // Adding the native peer may silently select a different backend.
             checkRenderApi(created)
             resize()
@@ -145,7 +137,6 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
             input = IslandGpuInput(nativeInput?.component ?: created.canvas, surface, ::draw)
         } catch (error: Throwable) {
             IslandLog.failure("IslandGpuRenderer", "caught.error", error)
-            TelemetryService.shared.recordError(TelemetryError.RENDER_INIT_FAILED)
             stop(error) }
     }
 
@@ -169,10 +160,6 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
         try {
             // Catch runtime backend changes even when no render delegate is invoked.
             checkRenderApi(current)
-            val telemetry = TelemetryService.shared
-            if (telemetry.needsRenderBackend || (telemetry.needsRenderGpu && resolveRenderGpu(current) != null)) {
-                reportTelemetryEnvironment()
-            }
             resize()
             if (owner.isDisplayable && current.isDisplayable) {
                 val settings = surface.island.settings
@@ -216,12 +203,9 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                 } else {
                     backdrop?.close(); backdrop = null
                     if (style == IslandBackgroundStyle.GAUSSIAN_BLUR) {
-                        TelemetryService.shared.recordEnvironment(capturePathRaw = "native_blur")
                         val frame = surface.hoverFrame()
                         blur.update(frame.shape, surface.island.x, surface.island.y,
                             scale.scaleX.toFloat(), scale.scaleY.toFloat(), frame.opacity.toFloat())
-                    } else if (style == null) {
-                        TelemetryService.shared.recordEnvironment(capturePathRaw = "none")
                     }
                 }
                 current.needRender()
@@ -246,41 +230,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
         presentation?.close()
         presentation = null
         textureImport = null
-        cachedRenderGpu = null
-        renderGpuProbed = false
     }
-
-    fun reportTelemetryEnvironment() {
-        val current = layer ?: return
-        TelemetryService.shared.recordEnvironment(
-            gpuRaw = resolveRenderGpu(current),
-            renderBackendRaw = current.renderApi.name,
-            gpuSource = TelemetryGpuSource.RENDERER
-        )
-    }
-
-    private fun resolveRenderGpu(current: SkiaLayer): String? {
-        presentation?.deviceName?.let { return it }
-        if (!renderGpuProbed) {
-            val adapter = extractAdapterName(current.renderInfo)
-            if (adapter != null) {
-                cachedRenderGpu = adapter
-                renderGpuProbed = true
-            } else if (frames > 0L) {
-                renderGpuProbed = true
-            }
-        }
-        return cachedRenderGpu
-    }
-
-    private fun extractAdapterName(renderInfo: String?): String? =
-        renderInfo?.lineSequence()
-            ?.firstOrNull { line ->
-                line.contains("adapter", ignoreCase = true) || line.contains("device", ignoreCase = true)
-            }
-            ?.substringAfter(':', "")
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
 
     fun raiseInputPeer() {
         nativeInput?.raiseTopmost()

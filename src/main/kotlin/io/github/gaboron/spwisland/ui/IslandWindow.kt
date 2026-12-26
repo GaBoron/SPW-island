@@ -3,9 +3,6 @@ package io.github.gaboron.spwisland.ui
 
 import io.github.gaboron.spwisland.diagnostics.IslandLog
 import io.github.gaboron.spwisland.diagnostics.DiagnosticLatency
-import io.github.gaboron.spwisland.telemetry.TelemetryError
-import io.github.gaboron.spwisland.telemetry.TelemetryFeatures
-import io.github.gaboron.spwisland.telemetry.TelemetryService
 
 import io.github.gaboron.spwisland.core.*
 import io.github.gaboron.spwisland.platform.WindowsOverlay
@@ -65,14 +62,6 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             spectrumFallback(), spectrumStatus(),
             renderer.active, renderingStopped, renderer.glassStatus, renderer.flowFailure)
     }
-    private val privacyDialog = TelemetryConsentDialog(
-        owner = null,
-        onDecision = { enable ->
-            TelemetryConsentPolicy.applyDialogDecision(store, enable)
-        },
-        onOpenFullPolicy = ProjectLinks::openPrivacy,
-        report = report
-    )
     private var settings = store.read()
     private var nativeAvailable = true
     private var clickThroughApplied: Boolean? = null
@@ -83,7 +72,6 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
     private var forceTopmostPending = false
     private var topmostAvailable = true
     private var lastFrame = System.nanoTime()
-    private var lastTelemetryDisplaySample = Long.MIN_VALUE
     private val activeLyrics = ActiveLyrics()
     private var lastLines: List<LyricLine> = emptyList()
     private var previousSnapshot: PlaybackSnapshot? = null
@@ -224,19 +212,10 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         refreshFrame()
     }
     fun about() = menu.about()
-    fun showPrivacyDialog() {
-        if (!closed) privacyDialog.show(store.read().telemetryEnabled)
-    }
     private fun stopRendering(error: Throwable) {
         if (closed || renderingStopped) return
         renderingStopped = true
         IslandLog.failure("window", "rendering.stopped", error)
-        val message = (error.message.orEmpty() + " " + error.cause?.message.orEmpty()).lowercase()
-        val telemetryError = if (message.contains("device_removed") || message.contains("device_reset") ||
-            message.contains("device_hung") || message.contains("0x887a0005") ||
-            message.contains("0x887a0006") || message.contains("0x887a0007")
-        ) TelemetryError.DEVICE_LOST else TelemetryError.RENDER_STOPPED
-        TelemetryService.shared.recordError(telemetryError)
         if (::frameScheduler.isInitialized) frameScheduler.close()
         window.isVisible = false
         IslandLog.attempt("window", "rendering.system_ui_stop_failed") { systemUi?.close() }
@@ -295,8 +274,6 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         val showContent = !paused && !sceneHidden
         val visible = settings.enabled && (!settings.hideFullscreen || !fullscreen || sceneHidden) &&
             hoverVisibility.shouldRender(showContent, window.isVisible, performance.animateLayout)
-        surface.playbackActive = snap.playing
-        TelemetryService.shared.recordVisibilityTick(isVisible = visible && !hoverVisibility.hoverHidden && window.isVisible)
         if (!showContent) {
             panel.cancelInteractions()
             dragging = false; press = null; dragOrigin = null; dragTopLeft = null; dragAnchor = null
@@ -335,9 +312,6 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
                 IslandLog.event("window", "topmost.force_skipped", mapOf("reason" to hiddenReason))
             }
             sampleWindow(snap, hiddenReason)
-            if (TelemetryService.shared.needsRenderBackend || TelemetryService.shared.needsRenderGpu) {
-                renderer.reportTelemetryEnvironment()
-            }
             return
         }
         val mouse = IslandLog.attempt("IslandWindow", "tick.attempt3") { MouseInfo.getPointerInfo()?.location }.getOrNull()
@@ -504,33 +478,6 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             else -> "visible"
         }, if (hoverEnabled) mouse != null else null)
         val displayInterval = displayFrameInterval(device, performance)
-        if (TelemetryService.shared.isEnabled && hoverVisibility.hoverHidden && settings.autoHideOnHover) {
-            TelemetryService.shared.markFeatureUsed(TelemetryFeatures.AUTO_HIDE_HOVER)
-        }
-        if (TelemetryService.shared.isEnabled && !hoverVisibility.hoverHidden && window.isVisible) {
-            if (lastTelemetryDisplaySample == Long.MIN_VALUE || now - lastTelemetryDisplaySample >= 1_000_000_000L) {
-                lastTelemetryDisplaySample = now
-                val scale = window.graphicsConfiguration.defaultTransform
-                val hz = runCatching { device.displayMode.refreshRate }.getOrDefault(0).takeIf { it > 0 }
-                val dpiPct = (scale.scaleX * 100.0).roundToInt().takeIf { it in 50..600 }
-                TelemetryService.shared.recordEnvironment(refreshHz = hz, dpiPercent = dpiPct)
-            }
-            if (settings.desktopBackdrop == IslandBackgroundStyle.LIQUID_GLASS && renderer.glassStatus.framesPerSecond != null) {
-                TelemetryService.shared.markFeatureUsed(TelemetryFeatures.LIQUID_GLASS)
-            } else if (settings.desktopBackdrop == IslandBackgroundStyle.GAUSSIAN_BLUR) {
-                TelemetryService.shared.markFeatureUsed(TelemetryFeatures.GAUSSIAN_BLUR)
-            } else if (settings.backgroundStyle == IslandBackgroundStyle.ARTWORK_FLOW) {
-                TelemetryService.shared.markFeatureUsed(TelemetryFeatures.ARTWORK_FLOW)
-            }
-            if (settings.sideContent.showsSpectrum && snap.playing) TelemetryService.shared.markFeatureUsed(TelemetryFeatures.SPECTRUM)
-            if (settings.karaoke && snap.usesWordTiming) TelemetryService.shared.markFeatureUsed(TelemetryFeatures.KARAOKE)
-            if (settings.karaoke && settings.forceKaraoke && !snap.usesWordTiming && snap.line != null) {
-                TelemetryService.shared.markFeatureUsed(TelemetryFeatures.FORCE_KARAOKE)
-            }
-            if (settings.experimentalMultiLine && visibleLines.size > 1) TelemetryService.shared.markFeatureUsed(TelemetryFeatures.MULTI_LINE)
-            if (settings.controlPlaybackQueue && panel.queueAnimating) TelemetryService.shared.markFeatureUsed(TelemetryFeatures.PLAYBACK_QUEUE)
-            if (settings.lowPerformance) TelemetryService.shared.markFeatureUsed(TelemetryFeatures.LOW_PERFORMANCE)
-        }
         frameInterval = when {
             hoverVisibility.hoverHidden -> performance.hiddenPointerIntervalNs
             press != null || panel.draggingControl || !performance.animateLayout -> displayInterval
@@ -586,7 +533,6 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             stopRendering(error)
         } catch (error: Throwable) {
             IslandLog.failure("IslandWindow", "frame_tick.failed", error)
-            TelemetryService.shared.recordError(TelemetryError.FRAME_TICK_FAILED)
             frameFailed = true
             frameInterval = settings.performance.diagnosticSampleIntervalNs
             report(error)
@@ -637,7 +583,6 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         }
         release("renderer") { renderer.close() }
         release("panel") { panel.close() }
-        release("privacyDialog") { privacyDialog.close() }
         release("menu") { menu.close() }
         release("peer") { window.dispose() }
     }

@@ -7,8 +7,6 @@ import com.sun.jna.Pointer
 import com.sun.jna.ptr.PointerByReference
 import io.github.gaboron.spwisland.core.GlassStatus
 import io.github.gaboron.spwisland.diagnostics.IslandLog
-import io.github.gaboron.spwisland.telemetry.TelemetryFallback
-import io.github.gaboron.spwisland.telemetry.TelemetryService
 import java.awt.Shape
 import java.awt.Window
 import java.awt.geom.AffineTransform
@@ -87,7 +85,6 @@ internal class WindowsGaussianBlur(private val owner: Window) : AutoCloseable {
             close()
             failure = error.message ?: error.javaClass.simpleName
             IslandLog.failure("rendering", "gaussian.classic_fallback", error)
-            TelemetryService.shared.recordFallback(TelemetryFallback.GAUSSIAN_CLASSIC)
         }
     }
 

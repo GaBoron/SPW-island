@@ -2,8 +2,6 @@
 package io.github.gaboron.spwisland.ui.gpu
 
 import io.github.gaboron.spwisland.diagnostics.IslandLog
-import io.github.gaboron.spwisland.telemetry.TelemetryFallback
-import io.github.gaboron.spwisland.telemetry.TelemetryService
 
 import org.jetbrains.skia.*
 import kotlin.math.abs
@@ -59,7 +57,6 @@ internal class IslandLyricContrast : AutoCloseable {
             sampleEffect?.close(); sampleEffect = null
             releaseSurfaces()
             IslandLog.warn("rendering", "contrast.outline_fallback")
-            TelemetryService.shared.recordFallback(TelemetryFallback.CONTRAST_OUTLINE)
         }
     }
 

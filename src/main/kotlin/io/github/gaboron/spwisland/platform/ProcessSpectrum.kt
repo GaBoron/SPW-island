@@ -2,9 +2,6 @@
 package io.github.gaboron.spwisland.platform
 
 import io.github.gaboron.spwisland.diagnostics.IslandLog
-import io.github.gaboron.spwisland.telemetry.TelemetryError
-import io.github.gaboron.spwisland.telemetry.TelemetryFallback
-import io.github.gaboron.spwisland.telemetry.TelemetryService
 import io.github.gaboron.spwisland.diagnostics.DiagnosticExecutors
 
 import java.util.concurrent.ArrayBlockingQueue
@@ -80,8 +77,6 @@ internal class ProcessSpectrum(private val notifyFallback: (String) -> Unit = {}
         } catch (error: IllegalStateException) {
             if (active(token)) {
                 IslandLog.failure("spectrum", "capture.failed", error)
-                TelemetryService.shared.recordError(TelemetryError.SPECTRUM_FAILED)
-                TelemetryService.shared.recordFallback(TelemetryFallback.SPECTRUM_SYNTHETIC)
                 fallback(token, "实时频谱不可用：${error.message}",
                     "当前使用模拟频谱。请检查 Windows 版本和共享音频输出。")
             }

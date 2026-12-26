@@ -9,7 +9,7 @@
 | 为直播添加透明词岛或实时场景玻璃 | [OBS 配置](obs.md) |
 | 系统要求与功能限制 | [兼容性与限制](compatibility.md) |
 | 词岛不显示、歌词异常、频谱不动等问题 | [故障排查](troubleshooting.md) |
-| 匿名遥测采集范围、留存周期与关闭清理规则 | [隐私条款](privacy.md) |
+| 本地数据处理、系统权限与诊断日志说明 | [隐私条款](privacy.md) |
 | 架构、代码地图与构建 | [开发指南](development.md) |
 | 提交 Issue 或 PR | [贡献指南](../CONTRIBUTING.md) |
 

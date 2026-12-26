@@ -27,9 +27,7 @@ enum class PerformanceProfile(
     val playbackQueueIntervalMs: Long,
     val diagnosticSampleIntervalNs: Long,
     val diagnosticStallTimeoutNs: Long,
-    val performanceReportIntervalNs: Long,
-    val collectTelemetryFrameHistograms: Boolean,
-    val telemetryFlushIntervalMs: Long
+    val performanceReportIntervalNs: Long
 ) {
     STANDARD(120, 60, true, true, true, true, animateArtworkFlow = true, spectrumMode = SpectrumMode.LIVE,
         lyricLookAhead = 3,
@@ -46,9 +44,7 @@ enum class PerformanceProfile(
         playbackQueueIntervalMs = 1_000L,
         diagnosticSampleIntervalNs = 1_000_000_000L,
         diagnosticStallTimeoutNs = 5_000_000_000L,
-        performanceReportIntervalNs = 10_000_000_000L,
-        collectTelemetryFrameHistograms = true,
-        telemetryFlushIntervalMs = 15L * 60L * 1_000L),
+        performanceReportIntervalNs = 10_000_000_000L),
     LOW(15, 15, false, false, false, false, animateArtworkFlow = false, spectrumMode = SpectrumMode.SYNTHETIC,
         lyricLookAhead = 1,
         maxBackdropFrameRate = 15,
@@ -64,9 +60,7 @@ enum class PerformanceProfile(
         playbackQueueIntervalMs = 5_000L,
         diagnosticSampleIntervalNs = 5_000_000_000L,
         diagnosticStallTimeoutNs = 15_000_000_000L,
-        performanceReportIntervalNs = 30_000_000_000L,
-        collectTelemetryFrameHistograms = false,
-        telemetryFlushIntervalMs = 60L * 60L * 1_000L)
+        performanceReportIntervalNs = 30_000_000_000L)
 }
 
 val IslandSettings.performance: PerformanceProfile

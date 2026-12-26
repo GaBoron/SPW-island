@@ -16,13 +16,8 @@ import java.nio.file.StandardCopyOption
 import io.github.gaboron.spwisland.ui.WindowsFontPicker
 import javax.swing.SwingUtilities
 import io.github.gaboron.spwisland.diagnostics.IslandLog
-import io.github.gaboron.spwisland.telemetry.TelemetryService
 
-class IslandRuntime(
-    private val pluginVersion: String = "unknown",
-    private val spwVersion: String = "unknown",
-    private val spwChannel: String = "other"
-) : AutoCloseable {
+class IslandRuntime : AutoCloseable {
     val timeline = PlaybackTimeline()
     @Volatile private var diagnosticProfile = PerformanceProfile.STANDARD
     private val positionLatency = DiagnosticLatency("callback.position")
@@ -115,9 +110,6 @@ class IslandRuntime(
         IslandLog.timed("runtime.ui.enqueue") {
             ui.start()
         }
-        if (TelemetryConsentPolicy.shouldPromptOnStartup(settings.read())) {
-            ui.showPrivacyDialog()
-        }
     }
     private fun createWindow(): IslandWindow = IslandWindow(external, settings, playbackActions(), ::report,
         spectrum::levels, spectrum::usesSyntheticFallback, { spectrum.status }, active = { !closed },
@@ -182,18 +174,6 @@ class IslandRuntime(
         obs.configure(current)
         diagnosticProfile = current.performance
         IslandLog.cadence(current.performance.diagnosticSampleIntervalNs, current.performance.performanceReportIntervalNs)
-        val wasEnabled = TelemetryService.shared.isEnabled
-        TelemetryService.shared.configure(
-            optIn = current.telemetryEnabled,
-            performance = current.performance,
-            pluginVersion = pluginVersion,
-            spwVersion = spwVersion,
-            spwChannel = spwChannel
-        )
-        if (current.telemetryEnabled) {
-            if (!wasEnabled) TelemetryService.shared.recordLaunch()
-            TelemetryService.shared.recordSettings(current)
-        }
     }
     private fun raiseIsland() = safely("shortcut.raise") {
         if (!settings.read().enabled) settings.set("enabled", true)
@@ -210,10 +190,6 @@ class IslandRuntime(
     fun about() {
         if (closed) return
         ui.about()
-    }
-    fun showPrivacyDialog() {
-        if (closed) return
-        ui.showPrivacyDialog()
     }
     fun chooseFont() {
         if (!closed) fontPicker.show(settings.read())
@@ -264,6 +240,5 @@ class IslandRuntime(
             try { IslandLog.timed("runtime.close.${resource.javaClass.simpleName}") { resource.close() } } catch (error: Throwable) {
                 IslandLog.failure("IslandRuntime", "caught.error", error); report(error) }
         }
-        TelemetryService.shared.stop()
     }
 }

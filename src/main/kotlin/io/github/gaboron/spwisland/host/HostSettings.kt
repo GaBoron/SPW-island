@@ -61,8 +61,6 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
         obsFps = number("obs_fps", 30, 1, 60),
         obsWidth = number("obs_width", 1920, 320, 7680),
         obsHeight = number("obs_height", 1080, 180, 4320),
-        telemetryEnabled = config.get("telemetry_enabled", false),
-        telemetryPrompted = config.get("telemetry_prompted", false),
         notch = config.get("shape", "pill") == "notch",
         cornerRoundness = number("corner_roundness", 95, 0, 100),
         coverColor = config.get("cover_color", false),

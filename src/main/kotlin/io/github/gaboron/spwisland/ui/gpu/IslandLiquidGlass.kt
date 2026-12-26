@@ -2,8 +2,6 @@
 package io.github.gaboron.spwisland.ui.gpu
 
 import io.github.gaboron.spwisland.diagnostics.IslandLog
-import io.github.gaboron.spwisland.telemetry.TelemetryFallback
-import io.github.gaboron.spwisland.telemetry.TelemetryService
 
 import io.github.gaboron.spwisland.platform.WindowsDesktopBackdrop
 import org.jetbrains.skia.*
@@ -123,7 +121,6 @@ internal class IslandLiquidGlass : AutoCloseable {
         failure = error.message ?: error.javaClass.simpleName
         close()
         IslandLog.failure("rendering", "glass.classic_fallback", error)
-        TelemetryService.shared.recordFallback(TelemetryFallback.GLASS_CLASSIC)
     }
 
     override fun close() {
