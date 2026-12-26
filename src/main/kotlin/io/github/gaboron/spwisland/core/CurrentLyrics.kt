@@ -76,25 +76,22 @@ internal data class AuthoritativeLyricsSnapshot(
     val updating: Boolean,
     val offsetMs: Long,
     val lines: List<AuthoritativeLyricLine>,
+    val ttml: String = "",
+    val spl: String = "",
+    val format: String = "",
 )
 
-internal data class LyricsResolutionResult(
-    val lines: List<LyricLine>,
-    val matchedTrack: Boolean,
-    val matchedLines: Int,
-    val usedAuthoritativeApi: Boolean,
+internal data class LyricsTarget(
+    val timeline: PlaybackTimeline,
+    val generation: Long,
+    val identity: AuthoritativeTrackIdentity,
 )
 
-/**
- * Pure domain matcher combining SPW Lyrics' authoritative separated fields with conservative
- * whole-document fallback for unmatched lines.
- */
-internal object LyricsTranslationMatcher {
+internal object LyricsTrackMatcher {
     private val whitespaceRuns = Regex("""[ \u3000\t]+""")
     private val artistSeparators = Regex("""\s*(?:/|,|、|;)\s*""")
     private val windowsPathPrefix = Regex("""^[A-Za-z]:[\\/].*""")
     private val uriSchemePrefix = Regex("""^[A-Za-z][A-Za-z0-9+.-]*:""")
-    private const val TIMESTAMP_TOLERANCE_MS = 500L
     private const val DURATION_TOLERANCE_MS = 5_000L
 
     fun matchesTrack(expected: AuthoritativeTrackIdentity, actual: AuthoritativeTrackIdentity): Boolean {
@@ -132,118 +129,6 @@ internal object LyricsTranslationMatcher {
         val actualArtists = normalizeArtists(actual.artist)
         return expectedTitle.isNotEmpty() && expectedTitle == actualTitle &&
             expectedArtists.isNotEmpty() && expectedArtists == actualArtists
-    }
-
-    fun resolve(
-        rawLines: List<LyricLine>,
-        expectedTrack: AuthoritativeTrackIdentity?,
-        snapshot: AuthoritativeLyricsSnapshot?,
-    ): LyricsResolutionResult {
-        val fallbackLines = ChineseTranslation.classifyDocument(rawLines)
-        if (rawLines.isEmpty() || expectedTrack == null || snapshot == null) {
-            return LyricsResolutionResult(fallbackLines, matchedTrack = false, matchedLines = 0, usedAuthoritativeApi = false)
-        }
-        if (!matchesTrack(expectedTrack, snapshot.track)) {
-            return LyricsResolutionResult(fallbackLines, matchedTrack = false, matchedLines = 0, usedAuthoritativeApi = false)
-        }
-        if (snapshot.status != "ready" || snapshot.lines.isEmpty()) {
-            return LyricsResolutionResult(fallbackLines, matchedTrack = true, matchedLines = 0, usedAuthoritativeApi = false)
-        }
-
-        val shift = chooseOffsetShift(rawLines, snapshot.lines, snapshot.offsetMs)
-        val indexedTimed = snapshot.lines.withIndex()
-            .filter { it.value.startMs >= 0L }
-            .groupBy { normalizeText(it.value.text) }
-        val indexedPlain = snapshot.lines
-            .filter { it.startMs < 0L }
-            .groupBy { normalizeText(it.text) }
-        val consumedTimed = BooleanArray(snapshot.lines.size)
-        var matchedLines = 0
-
-        val resolved = rawLines.mapIndexed { index, raw ->
-            val key = normalizeText(raw.text)
-            val matchedApi = findTimedMatch(raw, key, shift, indexedTimed, consumedTimed)
-                ?: findUnambiguousPlainMatch(key, indexedPlain)
-            if (matchedApi != null) {
-                matchedLines++
-                // Authoritative API field wins unconditionally; never substitute romanization or
-                // local guessing when translation is blank.
-                val authoritativeTranslation = matchedApi.translation.trim().ifBlank { null }
-                if (authoritativeTranslation == raw.translation) raw else raw.copy(translation = authoritativeTranslation)
-            } else {
-                fallbackLines[index]
-            }
-        }
-
-        return LyricsResolutionResult(
-            lines = resolved,
-            matchedTrack = true,
-            matchedLines = matchedLines,
-            usedAuthoritativeApi = matchedLines > 0,
-        )
-    }
-
-    private fun chooseOffsetShift(
-        rawLines: List<LyricLine>,
-        apiLines: List<AuthoritativeLyricLine>,
-        offsetMs: Long,
-    ): Long {
-        if (offsetMs == 0L) return 0L
-        val timedByText = apiLines.filter { it.startMs >= 0L }.groupBy { normalizeText(it.text) }
-        var shiftedHits = 0
-        var unshiftedHits = 0
-        for (raw in rawLines) {
-            val candidates = timedByText[normalizeText(raw.text)] ?: continue
-            if (candidates.any { abs(raw.startMs - (it.startMs + offsetMs).coerceAtLeast(0L)) <= TIMESTAMP_TOLERANCE_MS }) {
-                shiftedHits++
-            }
-            if (candidates.any { abs(raw.startMs - it.startMs) <= TIMESTAMP_TOLERANCE_MS }) {
-                unshiftedHits++
-            }
-        }
-        // Prefer shifted timestamps on ties because the API contract leaves offsetMs unapplied.
-        return if (shiftedHits >= unshiftedHits) offsetMs else 0L
-    }
-
-    private fun findTimedMatch(
-        raw: LyricLine,
-        key: String,
-        shift: Long,
-        indexedTimed: Map<String, List<IndexedValue<AuthoritativeLyricLine>>>,
-        consumed: BooleanArray,
-    ): AuthoritativeLyricLine? {
-        val candidates = indexedTimed[key] ?: return null
-        val best = candidates
-            .filter { (idx, api) ->
-                !consumed[idx] &&
-                    abs(raw.startMs - (api.startMs + shift).coerceAtLeast(0L)) <= TIMESTAMP_TOLERANCE_MS
-            }
-            .minWithOrNull(compareBy<IndexedValue<AuthoritativeLyricLine>>(
-                { abs(raw.startMs - (it.value.startMs + shift).coerceAtLeast(0L)) },
-                {
-                    if (it.value.endMs >= 0L) abs(raw.endMs - (it.value.endMs + shift).coerceAtLeast(0L))
-                    else Long.MAX_VALUE
-                },
-                { it.index },
-            ))
-            ?: return null
-        consumed[best.index] = true
-        return best.value
-    }
-
-    private fun findUnambiguousPlainMatch(
-        key: String,
-        indexedPlain: Map<String, List<AuthoritativeLyricLine>>,
-    ): AuthoritativeLyricLine? {
-        if (key.isEmpty()) return null
-        val candidates = indexedPlain[key] ?: return null
-        val first = candidates.first()
-        val firstTranslation = first.translation.trim()
-        val firstRomanization = first.romanization.trim()
-        val consistent = candidates.all {
-            it.translation.trim() == firstTranslation && it.romanization.trim() == firstRomanization
-        }
-        return if (consistent) first else null
     }
 
     private fun normalizeText(text: String): String =

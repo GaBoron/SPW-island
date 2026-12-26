@@ -11,13 +11,12 @@ import java.util.concurrent.ThreadPoolExecutor
 
 /** External playback owns the timeline until its provider relinquishes the local device. */
 internal class ExternalPlaybackSession(
-    private val host: PlaybackSource,
+    private val host: PlaybackTimeline,
     private val performance: () -> PerformanceProfile,
     private val enabled: () -> Boolean,
     private val restoreHost: () -> Unit,
 ) : PlaybackSource, AutoCloseable {
     private val timeline = PlaybackTimeline()
-    private val lyricsResolver = LyricsTranslationResolver(timeline, performance = performance, enabled = enabled)
     val client = ExternalPlaybackClient()
     @Volatile var current: ExternalPlayback? = null
         private set
@@ -66,7 +65,6 @@ internal class ExternalPlaybackSession(
         if (next == null) {
             if (previous != null) {
                 lyricsRevision = -1L
-                lyricsResolver.cancel()
                 timeline.stateChanged(PlaybackStatus.IDLE)
                 restoreHost()
             }
@@ -75,7 +73,6 @@ internal class ExternalPlaybackSession(
         val changedTrack = next.identity != previous?.identity
         if (changedTrack) {
             requestedVolume = null
-            lyricsResolver.cancel()
             timeline.stateChanged(PlaybackStatus.IDLE)
             val token = timeline.trackChanged(Track(next.title, next.artist, "", next.identity))
             timeline.metadataLoaded(token, TrackMetadata(next.durationMs))
@@ -111,33 +108,17 @@ internal class ExternalPlaybackSession(
             lyricsRevision = revision
             val offset = lyrics?.offsetMs ?: 0
             val lines = if (lyrics == null || lyrics.format == "empty") emptyList() else
-                ExternalSplReader.read(lyrics.spl, next.durationMs).map { line ->
-                    LyricLine((line.startMs + offset).coerceAtLeast(0), (line.endMs + offset).coerceAtLeast(0),
-                        line.text, line.translation.takeIf(String::isNotBlank), line.words.map {
-                            Word((it.startMs + offset).coerceAtLeast(0), (it.endMs + offset).coerceAtLeast(0), it.text)
-                        })
-                }
-            val update = timeline.lyricsChanged(lines)
-            if (update != null && update.rawLines.isNotEmpty() && enabled()) {
-                val expectedIdentity = next.identity
-                lyricsResolver.resolve(update) {
-                    current?.takeIf { it.identity == expectedIdentity }?.let { active ->
-                        AuthoritativeTrackIdentity.external(
-                            provider = active.provider,
-                            uri = active.uri,
-                            sessionId = active.sessionId,
-                            trackRevision = active.trackRevision,
-                            objectName = active.sourceName.canonicalName,
-                            title = active.title,
-                            artist = active.artist,
-                            durationMs = active.durationMs,
-                        )
-                    }
-                }
-            } else {
-                lyricsResolver.cancel()
-            }
+                ExternalSplReader.read(lyrics.spl, next.durationMs).map { it.toLine().shifted(offset) }
+            timeline.lyricsChanged(lines)
         }
+    }
+
+    @Synchronized fun lyricsTarget(): LyricsTarget? {
+        val active = current ?: return host.lyricsTarget()
+        return timeline.lyricsTarget(AuthoritativeTrackIdentity.external(
+            active.provider, active.uri, active.sessionId, active.trackRevision,
+            active.sourceName.canonicalName, active.title, active.artist, active.durationMs,
+        ))
     }
 
     override fun close() {
@@ -145,7 +126,6 @@ internal class ExternalPlaybackSession(
             closed = true
             current = null
         }
-        lyricsResolver.close()
         worker.shutdownNow()
         artwork.shutdownNow()
     }

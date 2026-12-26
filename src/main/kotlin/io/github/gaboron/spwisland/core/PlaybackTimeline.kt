@@ -1,13 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.core
 
-/** Snapshot token identifying a full lyrics document for discarding stale async classification results. */
-data class LyricsDocumentUpdate(
-    val trackGeneration: Long,
-    val documentVersion: Long,
-    val rawLines: List<LyricLine>,
-)
-
 /** Serializes host callbacks and interpolates the host's one-second clock on a monotonic clock. */
 fun interface PlaybackSource { fun snapshot(): PlaybackSnapshot }
 
@@ -23,16 +16,20 @@ class PlaybackTimeline(nanoTime: () -> Long = System::nanoTime) : PlaybackSource
     private var playbackMode: PlaybackMode? = null
     private var metadata = TrackMetadata()
     private var generation = 0L
-    private var docVersion = 0L
+    private var mediaId = ""
+    // null hands control back to the host. An empty API document suppresses host rows.
+    private var apiLyrics: LyricsDocument? = null
     // Host position and lyric callbacks can still arrive after pause; keep the displayed frame stable.
     private var pausedPresentation: PausedPresentation? = null
     private var awaitingPausedSeekLine = false
 
-    @Synchronized fun trackChanged(value: Track): Long {
-        if (track != value) {
+    @Synchronized fun trackChanged(value: Track, id: String = ""): Long {
+        val changedId = id.isNotBlank() && mediaId.isNotBlank() && id != mediaId
+        mediaId = id
+        if (track != value || changedId) {
             track = value
             generation++
-            docVersion++
+            apiLyrics = null
             metadata = TrackMetadata()
             line = null
             callbackLyrics = LyricsDocument.EMPTY
@@ -55,7 +52,16 @@ class PlaybackTimeline(nanoTime: () -> Long = System::nanoTime) : PlaybackSource
         pausedPresentation = pausedPresentation?.copy(track = value)
     }
     @Synchronized fun trackGeneration(): Long = generation
-    @Synchronized fun documentVersion(): Long = docVersion
+    @Synchronized internal fun lyricsTarget(external: AuthoritativeTrackIdentity? = null): LyricsTarget? {
+        val selected = track ?: return null
+        if (status == PlaybackStatus.ENDED) return null
+        return LyricsTarget(this, generation, external ?: AuthoritativeTrackIdentity.host(
+            mediaId, selected.path, selected.title, selected.artist, metadata.durationMs))
+    }
+
+    @Synchronized internal fun applyApiLyrics(token: Long, document: LyricsDocument?) {
+        if (token == generation && status != PlaybackStatus.ENDED) apiLyrics = document
+    }
     @Synchronized fun externalPlaybackRate(value: Double) { clock.useRate(value) }
     @Synchronized fun playbackModeChanged(value: PlaybackMode?) { playbackMode = value }
 
@@ -64,10 +70,10 @@ class PlaybackTimeline(nanoTime: () -> Long = System::nanoTime) : PlaybackSource
     }
 
     /** Recovery preserves any position, state and lyrics already replayed by the host. */
-    @Synchronized fun recoverTrack(token: Long, value: Track): Long? {
+    @Synchronized fun recoverTrack(token: Long, value: Track, id: String = ""): Long? {
         if (generation != token || track != null || status == PlaybackStatus.ENDED) return null
         track = value
-        docVersion++
+        mediaId = id
         return ++generation
     }
     @Synchronized fun lineChanged(value: LyricLine?) {
@@ -91,16 +97,16 @@ class PlaybackTimeline(nanoTime: () -> Long = System::nanoTime) : PlaybackSource
             }
         }
     }
-    fun lyricsChanged(value: List<LyricLine>): LyricsDocumentUpdate? {
+    fun lyricsChanged(value: List<LyricLine>) {
+        val token = trackGeneration()
         val raw = value.filter {
             it.text.isNotBlank() && it.startMs >= 0 && it.endMs >= it.startMs
         }
         val initial = ChineseTranslation.classifyDocument(raw)
         val document = LyricsDocument.EMPTY.withUpdates(initial)
-        return synchronized(this) {
-            if (status == PlaybackStatus.ENDED) return@synchronized null
+        synchronized(this) {
+            if (token != generation || status == PlaybackStatus.ENDED) return
             // Every full snapshot is authoritative, including empty reload/clear notifications.
-            docVersion++
             callbackLyrics = LyricsDocument.EMPTY
             hasLyricsSnapshot = true
             documentLyrics = document
@@ -110,30 +116,9 @@ class PlaybackTimeline(nanoTime: () -> Long = System::nanoTime) : PlaybackSource
             line = retained?.let(document::canonical)
                 ?: document.lastStarted(paused?.positionMs ?: clock.currentPosition())
             pausedPresentation = paused?.copy(line = line, lyrics = document)
-            LyricsDocumentUpdate(generation, docVersion, raw)
         }
     }
 
-    /** Applies async authoritative translation results only if track and document versions still match. */
-    @Synchronized fun applyResolvedLyrics(
-        trackGeneration: Long,
-        documentVersion: Long,
-        resolvedLines: List<LyricLine>,
-    ): Boolean {
-        if (trackGeneration != generation || documentVersion != docVersion ||
-            !hasLyricsSnapshot || status == PlaybackStatus.ENDED
-        ) return false
-        val document = LyricsDocument.EMPTY.withUpdates(resolvedLines)
-        if (document === documentLyrics) return true
-        documentLyrics = document
-        mergedLyrics = document
-        val paused = pausedPresentation
-        val retained = if (paused != null) paused.line else line
-        line = retained?.let(document::canonical)
-            ?: document.lastStarted(paused?.positionMs ?: clock.currentPosition())
-        pausedPresentation = paused?.copy(line = line, lyrics = document)
-        return true
-    }
     @Synchronized fun positionChanged(value: Long) { clock.positionChanged(value) }
     @Synchronized fun seek(value: Long) {
         clock.seek(value)
@@ -166,12 +151,18 @@ class PlaybackTimeline(nanoTime: () -> Long = System::nanoTime) : PlaybackSource
             hasLyricsSnapshot = false
             pausedPresentation = null
             awaitingPausedSeekLine = false
-            docVersion++
+            apiLyrics = null
             if (value == PlaybackStatus.IDLE) { track = null; metadata = TrackMetadata(); generation++ }
         }
     }
     @Synchronized override fun snapshot(): PlaybackSnapshot {
         val now = clock.currentPosition()
+        apiLyrics?.let { document ->
+            val playing = clock.playing && status == PlaybackStatus.READY
+            val position = if (playing) now else pausedPresentation?.positionMs ?: now
+            return PlaybackSnapshot(track, document.lastStarted(position), position, playing, status, metadata,
+                document.lines, clock.rate, document.usesWordTiming, playbackMode, translationsResolved = true)
+        }
         val currentLine = line ?: mergedLyrics.lastStarted(now)
         val current = PlaybackSnapshot(track, currentLine, now, clock.playing && status == PlaybackStatus.READY, status, metadata,
             mergedLyrics.lines, clock.rate, mergedLyrics.usesWordTiming, playbackMode,

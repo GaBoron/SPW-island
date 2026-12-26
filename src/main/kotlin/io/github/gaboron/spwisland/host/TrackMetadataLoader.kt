@@ -63,7 +63,7 @@ internal class TrackMetadataLoader(
         val recovered = synchronized(this) {
             if (!recoveryIsCurrent(generation, allowIdle)) return
             recoveryGeneration = null
-            timeline.recoverTrack(generation, track)?.also { token = it } ?: return
+            timeline.recoverTrack(generation, track, item.id)?.also { token = it } ?: return
         }
         IslandLog.event("metadata", "track.recovered", mapOf("generation" to recovered))
         publish(recovered, track, item)
@@ -78,7 +78,7 @@ internal class TrackMetadataLoader(
 
     @Synchronized fun load(track: Track, item: PlaybackExtensionPoint.MediaItem? = null) {
         if (closed) return
-        val generation = timeline.trackChanged(track)
+        val generation = timeline.trackChanged(track, item?.id.orEmpty())
         if (token == generation) return
         token = generation
         lastObservationAt = System.nanoTime()

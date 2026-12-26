@@ -14,9 +14,15 @@ internal class CurrentLyricsClient(
     private val server: MBeanServer = ManagementFactory.getPlatformMBeanServer(),
     private val name: ObjectName = NAME,
 ) {
-    fun isAvailable(): Boolean = runCatching { server.isRegistered(name) }.getOrDefault(false)
+    private var cached: AuthoritativeLyricsSnapshot? = null
 
-    fun read(): AuthoritativeLyricsSnapshot? = try {
+    fun read(): AuthoritativeLyricsSnapshot? {
+        val result = readSnapshot()
+        cached = result
+        return result
+    }
+
+    private fun readSnapshot(): AuthoritativeLyricsSnapshot? = try {
         if (!server.isRegistered(name)) return null
         if (server.getAttribute(name, "ProtocolVersion") != 1) return null
         if (server.getAttribute(name, "Active") != true) return null
@@ -30,6 +36,11 @@ internal class CurrentLyricsClient(
             server.getAttribute(name, "Active") != true
         ) return null
 
+        val revision = data.number("revision")
+        cached?.let {
+            if (it.sessionId == sessionId && it.trackRevision == trackRevision &&
+                it.trackKey == trackKey && it.revision == revision) return it
+        }
         val track = AuthoritativeTrackIdentity(
             trackId = data.text("trackId"),
             path = data.text("path"),
@@ -44,7 +55,7 @@ internal class CurrentLyricsClient(
         )
         AuthoritativeLyricsSnapshot(
             sessionId = sessionId,
-            revision = data.number("revision"),
+            revision = revision,
             trackRevision = trackRevision,
             trackKey = trackKey,
             track = track,
@@ -52,6 +63,9 @@ internal class CurrentLyricsClient(
             updating = data.flag("updating"),
             offsetMs = data.number("offsetMs").coerceIn(-600_000L, 600_000L),
             lines = data.lines(),
+            ttml = data.text("ttml"),
+            spl = data.text("spl"),
+            format = data.text("format"),
         )
     } catch (_: Exception) {
         null

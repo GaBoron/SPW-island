@@ -2,9 +2,8 @@
 package io.github.gaboron.spwisland.core
 
 import io.github.gaboron.spwisland.host.CurrentLyricsClient
-import io.github.gaboron.spwisland.host.LyricsTranslationResolver
+import io.github.gaboron.spwisland.host.CurrentLyricsResolver
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -31,13 +30,14 @@ private class FakeCurrentLyrics(
     val sessionId: AtomicReference<String> = AtomicReference("session-1"),
     val snapshot: AtomicReference<CompositeData?> = AtomicReference(null),
     val snapshotReads: AtomicInteger = AtomicInteger(0),
+    var afterRead: (() -> Unit)? = null,
 ) : FakeCurrentLyricsMBean {
     override fun getProtocolVersion(): Int = protocolVersion
     override fun getActive(): Boolean = active.get()
     override fun getSessionId(): String = sessionId.get()
     override fun getSnapshot(): CompositeData? {
         snapshotReads.incrementAndGet()
-        return snapshot.get()
+        return snapshot.get().also { afterRead?.invoke() }
     }
 }
 
@@ -45,7 +45,6 @@ internal fun checkLyricsTranslation() {
     checkFallbackClassification()
     checkMatcherContracts()
     checkJmxClientAndResolver()
-    checkTimelineRacesAndLowPerformance()
     println("Lyrics translation API, fallback, external identity, race and low-performance checks passed")
 }
 
@@ -206,11 +205,11 @@ private fun checkMatcherContracts() {
         artist = "Artist A, Artist B",
         durationMs = 180_500L,
     )
-    check(LyricsTranslationMatcher.matchesTrack(hostTrack, snapshotTrack))
-    check(!LyricsTranslationMatcher.matchesTrack(hostTrack, snapshotTrack.copy(path = "C:/Music/other.flac")))
-    check(!LyricsTranslationMatcher.matchesTrack(hostTrack, snapshotTrack.copy(trackId = "id-2")))
-    check(!LyricsTranslationMatcher.matchesTrack(hostTrack, snapshotTrack.copy(title = "Other")))
-    check(!LyricsTranslationMatcher.matchesTrack(hostTrack, snapshotTrack.copy(durationMs = 200_000L)))
+    check(LyricsTrackMatcher.matchesTrack(hostTrack, snapshotTrack))
+    check(!LyricsTrackMatcher.matchesTrack(hostTrack, snapshotTrack.copy(path = "C:/Music/other.flac")))
+    check(!LyricsTrackMatcher.matchesTrack(hostTrack, snapshotTrack.copy(trackId = "id-2")))
+    check(!LyricsTrackMatcher.matchesTrack(hostTrack, snapshotTrack.copy(title = "Other")))
+    check(!LyricsTrackMatcher.matchesTrack(hostTrack, snapshotTrack.copy(durationMs = 200_000L)))
 
     val externalTrack = AuthoritativeTrackIdentity.external(
         provider = "spotify",
@@ -222,66 +221,26 @@ private fun checkMatcherContracts() {
         artist = "Ext Artist",
         durationMs = 200_000L,
     )
-    check(!LyricsTranslationMatcher.matchesTrack(hostTrack, externalTrack))
-    check(!LyricsTranslationMatcher.matchesTrack(externalTrack, hostTrack))
-    check(LyricsTranslationMatcher.matchesTrack(externalTrack, externalTrack.copy()))
-    check(!LyricsTranslationMatcher.matchesTrack(externalTrack, externalTrack.copy(playbackTrackRevision = 5L)))
-    check(!LyricsTranslationMatcher.matchesTrack(externalTrack, externalTrack.copy(playbackSessionId = "ext-session-2")))
-    check(!LyricsTranslationMatcher.matchesTrack(externalTrack, externalTrack.copy(playbackUri = "spotify:track:def")))
-    check(!LyricsTranslationMatcher.matchesTrack(externalTrack, externalTrack.copy(playbackObjectName = "other")))
+    check(!LyricsTrackMatcher.matchesTrack(hostTrack, externalTrack))
+    check(!LyricsTrackMatcher.matchesTrack(externalTrack, hostTrack))
+    check(LyricsTrackMatcher.matchesTrack(externalTrack, externalTrack.copy()))
+    check(!LyricsTrackMatcher.matchesTrack(externalTrack, externalTrack.copy(playbackTrackRevision = 5L)))
+    check(!LyricsTrackMatcher.matchesTrack(externalTrack, externalTrack.copy(playbackSessionId = "ext-session-2")))
+    check(!LyricsTrackMatcher.matchesTrack(externalTrack, externalTrack.copy(playbackUri = "spotify:track:def")))
+    check(!LyricsTrackMatcher.matchesTrack(externalTrack, externalTrack.copy(playbackObjectName = "other")))
 
-    // Authoritative API wins over fallback; empty authoritative translation NEVER uses romanization!
-    val offsetMs = 1500L
-    val rawShifted = listOf(
-        row(1500, 4500, "별빛이 내려오면", "别比伊  内料偶棉\n真正的翻译"),
-        row(4500, 7500, "조용히 불러본다", "左永黑  不罗本达"),
-        row(11500, 14500, "별빛이 내려오면", "别比伊  内料偶棉\n第二次副歌翻译"),
-        row(21500, 24500, "미매칭 라인", "米买亲  拉因\n回退识别的翻译"),
-    )
-    val apiSnapshot = AuthoritativeLyricsSnapshot(
-        sessionId = "session-1",
-        revision = 10L,
-        trackRevision = 1L,
-        trackKey = "k1",
-        track = snapshotTrack,
-        status = "ready",
-        updating = false,
-        offsetMs = offsetMs,
-        lines = listOf(
-            AuthoritativeLyricLine(0, 3000, "별빛이 내려오면", "官方第一句翻译", "别比伊  内料偶棉"),
-            AuthoritativeLyricLine(3000, 6000, "조용히 불러본다", "", "左永黑  不罗本达"),
-            AuthoritativeLyricLine(10000, 13000, "별빛이 내려오면", "官方第二遍副歌", "别比伊  内料偶棉"),
-        ),
-    )
-    val shiftedResult = LyricsTranslationMatcher.resolve(rawShifted, hostTrack, apiSnapshot)
-    check(shiftedResult.matchedTrack && shiftedResult.usedAuthoritativeApi && shiftedResult.matchedLines == 3)
-    check(shiftedResult.lines.map { it.translation } == listOf(
-        "官方第一句翻译",
-        null, // Authoritative empty translation must NOT fall back to romanization or raw pureSubText.
-        "官方第二遍副歌",
-        "回退识别的翻译", // Unmatched line falls back to conservative local classification.
-    )) { "Unexpected shifted API resolution: ${shiftedResult.lines.map { it.translation }}" }
-
-    // Unshifted host timestamps also match when offsetMs != 0.
-    val rawUnshifted = listOf(
-        row(0, 3000, "별빛이 내려오면", "别比伊  内料偶棉"),
-        row(3000, 6000, "조용히 불러본다", "左永黑  不罗本达"),
-        row(10000, 13000, "별빛이 내려오면", "别比伊  内料偶棉"),
-    )
-    val unshiftedResult = LyricsTranslationMatcher.resolve(rawUnshifted, hostTrack, apiSnapshot)
-    check(unshiftedResult.lines.map { it.translation } == listOf("官方第一句翻译", null, "官方第二遍副歌"))
+    check(PerformanceProfile.LOW.lyricsApiIntervalMs > PerformanceProfile.STANDARD.lyricsApiIntervalMs)
 }
 
 private fun checkJmxClientAndResolver() {
     val server = MBeanServerFactory.newMBeanServer()
     val name = ObjectName("dev.gaboron.spw:type=Lyrics,version=1")
     val absentClient = CurrentLyricsClient(server, name)
-    check(!absentClient.isAvailable() && absentClient.read() == null)
+    check(absentClient.read() == null)
 
     val fake = FakeCurrentLyrics()
     server.registerMBean(StandardMBean(fake, FakeCurrentLyricsMBean::class.java), name)
     val client = CurrentLyricsClient(server, name)
-    check(client.isAvailable())
 
     val track = AuthoritativeTrackIdentity.host("t-1", "C:\\Music\\a.flac", "Song A", "Singer", 120_000L)
     fake.snapshot.set(encodeSnapshot(
@@ -313,52 +272,103 @@ private fun checkJmxClientAndResolver() {
     check(client.read() == null)
     fake.sessionId.set("session-1")
 
-    // Absent MBean triggers zero retries in resolver.
-    val absentTimeline = PlaybackTimeline { 0L }
-    absentTimeline.trackChanged(Track("Song A", "Singer", "C:\\Music\\a.flac"))
-    val absentUpdate = checkNotNull(absentTimeline.lyricsChanged(listOf(
-        row(500, 2500, "별빛이 내려오면 함께", "别比伊  内料偶棉  汉给\n星光降临时我们在一起"),
-        row(2500, 4500, "조용히 너를 불러본다", "左永黑  诺而  不罗本达\n悄悄呼唤着你的名字"),
-    )))
-    val absentServer = MBeanServerFactory.newMBeanServer()
-    val absentResolver = LyricsTranslationResolver(absentTimeline, CurrentLyricsClient(absentServer, name))
-    try {
-        absentResolver.resolve(absentUpdate) { track }
-        Thread.sleep(100)
-        check(absentTimeline.snapshot().lyrics.map { it.translation } == listOf(
-            "星光降临时我们在一起",
-            "悄悄呼唤着你的名字",
-        ))
-    } finally {
-        absentResolver.close()
-    }
-
-    // Active MBean resolves asynchronously and corrects both rows.
     val timeline = PlaybackTimeline { 0L }
     timeline.stateChanged(PlaybackStatus.READY)
-    timeline.trackChanged(Track("Song A", "Singer", "C:\\Music\\a.flac"))
-    val rawLines = listOf(
-        row(500, 2500, "안녕", "安宁"),
-        row(2500, 4500, "사랑해", "撒浪黑"),
+    val song = Track(track.title, track.artist, track.path)
+    val token = timeline.trackChanged(song, track.trackId)
+    val resolver = CurrentLyricsResolver({ timeline.lyricsTarget() }, client)
+    val rows = listOf(
+        AuthoritativeLyricLine(1000, 3000, "one two", "一二", "音译"),
+        AuthoritativeLyricLine(1000, 3500, "echo", "", "空耳", background = true),
+        AuthoritativeLyricLine(4000, 6000, "one two", "重复", ""),
     )
-    val update = checkNotNull(timeline.lyricsChanged(rawLines))
-    val resolver = LyricsTranslationResolver(timeline, client)
+    val xml = """<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>
+        <p begin="00:01.000" end="00:03.000"><span begin="1s" end="1.2s">one</span>
+        <span begin="1500ms" end="2.7s">two</span><span ttm:role="x-roman">音译</span></p>
+        </div></body></tt>"""
+    val spl = """[00:01.000]one two[00:03.000]
+        |[00:01.000]音译
+        |[00:01.001]<00:01.001>ec<00:01.200><00:01.300>ho[00:03.500]
+        |[00:04.000]<00:04.000>one <00:05.000>two[00:06.000]""".trimMargin()
+    fun publish(revision: Long, status: String = "ready", delay: Long = 500,
+                identity: AuthoritativeTrackIdentity = track, body: String = xml) {
+        fake.snapshot.set(encodeSnapshot(fake.sessionId.get(), revision, 1L, "key-a", identity,
+            status, true, delay, rows, body, spl))
+        resolver.refresh()
+    }
     try {
-        resolver.resolve(update) { track }
-        awaitCondition {
-            val lyrics = timeline.snapshot().lyrics
-            lyrics.size == 2 && lyrics[0].translation == "你好" && lyrics[1].translation == null
+        // No document or line callback. The clock drives both normal playback and paused seeks.
+        timeline.positionChanged(1600)
+        publish(2)
+        val first = timeline.snapshot()
+        check(first.usesWordTiming && first.translationsResolved)
+        check(first.lyrics.map { it.translation } == listOf("一二", null, "重复"))
+        check(first.lyrics.map { it.startMs } == listOf(1500L, 1500L, 4500L))
+        check(first.lyrics[0].timedWords == listOf(Word(1500, 1700, "one "), Word(2000, 3200, "two")))
+        check(first.lyrics[1].timedWords == listOf(Word(1501, 1700, "ec"), Word(1800, 4000, "ho")))
+        check(first.lyrics[2].timedWords.last() == Word(5500, 6500, "two"))
+        val cached = client.read()
+        check(client.read() === cached)
+        val reads = fake.snapshotReads.get()
+        repeat(100) { timeline.snapshot() }
+        check(fake.snapshotReads.get() == reads)
+        timeline.seek(4700)
+        check(timeline.snapshot().line?.translation == "重复")
+        val host = row(0, 6000, "host")
+        timeline.lyricsChanged(listOf(host))
+        timeline.lineChanged(host)
+        resolver.refresh()
+        check(timeline.snapshot().lyrics === first.lyrics)
+        publish(3, delay = -1100)
+        check(timeline.snapshot().lyrics.first().timedWords.first() == Word(0, 100, "one "))
+        publish(4, "empty")
+        timeline.lyricsChanged(listOf(host))
+        check(timeline.snapshot().lyrics.isEmpty() && timeline.snapshot().line == null)
+        publish(5, "following_host")
+        check(timeline.snapshot().lyrics == listOf(host))
+        publish(6, "loading")
+        check(timeline.snapshot().lyrics.isEmpty())
+        publish(7, body = "<broken")
+        check(timeline.snapshot().lyrics.last().timedWords.size == 2)
+        fake.active.set(false)
+        resolver.refresh()
+        check(timeline.snapshot().lyrics == listOf(host))
+        fake.active.set(true)
+        fake.sessionId.set("restarted")
+        publish(7, delay = 0)
+        check(timeline.snapshot().lyrics.first().startMs == 1000L)
+        publish(8, identity = track.copy(trackId = "other"))
+        check(timeline.snapshot().lyrics == listOf(host))
+        fake.afterRead = {
+            fake.afterRead = null
+            fake.snapshot.set(encodeSnapshot("restarted", 10, 1, "key-a", track, "empty", false, 0, emptyList()))
         }
-        // Subsequent single-line callback carrying original pureSubText MUST NOT overwrite resolved translation!
-        timeline.lineChanged(rawLines[1])
-        check(timeline.snapshot().line?.translation == null) {
-            "Single-line callback overwrote resolved null translation: ${timeline.snapshot().line?.translation}"
-        }
-        timeline.lineChanged(rawLines[0].copy(translation = "安宁"))
-        check(timeline.snapshot().line?.translation == "你好") {
-            "Single-line callback overwrote resolved translation: ${timeline.snapshot().line?.translation}"
-        }
-        check(timeline.snapshot().translationsResolved)
+        publish(9)
+        check(timeline.snapshot().lyrics == listOf(host))
+        resolver.refresh()
+        check(timeline.snapshot().lyrics.isEmpty())
+        publish(11)
+        timeline.stateChanged(PlaybackStatus.ENDED)
+        check(timeline.snapshot().lyrics.isEmpty())
+        timeline.stateChanged(PlaybackStatus.READY)
+        resolver.refresh()
+        check(timeline.snapshot().lyrics == first.lyrics)
+        timeline.trackChanged(Track("Other", "", "other"))
+        timeline.trackChanged(song, track.trackId)
+        timeline.applyApiLyrics(token, LyricsDocument.EMPTY.withUpdates(first.lyrics))
+        check(timeline.snapshot().lyrics.isEmpty())
+
+        // The scheduled reader keeps following changes without further SPW callbacks.
+        fake.snapshot.set(null)
+        resolver.start()
+        val before = fake.snapshotReads.get()
+        awaitCondition { fake.snapshotReads.get() > before }
+        fake.snapshot.set(encodeSnapshot("restarted", 10, 2, "new-a", track, "ready", false, 0,
+            listOf(AuthoritativeLyricLine(-1, -1, "plain", "", "空耳")), spl = "plain\n空耳"))
+        awaitCondition { timeline.snapshot().line?.text == "plain" }
+        check(timeline.snapshot().line?.translation == null)
+        server.unregisterMBean(name)
+        awaitCondition { timeline.snapshot().lyrics.isEmpty() }
     } finally {
         resolver.close()
     }
@@ -370,118 +380,6 @@ private fun checkJmxClientAndResolver() {
         name,
     )
     check(CurrentLyricsClient(wrongProtoServer, name).read() == null)
-}
-
-private fun checkTimelineRacesAndLowPerformance() {
-    val timeline = PlaybackTimeline { 0L }
-    timeline.stateChanged(PlaybackStatus.READY)
-    val trackA = Track("Song A", "Singer", "C:\\Music\\a.flac")
-    val trackB = Track("Song B", "Singer", "C:\\Music\\b.flac")
-
-    // 1. Track switch A -> B -> A discards stale result from first A.
-    timeline.trackChanged(trackA)
-    val updateA1 = checkNotNull(timeline.lyricsChanged(listOf(row(0, 2000, "line", "旧翻译"))))
-    timeline.trackChanged(trackB)
-    checkNotNull(timeline.lyricsChanged(listOf(row(0, 2000, "other", "B翻译"))))
-    timeline.trackChanged(trackA)
-    val updateA2 = checkNotNull(timeline.lyricsChanged(listOf(row(0, 2000, "line", "新A翻译"))))
-    check(!timeline.applyResolvedLyrics(updateA1.trackGeneration, updateA1.documentVersion,
-        listOf(row(0, 2000, "line", "过期A1"))))
-    check(timeline.snapshot().lyrics.first().translation == "新A翻译")
-    check(timeline.applyResolvedLyrics(updateA2.trackGeneration, updateA2.documentVersion,
-        listOf(row(0, 2000, "line", "权威A2"))))
-    check(timeline.snapshot().lyrics.first().translation == "权威A2")
-
-    // 2. Document replacement (rematch / delay adjustment) discards stale document version.
-    val updateDoc2 = checkNotNull(timeline.lyricsChanged(listOf(row(500, 2500, "line", "重搜后"))))
-    check(!timeline.applyResolvedLyrics(updateA2.trackGeneration, updateA2.documentVersion,
-        listOf(row(0, 2000, "line", "过期文档"))))
-    check(timeline.snapshot().lyrics.first().startMs == 500L)
-    check(timeline.applyResolvedLyrics(updateDoc2.trackGeneration, updateDoc2.documentVersion,
-        listOf(row(500, 2500, "line", "重搜权威"))))
-    check(timeline.snapshot().lyrics.first().translation == "重搜权威")
-
-    // 3. Preserves active overlapping line via canonical key when translation updates.
-    val lead = row(1000, 5000, "lead", "raw lead")
-    val duet = row(1000, 6000, "duet", "raw duet")
-    val overlapUpdate = checkNotNull(timeline.lyricsChanged(listOf(lead, duet)))
-    timeline.positionChanged(1500)
-    timeline.lineChanged(duet)
-    check(timeline.snapshot().line?.text == "duet")
-    check(timeline.applyResolvedLyrics(overlapUpdate.trackGeneration, overlapUpdate.documentVersion,
-        listOf(lead.copy(translation = "lead译"), duet.copy(translation = "duet译"))))
-    check(timeline.snapshot().line?.text == "duet" && timeline.snapshot().line?.translation == "duet译")
-
-    // 4. Low performance profile reduces optional retries (1 retry vs 3) while still reading once.
-    check(PerformanceProfile.LOW.lyricsApiMaxRetries < PerformanceProfile.STANDARD.lyricsApiMaxRetries)
-    check(PerformanceProfile.LOW.lyricsApiMaxRetries >= 1)
-    checkRetryCount(PerformanceProfile.STANDARD, expectedMinReads = 4, expectedMaxReads = 4)
-    checkRetryCount(PerformanceProfile.LOW, expectedMinReads = 2, expectedMaxReads = 2)
-
-    // 5. Async resolver transitioning from loading -> ready succeeds in LOW mode too.
-    val server = MBeanServerFactory.newMBeanServer()
-    val name = ObjectName("dev.gaboron.spw:type=Lyrics,version=1")
-    val track = AuthoritativeTrackIdentity.host("id-low", "C:\\Music\\low.flac", "Low", "Artist", 60_000L)
-    val fake = FakeCurrentLyrics(snapshot = AtomicReference(encodeSnapshot(
-        "session-1", 1L, 1L, "k-low", track, "loading", updating = true, offsetMs = 0L, lines = emptyList(),
-    )))
-    server.registerMBean(StandardMBean(fake, FakeCurrentLyricsMBean::class.java), name)
-    val lowTimeline = PlaybackTimeline { 0L }
-    lowTimeline.stateChanged(PlaybackStatus.READY)
-    lowTimeline.trackChanged(Track("Low", "Artist", "C:\\Music\\low.flac"))
-    val lowUpdate = checkNotNull(lowTimeline.lyricsChanged(listOf(row(0, 2000, "안녕", "安宁"))))
-    val lowResolver = LyricsTranslationResolver(
-        lowTimeline,
-        CurrentLyricsClient(server, name),
-        performance = { PerformanceProfile.LOW },
-    )
-    val readyOnce = Executors.newSingleThreadScheduledExecutor()
-    try {
-        readyOnce.schedule({
-            fake.snapshot.set(encodeSnapshot(
-                "session-1", 2L, 1L, "k-low", track, "ready", updating = false, offsetMs = 0L,
-                lines = listOf(AuthoritativeLyricLine(0, 2000, "안녕", "你好", "安宁")),
-            ))
-        }, 150, TimeUnit.MILLISECONDS)
-        lowResolver.resolve(lowUpdate) { track }
-        awaitCondition(timeoutMs = 3_000L) {
-            lowTimeline.snapshot().lyrics.firstOrNull()?.translation == "你好"
-        }
-    } finally {
-        lowResolver.close()
-        readyOnce.shutdownNow()
-    }
-}
-
-private fun checkRetryCount(profile: PerformanceProfile, expectedMinReads: Int, expectedMaxReads: Int) {
-    val server = MBeanServerFactory.newMBeanServer()
-    val name = ObjectName("dev.gaboron.spw:type=Lyrics,version=1")
-    val track = AuthoritativeTrackIdentity.host("id-r", "C:\\Music\\retry.flac", "Retry", "Artist", 60_000L)
-    val fake = FakeCurrentLyrics(snapshot = AtomicReference(encodeSnapshot(
-        "session-1", 1L, 1L, "k-r", track, "loading", updating = true, offsetMs = 0L, lines = emptyList(),
-    )))
-    server.registerMBean(StandardMBean(fake, FakeCurrentLyricsMBean::class.java), name)
-    val timeline = PlaybackTimeline { 0L }
-    timeline.stateChanged(PlaybackStatus.READY)
-    timeline.trackChanged(Track("Retry", "Artist", "C:\\Music\\retry.flac"))
-    val update = checkNotNull(timeline.lyricsChanged(listOf(row(0, 2000, "line", "raw"))))
-    val fastProfile = if (profile == PerformanceProfile.LOW) PerformanceProfile.LOW else PerformanceProfile.STANDARD
-    val resolver = LyricsTranslationResolver(
-        timeline,
-        CurrentLyricsClient(server, name),
-        performance = { fastProfile },
-    )
-    try {
-        resolver.resolve(update) { track }
-        val waitMs = fastProfile.lyricsApiRetryDelayMs * (fastProfile.lyricsApiMaxRetries + 1) + 500L
-        Thread.sleep(waitMs)
-        val reads = fake.snapshotReads.get()
-        check(reads in expectedMinReads..expectedMaxReads) {
-            "Expected $expectedMinReads..$expectedMaxReads reads for $profile, got $reads"
-        }
-    } finally {
-        resolver.close()
-    }
 }
 
 private fun awaitCondition(timeoutMs: Long = 2_000L, predicate: () -> Boolean) {
@@ -503,6 +401,8 @@ private fun encodeSnapshot(
     updating: Boolean,
     offsetMs: Long,
     lines: List<AuthoritativeLyricLine>,
+    ttml: String = "",
+    spl: String = "",
 ): CompositeData {
     val lineKeys = arrayOf("startMs", "endMs", "text", "translation", "romanization", "background", "agent")
     val lineTypes = arrayOf<OpenType<*>>(
@@ -546,8 +446,8 @@ private fun encodeSnapshot(
         "source" to "KUGOU",
         "sourceName" to "KuGou",
         "format" to "lrc",
-        "ttml" to "",
-        "spl" to "",
+        "ttml" to ttml,
+        "spl" to spl,
         "lines" to encodedLines,
         "offsetMs" to offsetMs,
         "trackOffsetMs" to offsetMs,
