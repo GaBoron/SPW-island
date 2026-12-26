@@ -2,6 +2,7 @@
 @file:OptIn(com.xuncorp.spw.workshop.api.UnstableSpwWorkshopApi::class)
 package io.github.gaboron.spwisland.host
 
+import io.github.gaboron.spwhooks.HookPointCache
 import io.github.gaboron.spwhooks.Members
 import io.github.gaboron.spwhooks.compose.HostPlayerTarget
 
@@ -35,8 +36,9 @@ internal class HostPlayerVisibility(
         private set
     private var pending: ScheduledFuture<*>? = null
     private var attempted = false
+    private var retriedAfterCacheMiss = false
     private var notified: String? = null
-    // Only member descriptors are reused; no persistent cache or host-state serialization.
+    private val hookCache = HookPointCache.forPlugin("spw-island")
     private var target: HostPlayerTarget? = null
 
     fun refresh() {
@@ -45,7 +47,7 @@ internal class HostPlayerVisibility(
         if (disabled) detach()
         submit {
             pending?.cancel(false)
-            if (disabled) { attempted = false; notified = null }
+            if (disabled) { attempted = false; retriedAfterCacheMiss = false; notified = null }
             reconcile()
         }
     }
@@ -77,6 +79,7 @@ internal class HostPlayerVisibility(
         if (!wanted()) {
             detach()
             attempted = false
+            retriedAfterCacheMiss = false
             notified = null
             return
         }
@@ -84,13 +87,15 @@ internal class HostPlayerVisibility(
         if (!granted) {
             detach()
             attempted = false
+            retriedAfterCacheMiss = false
             unavailable("未授权 Hook 权限；播放页自动隐藏不可用。")
         } else if (!attempted) {
             attempted = true
             val token = generation.incrementAndGet()
+            val cache = if (retriedAfterCacheMiss) HookPointCache.disabled() else hookCache
             try {
                 val host = WorkshopApi.instance.javaClass
-                val plan = target ?: HostPlayerTarget.discover(host).also { target = it }
+                val plan = target ?: HostPlayerTarget.discover(host, cache).also { target = it }
                 val prepared = Observation(plan, host.classLoader, token)
                 SwingUtilities.invokeLater {
                     try {
@@ -100,6 +105,7 @@ internal class HostPlayerVisibility(
                             if (!valid(token)) prepared.close()
                             else submit {
                                 if (valid(token)) {
+                                    retriedAfterCacheMiss = false
                                     notified = null
                                     IslandLog.state("host", "player_visibility", "active")
                                 }
@@ -139,6 +145,14 @@ internal class HostPlayerVisibility(
             IslandLog.failure("host", "player_visibility.failed", cause)
             detach()
             target = null
+            if (cause !is PluginPermissionDeniedException && !retriedAfterCacheMiss) {
+                retriedAfterCacheMiss = true
+                attempted = false
+                hookCache.invalidate(HostPlayerTarget.POINT_ID)
+                reconcileState()
+                return@submit
+            }
+            if (cause !is PluginPermissionDeniedException) hookCache.invalidate(HostPlayerTarget.POINT_ID)
             unavailable(if (cause is PluginPermissionDeniedException)
                 "未授权 Hook 权限；播放页自动隐藏不可用。" else "无法接入 SPW 播放页；词岛保持显示。")
         }
