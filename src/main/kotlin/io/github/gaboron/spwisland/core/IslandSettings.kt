@@ -55,6 +55,7 @@ data class IslandSettings(
     val backgroundStyle: IslandBackgroundStyle = IslandBackgroundStyle.CLASSIC,
     val backgroundProgress: BackgroundProgressMode = BackgroundProgressMode.OFF,
     val fixedWidth: Boolean = false,
+    val bassVibration: Boolean = false,
     val sideContent: SideContent = SideContent.COVER_SPECTRUM,
     val fontFamily: String = "",
     val fontWeight: LyricFontWeight = LyricFontWeight.REGULAR,

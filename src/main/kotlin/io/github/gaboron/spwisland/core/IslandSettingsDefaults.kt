@@ -31,6 +31,7 @@ object IslandSettingsDefaults {
         "background_style" to defaults.backgroundStyle.storageName,
         "background_progress" to "off",
         "fixed_width" to defaults.fixedWidth,
+        "bass_vibration" to defaults.bassVibration,
         "leading_content" to "cover_spectrum",
         "font_family" to defaults.fontFamily,
         "font_weight" to defaults.fontWeight.storageName,

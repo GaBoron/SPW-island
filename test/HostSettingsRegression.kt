@@ -20,13 +20,13 @@ internal fun checkHostSettings() {
         override fun removeConfigChangeListener(listener: Consumer<ConfigHelper>) = Unit
     }
     val original = """{"corner_roundness":0,"screen":"left","center_x":-860,"top":34,
-        "font_family":"Example","font_weight":700,"translation":"bad","unknown":[42]}"""
+        "bass_vibration":true,"font_family":"Example","font_weight":700,"translation":"bad","unknown":[42]}"""
     val anchor = checkNotNull(IslandAnchor.fromStorage("bottom_right"))
     try {
         Files.writeString(path, original)
         HostSettings(manager) {}.use { store ->
             val settings = store.read()
-            check(settings.cornerRoundness == 0 && settings.translation)
+            check(settings.cornerRoundness == 0 && settings.translation && settings.bassVibration)
             check(settings.fontFamily == "Example" && settings.fontWeight.storageName == "700")
             check(settings.positionX == -860 && settings.positionY == 34)
             check(settings.screen == "left" && settings.positionAnchor == IslandAnchor.TOP_CENTER)

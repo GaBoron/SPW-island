@@ -78,7 +78,7 @@ internal class ProcessSpectrum(private val notifyFallback: (String) -> Unit = {}
             if (active(token)) {
                 IslandLog.failure("spectrum", "capture.failed", error)
                 fallback(token, "实时频谱不可用：${error.message}",
-                    "当前使用模拟频谱。请检查 Windows 版本和共享音频输出。")
+                    "实时频谱不可用。请检查 Windows 版本和共享音频输出。")
             }
         } finally {
             synchronized(this) {

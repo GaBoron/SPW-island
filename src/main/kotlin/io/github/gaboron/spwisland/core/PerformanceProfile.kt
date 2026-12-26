@@ -66,6 +66,12 @@ enum class PerformanceProfile(
 val IslandSettings.performance: PerformanceProfile
     get() = if (lowPerformance) PerformanceProfile.LOW else PerformanceProfile.STANDARD
 
+internal val IslandSettings.vibrateOnBass: Boolean
+    get() = bassVibration && performance.spectrumMode == SpectrumMode.LIVE
+
+internal val IslandSettings.needsLiveSpectrum: Boolean
+    get() = performance.spectrumMode == SpectrumMode.LIVE && (sideContent.showsSpectrum || bassVibration)
+
 /** Only materials that actually sample the desktop should request a native surface. */
 internal val IslandSettings.desktopBackdrop: IslandBackgroundStyle?
     get() = when (backgroundStyle) {

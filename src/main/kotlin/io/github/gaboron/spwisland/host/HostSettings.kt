@@ -67,6 +67,7 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
         backgroundStyle = IslandBackgroundStyle.fromStorage(config.get("background_style", "classic")),
         backgroundProgress = backgroundProgressMode(),
         fixedWidth = config.get("fixed_width", false),
+        bassVibration = config.get("bass_vibration", false),
         sideContent = when (config.get("leading_content", "cover_spectrum")) {
             "spectrum" -> SideContent.SPECTRUM
             "cover" -> SideContent.COVER

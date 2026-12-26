@@ -53,6 +53,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
     private val renderer = IslandGpuRenderer(window, surface, report, ::stopRendering)
     private val hoverVisibility = IslandHoverVisibility()
     private val spectrumCapture = setSpectrumEnabled?.let(::WindowSpectrumCapture)
+    private val bassMotion = IslandBassMotion()
     private val expandedMotion = IslandExpandedMotion()
     private val native = WindowsOverlay()
     private val menu = IslandMenu(store, report, window) {
@@ -282,6 +283,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         renderer.suppressInput(!showContent)
         val hoverEnabled = clickThrough && settings.autoHideOnHover
         if (!visible) {
+            bassMotion.reset()
             surface.pauseFrameDiagnostics()
             panel.expanded = false
             panel.hoverSettled = false
@@ -319,6 +321,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         // global pointer alive without preparing another scene until the pointer leaves.
         if (!frameFailed && window.isVisible && settings == panel.settings &&
             hoverVisibility.canIdle(hoverEnabled, mouse)) {
+            bassMotion.reset()
             surface.pauseFrameDiagnostics()
             spectrumCapture?.update(settings, snap.playing, surface.hoverPose, now)
             frameInterval = performance.hiddenPointerIntervalNs
@@ -334,11 +337,9 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         panel.settings = settings; panel.snapshot = snap
         renderer.install()
         if (renderingStopped) return
+        val live = if (snap.playing && settings.needsLiveSpectrum && !spectrumFallback()) spectrum() else null
         val levels = if (!snap.playing || !settings.sideContent.showsSpectrum) FloatArray(4)
-            else when (performance.spectrumMode) {
-                SpectrumMode.LIVE -> if (spectrumFallback()) SyntheticSpectrum.levels(snap.positionMs) else spectrum()
-                SpectrumMode.SYNTHETIC -> SyntheticSpectrum.levels(snap.positionMs)
-            }
+            else live ?: SyntheticSpectrum.levels(snap.positionMs)
         panel.updateSpectrum(levels, dt)
 
         val devices = GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices
@@ -392,7 +393,10 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         val position = anchoredPosition(screen, device.iDstring, currentWidth, currentHeight)
         placementAnchor = position.second
         panel.anchor = placementAnchor
-        val main = IslandPlacement.bounds(screen, position.first,
+        val vibrate = settings.vibrateOnBass
+        val restArea = if (vibrate) IslandBassMotion.workArea(screen, settings.notch, currentWidth, currentHeight)
+            else screen
+        val main = IslandPlacement.bounds(restArea, position.first,
             currentWidth, currentHeight, placementAnchor)
         val hoverRegion = java.awt.geom.AffineTransform.getTranslateInstance(
             main.x.toDouble(), main.y.toDouble()
@@ -407,6 +411,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         val islandBounds = if (controls == null) main else Rectangle(
             main.x - controls.main.x, main.y - controls.main.y, controls.panelWidth, controls.panelHeight)
         val hoverPadding = IslandHoverGeometry.padding(currentWidth, currentHeight, settings.notch)
+        if (vibrate) IslandBassMotion.reserve(hoverPadding, settings.notch)
         val presentationBounds = Rectangle(islandBounds.x - hoverPadding.left, islandBounds.y - hoverPadding.top,
             islandBounds.width + hoverPadding.left + hoverPadding.right,
             islandBounds.height + hoverPadding.top + hoverPadding.bottom).intersection(screen)
@@ -417,6 +422,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             panel.reservedContentHeight, settings.fontSize * 4 + ControlIsland.EXTENT + 60)
         val reservedWidth = ControlIsland.reservedWidth(settings.maxWidth, settings.controlPlaybackQueue)
         val canvasPadding = IslandHoverGeometry.padding(maxOf(reservedWidth, currentWidth), targetCanvasHeight, settings.notch)
+        if (vibrate) IslandBassMotion.reserve(canvasPadding, settings.notch)
         // Only the native window needs to keep its historical size for stable placement.
         canvasWidth = maxOf(canvasWidth, reservedWidth + canvasPadding.left + canvasPadding.right, placementBounds.width)
         canvasHeight = maxOf(canvasHeight, targetCanvasHeight + canvasPadding.top + canvasPadding.bottom, placementBounds.height)
@@ -427,6 +433,13 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         if (window.bounds != bounds) window.bounds = bounds
         if (resized) window.validate()
         surface.setSize(bounds.width, bounds.height)
+        // Move only the child, keeping the backing window and placement anchor still.
+        if (vibrate && live != null && showContent && surface.hoverPose.fullyShown) {
+            val offset = bassMotion.update(live[0], dt)
+            if (!panel.expanded && controls == null && press == null) {
+                IslandBassMotion.shift(islandBounds, screen, settings.notch, offset)
+            }
+        } else bassMotion.reset()
         panel.setBounds(islandBounds.x - bounds.x, islandBounds.y - bounds.y, islandBounds.width, islandBounds.height)
         panel.hoverSettled = surface.hoverPose.fullyShown
         panel.updateProgressTransition(dt)

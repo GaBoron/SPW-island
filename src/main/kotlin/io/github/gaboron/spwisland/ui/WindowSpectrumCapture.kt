@@ -2,8 +2,7 @@
 package io.github.gaboron.spwisland.ui
 
 import io.github.gaboron.spwisland.core.IslandSettings
-import io.github.gaboron.spwisland.core.SpectrumMode
-import io.github.gaboron.spwisland.core.performance
+import io.github.gaboron.spwisland.core.needsLiveSpectrum
 
 /** EDT only. Hidden windows still tick, so brief interruptions need no separate timer. */
 internal class WindowSpectrumCapture(private val setEnabled: (Boolean) -> Unit) {
@@ -11,8 +10,7 @@ internal class WindowSpectrumCapture(private val setEnabled: (Boolean) -> Unit) 
     private var idleSinceNs: Long? = null
 
     fun update(settings: IslandSettings, playing: Boolean, pose: IslandHoverMotion.Pose, nowNs: Long) {
-        if (!settings.enabled || !settings.sideContent.showsSpectrum ||
-            settings.performance.spectrumMode != SpectrumMode.LIVE) {
+        if (!settings.enabled || !settings.needsLiveSpectrum) {
             stop()
             return
         }

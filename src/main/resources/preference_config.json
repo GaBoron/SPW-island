@@ -262,6 +262,13 @@
           ],
           "default_value": "cover_spectrum",
           "summary": "单项模式右侧显示播放状态。"
+        },
+        {
+          "type": "switch",
+          "key": "bass_vibration",
+          "title": "词岛振动",
+          "default_value": false,
+          "summary": "桌面词岛随低频节奏轻微振动。隐藏两侧频谱时仍采集 SPW 进程音频，低性能模式下停用。"
         }
       ]
     },
