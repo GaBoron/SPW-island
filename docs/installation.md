@@ -1,21 +1,41 @@
 # 安装与更新
 
-[← 文档首页](README.md)
+[返回文档中心](README.md)
+
+## 使用前确认
+
+灵动词岛运行于 Windows 10 / 11 x64，需要可用的 Direct3D 图形环境、支持 Workshop API dev23 的 SPW（1.19.0+）及宿主提供的 Java 25+ 运行环境。不同背景材质和音频输出的要求见[兼容性与限制](compatibility.md)。
 
 ## 下载与安装
 
-通过 [Steam 创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3821553308) 订阅，或从 [Releases](https://github.com/GaBoron/SPW-island/releases/latest) 下载 `spw-island-<版本>.spmod`。
+任选一种方式，不需要同时安装。
 
-手动安装：
+| 渠道 | 安装方式 |
+| :--- | :--- |
+| [Steam 创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3821553308) | 订阅灵动词岛，在 SPW 的创意工坊或插件管理中启用 |
+| [GitHub Releases](https://github.com/GaBoron/SPW-island/releases/latest) | 下载 `spw-island-<版本>.spmod`，在 SPW 插件管理中导入并启用；不需要解压 |
 
-1. 在 SPW 插件管理中导入 `.spmod`。
-2. 启用“灵动词岛 for SPW”。
-3. 播放一首 SPW 已加载歌词的歌曲。
+## 权限
 
-需要支持 Direct3D 的 **Windows 10 / 11 x64**、**SPW 1.19.0+（Workshop API dev23）** 和 **Java 25+**。授予“曲库读取”权限可读取当前歌曲、封面和时长；“快捷键”权限用于显示 / 隐藏词岛和强制唤醒置顶；“Hook”权限仅用于可选的“SPW 播放页在前台时隐藏”。拒绝 Hook 权限仍可使用其他功能。
+根据需要授权对应功能。拒绝某项可选权限时，相关功能可能不可用，其余功能仍可继续使用。
+
+| SPW 权限 | 用途 |
+| :--- | :--- |
+| 曲库读取 | 读取当前歌曲、封面和时长；使用播放队列 |
+| 快捷键 | 显示 / 隐藏词岛及强制唤醒置顶 |
+| Hook | 可选的「SPW 播放页在前台时隐藏」功能 |
+
+## 首次使用
+
+1. 启用插件后播放有歌词的歌曲，词岛会显示在桌面。
+2. 悬停词岛展开播放信息和控制；拖动词岛调整位置。
+3. 在 SPW 插件设置中选择字体、背景样式、歌词选项及自动隐藏行为。
+4. 若需要自动获取歌词，可以另外安装 [SPW Lyrics](https://github.com/GaBoron/SPW-Lyrics)。词岛自身不搜索歌词，两个插件在同一进程中联动，无需开启 HTTP 服务。
+
+全部操作和设置详见[使用与设置](usage.md)。找不到词岛时，可在插件设置点击「找回词岛」。
 
 ## 更新
 
-从创意工坊更新，或导入新版 `.spmod`。提示文件被占用时，完全退出 SPW 后再更新；手动替换插件文件也应先退出 SPW。
+创意工坊用户按原渠道更新；手动安装用户导入新版 `.spmod` 即可。若系统提示插件文件被占用，先完全退出 SPW，再更新或替换插件文件。
 
-遇到问题请查看 [故障排查](troubleshooting.md)。
+如安装、启动或显示异常，查看[故障排查](troubleshooting.md)。

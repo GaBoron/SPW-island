@@ -1,16 +1,19 @@
 # 开发指南
 
-[← 文档首页](README.md)
+[返回文档中心](README.md)
 
 用户操作见 [使用与设置](usage.md)，提交要求见 [贡献指南](../CONTRIBUTING.md)。
 
 ## 架构
 
-插件通过 SPW Workshop API 接收播放和歌词状态，转换为稳定快照后交给界面。
+插件以 Kotlin/JVM 接入 SPW，通过 C++ 原生引擎完成 Windows 桌面集成、帧调度和图形绘制。宿主回调、外部播放源和 SPW Lyrics 的数据在 host 边界转换为播放与歌词快照；桌面与 OBS 分别消费快照。
 
 ```text
-SPW → host/ → core/ → ui/
-            └─ platform/
+SPW / 外部播放源 / SPW Lyrics
+             ↓
+           host/ → core/ → ui/ → 桌面 & OBS
+                           ↓
+                       platform/ → native/
 ```
 
 | 模块 | 责任 |
@@ -40,7 +43,23 @@ SPW → host/ → core/ → ui/
 | 封面、频谱与配色 | `LocalTrackMetadata`、`SpectrumSource`、`ProcessSpectrum`、`IslandPalette` |
 | 设置与字体 | `IslandSettings`、`HostSettings`、`IslandConfigFile`、`native/engine/ConfigWatch.cpp`、`WindowsFontPicker`、`native/engine/Fonts.cpp` |
 | 菜单与状态 | `IslandMenu`、`IslandRuntimeStatus`、`diagnostics/` |
-| 宿主播放页与焦点 | `HostPlayerVisibility`、`HostPlayerTarget` |
+| 宿主播放页与焦点 | `HostPlayerVisibility`、`HostPlayerObservation`；点位来自 Hook Helper 的 `HostPlayerTarget` |
+| 完整歌词接口与源切换 | `CurrentLyricsClient`、`CurrentLyricsResolver`、`CurrentLyricsDocument`、`ExternalPlaybackClient`、`ExternalPlaybackSession` |
+| OBS 输出 | `ObsOutput`、`ObsCanvas`、`ObsChannel` 与随包 Lua 脚本 |
+
+## 宿主接入
+
+### Workshop API 与 Hook Helper
+
+公开的播放回调与接口通过 Workshop API 消费；内部队列成员及播放页定位使用 [SPW Hook Helper](https://github.com/GaBoron/SPW-Hook-Helper)。`HostQueueEntries` 使用 `SpwHooks.resolve` 获取队列成员；`HostPlayerVisibility` 通过 `HostPlayerTarget.discover` 定位播放页，并使用 `HookPointCache.forPlugin("spw-island")` 缓存扫描点位。
+
+内部接口的发现、签名核验与缓存由 Helper 维护，词岛负责自身权限、Hook 安装、生命周期及显示行为。缓存失效导致安装失败时使对应点位失效并重扫一次；权限不足不重复扫描，无法定位时仅降级相关功能。维护点位时参照 [Helper API 文档](https://github.com/GaBoron/SPW-Hook-Helper/blob/main/HOOKS.md)。
+
+### 歌词与外部播放源
+
+`CurrentLyricsClient` 读取同进程 JMX v1 的只读快照；`CurrentLyricsResolver` 在后台识别当前时间轴与曲目身份，按修订号复用快照，对匹配的 ready 状态解析 TTML、SPL 或结构化行，正确处理偏移与翻译、音译字段。loading / empty 清空旧显示；接口不可用、不匹配或交还宿主时回退原播放源。
+
+`ExternalPlaybackClient`、`ExternalPlaybackSession` 管理兼容外部音源的状态和身份，来源失效后切回 SPW。歌词与外部状态读取不在每帧绘制线程中完成；切歌、会话变化和异步解析必须防止旧数据回写。
 
 ## 状态、线程与资源
 
@@ -84,14 +103,42 @@ GPU 路径按槽位复用同尺寸共享纹理。D3D12 复制队列等待 D3D11 
 
 `ProcessSpectrum` 在插件音频线程上调用 WASAPI，只采集当前进程树的音频。C++ 在内存中计算四频段能量，向 JVM 返回四个浮点数。低性能模式停用采集，改用模拟频谱。
 
+### OBS 输出
+
+`ObsOutput` 和 `ObsCanvas` 管理独立前景帧及输出布局，`ObsChannel` 负责本地共享内存传输。桌面与 OBS 使用独立渲染状态，关闭桌面显示不等同于关闭 OBS，未连接可见接收端时停止额外绘制。随包 Lua 脚本在 OBS 内提供透明来源及场景背景滤镜；透明源不读取下层画面，场景滤镜在 OBS 合成链路处理玻璃背景。
+
 ## 构建与分发
 
-插件需在 Windows x64 构建，使用 JDK 25、MSVC x64 工具及 CRT、含 C++/WinRT 的 Windows SDK。
+### 环境准备
+
+需要 Windows x64、JDK 25、MSVC x64 工具及 CRT、含 C++/WinRT 的 Windows SDK。使用仓库随附的 Gradle Wrapper。
+
+Hook Helper 使用与 `build.gradle.kts` 中 `hookVersion` 一致的源码。当前版本为 `1.21.0-dev25-r2`。首次准备环境时在仓库根目录执行：
+
+```powershell
+git clone --depth 1 --branch v1.21.0-dev25-r2 https://github.com/GaBoron/SPW-Hook-Helper.git .spw-helper
+```
+
+如果已有同版本的相邻 `SPW Hook Helper` 仓库，可以直接使用；`settings.gradle.kts` 优先选择 `.spw-helper`，其次为相邻仓库，两者均不存在时才从本机 Maven 仓库解析。无需额外安装运行时插件，也无需下载预编译 JAR。更新依赖时同时核对构建脚本和工作流锁定的标签。
+
+### 构建与验证
+
+在仓库根目录执行：
 
 ```powershell
 .\gradlew.bat plugin --no-daemon
 ```
 
-产物为 `build/libs/spw-island-<版本>.spmod`，包含 Windows x64 组件、源码归档和许可材料。依赖、资源和打包规则见 `build.gradle.kts`；版本和项目地址见 `gradle.properties`。桌面集成改动需在 SPW 中验证。
+产物为 `build/libs/spw-island-<版本>.spmod`，包含 Windows x64 原生组件、内嵌 Helper、源码归档和许可材料。依赖及打包规则见 `build.gradle.kts`，版本见 `gradle.properties`。
+
+离线验证入口：
+
+```powershell
+.\gradlew.bat regressionTest --no-daemon
+```
+
+专项参数和设备验收见 [回归检查](../test/README.md)。原生窗口、宿主 Hook、实时音频及显示效果仍需在实际 SPW 环境验证，离线测试通过不代表这些运行场景已全部验收。
+
+[自动构建](https://github.com/GaBoron/SPW-island/actions/workflows/regression-tests.yml)提供 Windows x64 预览包 `spw-island-<提交号>.spmod`，保留 14 天；预览包并非正式发行版本。
 
 第三方来源、修改记录与适用许可见 [第三方许可与署名](../THIRD_PARTY_NOTICES.md)。

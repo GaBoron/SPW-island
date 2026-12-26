@@ -8,49 +8,40 @@
 
 <p align="center"><a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3821553308"><img src="docs/badges/workshop.svg" alt="创意工坊"></a> <a href="https://github.com/GaBoron/SPW-island/releases/tag/v3.2.0"><img src="docs/badges/release.svg" alt="v3.2.0"></a> <a href="docs/installation.md"><img src="docs/badges/spw-119.svg" alt="SPW 1.19.0+"></a> <a href="docs/compatibility.md"><img src="docs/badges/windows-10-11.svg" alt="Windows 10 / 11"></a> <a href="docs/README.md"><img src="docs/badges/docs.svg" alt="文档中心"></a> <a href="docs/obs.md"><img src="docs/badges/obs.svg" alt="OBS 兼容"></a> <a href="https://github.com/GaBoron/SPW-island/issues"><img src="docs/badges/issues.svg" alt="问题反馈"></a> <a href="https://afdian.com/a/gaboron"><img src="docs/badges/sponsor.svg" alt="赞助支持"></a> <a href="THIRD_PARTY_NOTICES.md"><img src="docs/badges/gpl-agpl.svg" alt="GPL-3.0 + AGPL-3.0"></a></p>
 
-## ✨ 功能亮点
+灵动词岛是 Salt Player for Windows（SPW）的桌面歌词插件。在不离开当前应用的情况下查看歌词、封面与频谱，悬停展开播放控制、进度、音量和队列。
 
-| 主要功能 | 说明 |
-| --- | --- |
-| **逐字歌词与动效** | 逐字高亮、翻译、长音强调、AMLL 风格动效，普通 LRC 也可以估算逐字进度。 |
-| **背景材质** | 可选深浅两种经典背景、随封面变色的流光背景、高斯模糊或液态玻璃。 |
-| **自由外观** | 胶囊 / 顶部刘海、圆角、字体、封面取色和背景播放进度。 |
-| **播放控制** | 悬停展开上一首、播放 / 暂停、下一首、进度条与音量控制。 |
-| **实时频谱** | 四频段音乐可视化与频谱取色。 |
-| **[OBS 兼容](docs/obs.md)** | 独立透明来源，或使用场景滤镜让液态玻璃和模糊跟随直播画面。 |
-| **桌面交互** | 九宫格吸附、鼠标穿透、悬停自动隐藏与低性能模式。 |
+## 功能
 
-具体设置见 [使用与设置](docs/usage.md)，系统要求见 [兼容性与限制](docs/compatibility.md)。
+| 功能 | 说明 |
+| :--- | :--- |
+| 歌词 | 逐字高亮、长音强调、翻译、多行歌词与 AMLL 风格动效 |
+| 外观 | 胶囊或顶部刘海，可调整字体、圆角、宽度和配色 |
+| 背景 | 深浅单色、多彩、流光、高斯模糊及液态玻璃 |
+| 播放控制 | 切歌、暂停、进度、播放模式、音量和队列 |
+| 桌面交互 | 九宫格吸附、穿透、自动隐藏、快捷键与低性能模式 |
+| OBS | 透明来源或场景滤镜，支持独立位置、缩放和输出帧率 |
 
-## 🧩 平台支持
+## 开始使用
 
-支持 **Windows 10 / 11 x64**，需要可用的 Direct3D 图形环境。
+1. 从 [Steam 创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3821553308) 订阅，或从 [GitHub Releases](https://github.com/GaBoron/SPW-island/releases/latest) 下载 `spw-island-<版本>.spmod`，在 SPW 插件管理中导入。
+2. 启用灵动词岛，播放一首有歌词的歌曲。悬停词岛即可展开播放控制。
+3. 在 SPW 插件设置中调整外观、歌词与桌面行为。
 
-## 📦 安装
+需要 Windows 10 / 11 x64、可用的 Direct3D 图形环境和支持 Workshop API dev23 的 SPW（1.19.0+）。高斯模糊、液态玻璃与实时频谱有额外要求，详见[兼容性与限制](docs/compatibility.md)。
 
-推荐通过 [Steam 创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3821553308) 直接订阅。也可以从 [GitHub Releases](https://github.com/GaBoron/SPW-island/releases/latest) 下载 `spw-island-<版本>.spmod`，在 SPW 插件管理中导入并启用。
+词岛不包含遥测功能，也不负责联网搜词；搭配 [SPW Lyrics](https://github.com/GaBoron/SPW-Lyrics) 可直接读取其进程内歌词接口，获得完整歌词、逐字时间和有效偏移。未安装时仍可使用 SPW 提供的歌词。
 
-需要支持 Workshop API dev23 的 **SPW 1.19.0+** 和宿主提供的 **Java 25+**。首次使用时，播放一首 SPW 已经加载歌词的歌曲即可。
+## 文档
 
-详细步骤见 [安装与更新](docs/installation.md)。
+| 主题 | 文档 |
+| :--- | :--- |
+| 使用 | [安装与更新](docs/installation.md) · [使用与设置](docs/usage.md) · [OBS 配置](docs/obs.md) |
+| 支持 | [兼容性与限制](docs/compatibility.md) · [故障排查](docs/troubleshooting.md) · [隐私条款](docs/privacy.md) |
+| 开发 | [开发指南](docs/development.md) · [贡献指南](CONTRIBUTING.md) · [回归检查](test/README.md) |
 
-## 📚 文档
+QQ 交流群：`1054809039`。问题反馈和功能建议请提交 [Issue](https://github.com/GaBoron/SPW-island/issues)。
 
-- [安装与更新](docs/installation.md)
-- [使用与设置](docs/usage.md)
-- [兼容性与限制](docs/compatibility.md)
-- [故障排查](docs/troubleshooting.md)
-- [隐私条款](docs/privacy.md)
-- [开发指南](docs/development.md)
-- [贡献指南](CONTRIBUTING.md)
-
-## 🔗 相关项目与交流
-
-[SPW-Lyrics](https://github.com/GaBoron/SPW-Lyrics) 可为 SPW 获取和管理歌词，与灵动词岛搭配使用；灵动词岛自身不负责联网搜索歌词。
-
-QQ 交流群：`1054809039`。问题反馈和功能建议可直接提交 [Issue](https://github.com/GaBoron/SPW-island/issues)。
-
-## 📜 许可与致谢
+## 许可与致谢
 
 灵动词岛的原创视觉概念来自 [Lyricify / WXRIW（XY Wang）](https://github.com/WXRIW/Lyricify-App#lyricify-原创)，本项目依据 CC BY-SA 4.0 独立实现，并非 Lyricify 官方产品。
 
