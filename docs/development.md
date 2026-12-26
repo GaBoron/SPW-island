@@ -113,13 +113,9 @@ GPU 路径按槽位复用同尺寸共享纹理。D3D12 复制队列等待 D3D11 
 
 需要 Windows x64、JDK 25、MSVC x64 工具及 CRT、含 C++/WinRT 的 Windows SDK。使用仓库随附的 Gradle Wrapper。
 
-Hook Helper 使用与 `build.gradle.kts` 中 `hookVersion` 一致的源码。当前版本为 `1.21.0-dev25-r2`。首次准备环境时在仓库根目录执行：
+Hook Helper 版本统一由 `gradle.properties` 中的 `spwHookHelperVersion` 声明。首次构建时，`settings.gradle.kts` 会自动从 GitHub 下载对应 `v<spwHookHelperVersion>` 标签的源码并缓存到 `~/.gradle/caches/spw-hook-helper/<版本>`，后续构建直接复用缓存，无需手动克隆 Helper 或发布到本地 Maven。
 
-```powershell
-git clone --depth 1 --branch v1.21.0-dev25-r2 https://github.com/GaBoron/SPW-Hook-Helper.git .spw-helper
-```
-
-如果已有同版本的相邻 `SPW Hook Helper` 仓库，可以直接使用；`settings.gradle.kts` 优先选择 `.spw-helper`，其次为相邻仓库，两者均不存在时才从本机 Maven 仓库解析。无需额外安装运行时插件，也无需下载预编译 JAR。更新依赖时同时核对构建脚本和工作流锁定的标签。
+本地联合开发时，可在用户级 `~/.gradle/gradle.properties` 中配置 `spwHookHelperLocalDir=<本地 SPW Hook Helper 路径>`，或通过 `-PspwHookHelperLocalDir=<路径>` / 环境变量 `SPW_HOOK_HELPER_LOCAL_DIR` 显式覆盖为本地源码（不提交到仓库）。CI 环境（`CI=true`）及正式发行构建（`-Prelease=true`）会自动禁用本地覆盖，统一使用声明的已发布标签。升级依赖时只需修改 `gradle.properties` 中的 `spwHookHelperVersion`。
 
 ### 构建与验证
 
