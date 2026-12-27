@@ -10,7 +10,6 @@ import io.github.gaboron.spwisland.ui.gpu.ShapeCommands
 import org.jetbrains.skia.*
 import java.awt.Rectangle
 import java.nio.ByteBuffer
-import kotlin.math.exp
 import kotlin.math.roundToInt
 
 /** Worker-confined playback view. No AWT peer, desktop sampling or input state. */
@@ -22,12 +21,7 @@ internal class ObsCanvas(nanoTime: () -> Long = System::nanoTime) : AutoCloseabl
     var maskRedraws = 0L
         private set
     private val layouts = IslandLyricsLayout.Cache()
-    private val active = ActiveLyrics()
-    private val progress = IslandProgressTransition()
-    private val bands = FloatArray(4)
-    private var previous: PlaybackSnapshot? = null
-    private var lines = emptyList<LyricLine>()
-    private var transition = 1.0
+    private val presentation = PlaybackPresentation()
     private var width = 0.0
     private var height = 0.0
     private val commands = ShapeCommands()
@@ -36,17 +30,11 @@ internal class ObsCanvas(nanoTime: () -> Long = System::nanoTime) : AutoCloseabl
     private var surface: Surface? = null
 
     fun render(snapshot: PlaybackSnapshot, options: IslandSettings, levels: FloatArray, dt: Double): Frame {
-        val visible = active.select(snapshot, options.experimentalMultiLine)
-        val instant = previous == null || !options.performance.animateLayout
-        if (visible != lines || previous?.track != snapshot.track) {
-            transition = 0.0
-            lines = visible
-        }
-        previous = snapshot
-        transition = if (instant) 1.0 else (transition + dt / IslandLyricPresentation.DURATION).coerceAtMost(1.0)
+        val instant = !presentation.initialized || !options.performance.animateLayout
+        val visible = presentation.select(snapshot, options, dt, snapTransition = instant)
         val layout = layouts.forSnapshot(snapshot, options, visible)
         val size = layout.size(options.maxWidth)
-        val factor = if (instant) 1.0 else 1 - exp(-dt * 15)
+        val factor = presentation.sizeFactor(dt, instant)
         width += (size.width - width) * factor
         height += (size.height - height) * factor
         val w = width.roundToInt()
@@ -54,20 +42,16 @@ internal class ObsCanvas(nanoTime: () -> Long = System::nanoTime) : AutoCloseabl
         val content = IslandContentGeometry.from(Rectangle(w, h), width, height,
             IslandAnchor.TOP_CENTER, options.notch, options.cornerRoundness)
         val hover = IslandHoverGeometry.frame(w, h, options.notch, options.cornerRoundness, IslandHoverMotion.Pose.SHOWN)
-        progress.update(options.performance.renderBackgroundProgress && snapshot.track != null &&
-            snapshot.metadata.durationMs > 0 && snapshot.status != PlaybackStatus.IDLE, options.backgroundProgress, dt, instant)
-        for (i in bands.indices) {
-            val target = levels[i]
-            bands[i] += (target - bands[i]) * (1 - exp(-dt * if (target > bands[i]) 28 else 9)).toFloat()
-        }
+        presentation.updateProgress(snapshot, options, eligible = true, dtSeconds = dt, instant = instant)
+        presentation.smoothBands(levels, dt)
         val material = when (options.desktopBackdrop) {
             IslandBackgroundStyle.GAUSSIAN_BLUR -> 1
             IslandBackgroundStyle.LIQUID_GLASS -> 2
             else -> 0
         }
         val frame = IslandGpuFrame(w, h, content, null, options, snapshot, layout,
-            bands, transition, progress.mode,
-            progress.opacity, null, null, emptyList(), null, null, null, material != 0)
+            presentation.bands, presentation.transition, presentation.progressMode,
+            presentation.progressOpacity, null, null, emptyList(), null, null, null, material != 0)
         val scale = minOf(options.obsScale / 100.0, ObsChannel.MAX_WIDTH.toDouble() / w, ObsChannel.MAX_HEIGHT.toDouble() / h)
         val pw = (w * scale).roundToInt().coerceAtLeast(1)
         val ph = (h * scale).roundToInt().coerceAtLeast(1)

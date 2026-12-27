@@ -18,7 +18,7 @@ interface PlaybackActions {
 }
 
 class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> Unit = {}) : JPanel(null), AutoCloseable {
-    private val backgroundProgress = IslandProgressTransition()
+    internal val presentation = PlaybackPresentation()
     private val volumeFeedback = IslandVolumeFeedback(actions::adjustVolume, actions::setVolume)
     private val lyricLayouts = IslandLyricsLayout.Cache()
     private val lyricsPreparation = IslandLyricsPreparation(lyricLayouts, report)
@@ -64,10 +64,10 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
         }
     internal var controlsAnimating = false
     internal var hoverSettled = true
-    internal val progressAnimating get() = backgroundProgress.animating || volumeFeedback.animating
+    internal val progressAnimating get() = presentation.progressAnimating || volumeFeedback.animating
     var animatedWidth = 280.0
     var animatedHeight = 58.0
-    var transition = 1.0
+    val transition get() = presentation.transition
     val progress = PlaybackProgress(::seekPlayback, volumeFeedback).also { add(it) }
     private fun seekPlayback(positionMs: Long) {
         actions.seek(positionMs)
@@ -76,14 +76,7 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
         snapshot = snapshot.copy(positionMs = positionMs)
         progress.update(snapshot)
     }
-    private val bands = FloatArray(4)
-    fun updateSpectrum(levels: FloatArray, dt: Double) {
-        for (i in bands.indices) {
-            val target = levels.getOrElse(i) { 0f }.coerceIn(0f, 1f)
-            val speed = if (target > bands[i]) 28 else 9
-            bands[i] += (target - bands[i]) * (1 - kotlin.math.exp(-dt * speed)).toFloat()
-        }
-    }
+    fun updateSpectrum(levels: FloatArray, dt: Double) = presentation.smoothBands(levels, dt)
     private val previous = control("上一首", PlaybackIcon.PREVIOUS) { actions.previous() }
     private val play = control("播放或暂停", PlaybackIcon.PLAY) { actions.toggle() }
     private val next = control("下一首", PlaybackIcon.NEXT) { actions.next() }
@@ -157,7 +150,7 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
         val info = if (controls.isNotEmpty()) trackInfo() else null
         return IslandGpuFrame(width, height, lyricGeometry, controlIsland, settings, snapshot,
             lyricsLayout(),
-            bands, animation, backgroundProgress.mode, backgroundProgress.opacity,
+            presentation.bands, animation, presentation.progressMode, presentation.progressOpacity,
             info, if (info != null) infoLabel else null, controls,
             if (controls.isNotEmpty()) progress.presentation() else null,
             if (controls.isNotEmpty()) progress.bounds else null, queue.content(controlIsland?.queue, palette), nativeBlur)
@@ -172,10 +165,9 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
 
     internal fun updateProgressTransition(dt: Double) {
         volumeFeedback.update(volumeInteractive(), dt, !settings.performance.animateLayout)
-        val valid = settings.performance.renderBackgroundProgress && snapshot.track != null &&
-            snapshot.metadata.durationMs > 0 && snapshot.status != PlaybackStatus.IDLE
-        backgroundProgress.update(valid && hoverSettled && !controlsAnimating && !expanded && controlIsland == null,
-            settings.backgroundProgress, dt, !settings.performance.animateLayout)
+        presentation.updateProgress(snapshot, settings,
+            eligible = hoverSettled && !controlsAnimating && !expanded && controlIsland == null,
+            dtSeconds = dt, instant = !settings.performance.animateLayout)
     }
 
     private fun lyricsLayout(): IslandLyricsLayout {

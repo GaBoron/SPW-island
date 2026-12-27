@@ -74,9 +74,6 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
     private var forceTopmostPending = false
     private var topmostAvailable = true
     private var lastFrame = System.nanoTime()
-    private val activeLyrics = ActiveLyrics()
-    private var lastLines: List<LyricLine> = emptyList()
-    private var previousSnapshot: PlaybackSnapshot? = null
     private var width = 280.0
     private var height = 58.0
     private var hoverActive = false
@@ -363,22 +360,11 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         }
         panel.expanded = showContent && surface.hoverPose.fullyShown && !controlsBlocked && !clickThrough &&
             (dragging || panel.draggingControl || hoverActive)
-        val visibleLines = activeLyrics.select(snap, settings.experimentalMultiLine)
-        if (waking) {
-            // Lyrics and size may have changed while idle. Never replay the pre-hide line.
-            panel.transition = 1.0
-            lastLines = visibleLines
-        } else if (visibleLines != lastLines || snap.track != previousSnapshot?.track) {
-            panel.transition = 0.0; lastLines = visibleLines
-        }
-        previousSnapshot = snap
-        panel.transition = if (performance.animateLayout) {
-            (panel.transition + dt / IslandLyricPresentation.DURATION).coerceAtMost(1.0)
-        } else 1.0
+        val instantLayout = waking || !performance.animateLayout
+        val visibleLines = panel.presentation.select(snap, settings, dt, snapTransition = instantLayout)
         panel.prepareLyrics(visibleLines)
         val desired = panel.desiredSize(screen.width)
-        val instantLayout = waking || !performance.animateLayout
-        val factor = if (instantLayout) 1.0 else 1 - kotlin.math.exp(-dt * 15)
+        val factor = panel.presentation.sizeFactor(dt, instantLayout)
         val queueReveal = panel.updateQueue(dt, instantLayout)
         // Rejoin the list to the control edge before retracting the controls into the lyrics.
         val expansion = expandedMotion.update(panel.expanded || queueReveal > 0, dt, instantLayout, settings.notch)

@@ -5,7 +5,11 @@ import io.github.gaboron.spwisland.core.*
 import io.github.gaboron.spwisland.ui.*
 import java.awt.Rectangle
 
-/** EDT snapshot consumed by the native painter; Swing components only retain interaction state. */
+/**
+ * Synchronous frame input for a single [IslandGpuScene.paint] call.
+ * Borrowed mutable fields (`bands`, `controls`, `progressBounds`, `queue`) are valid only until `paint` returns
+ * and must never be sent to another thread. Controls and queue are supplied only by the desktop overlay.
+ */
 internal data class IslandGpuFrame(
     val width: Int, val height: Int, val content: IslandContentGeometry, val controlIsland: ControlIsland?,
     val settings: IslandSettings, val snapshot: PlaybackSnapshot,

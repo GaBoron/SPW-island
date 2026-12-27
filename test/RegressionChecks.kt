@@ -75,6 +75,7 @@ object RegressionChecks {
         checkLineContrast()
         checkClassicLight()
         checkFontPreview()
+        io.github.gaboron.spwisland.ui.checkPlaybackPresentation()
         io.github.gaboron.spwisland.ui.checkObs()
         io.github.gaboron.spwisland.ui.checkSceneReplay()
         checkArtworkFlow()
