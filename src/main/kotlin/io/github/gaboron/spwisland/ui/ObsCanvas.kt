@@ -14,8 +14,9 @@ import kotlin.math.roundToInt
 
 /** Worker-confined playback view. No AWT peer, desktop sampling or input state. */
 internal class ObsCanvas(nanoTime: () -> Long = System::nanoTime) : AutoCloseable {
-    /** Pixels are borrowed until the next render. */
-    data class Frame(val width: Int, val height: Int, val material: Int, val pixels: ByteBuffer)
+    /** Pixels are borrowed until the next render; maskToken identifies the lower-plane mask in-process. */
+    data class Frame(val width: Int, val height: Int, val material: Int, val pixels: ByteBuffer, val maskToken: Any? = null)
+    private data class MaskKey(val shape: IslandHoverGeometry.MaskKey, val width: Int, val height: Int)
 
     private val scene = IslandGpuScene(nanoTime)
     var maskRedraws = 0L
@@ -25,7 +26,8 @@ internal class ObsCanvas(nanoTime: () -> Long = System::nanoTime) : AutoCloseabl
     private var width = 0.0
     private var height = 0.0
     private val commands = ShapeCommands()
-    private var maskKey: IslandHoverGeometry.MaskKey? = null
+    private var maskKey: MaskKey? = null
+    private var maskToken: Any? = null
     private var pixels = ByteBuffer.allocateDirect(0)
     private var surface: Surface? = null
 
@@ -59,6 +61,7 @@ internal class ObsCanvas(nanoTime: () -> Long = System::nanoTime) : AutoCloseabl
         val bytes = pw * targetHeight * 4
         if (surface?.width != pw || surface?.height != targetHeight) {
             maskKey = null
+            maskToken = null
             surface?.close()
             surface = null
             // Keep a strong reference for the lifetime of the raster surface, including during resize.
@@ -74,12 +77,21 @@ internal class ObsCanvas(nanoTime: () -> Long = System::nanoTime) : AutoCloseabl
             canvas.scale(pw.toFloat() / w, ph.toFloat() / h)
             scene.paint(canvas, frame, hover)
         } finally { canvas.restore() }
-        if (material != 0 && maskKey != hover.maskKey) {
-            drawMask(canvas, pw, ph, hover)
-            maskKey = hover.maskKey
-            maskRedraws++
-        } else if (material == 0) maskKey = null
-        return Frame(pw, ph, material, pixels.slice(0, bytes).asReadOnlyBuffer())
+        if (material != 0) {
+            val nextKey = MaskKey(hover.maskKey, pw, ph)
+            if (maskKey != nextKey || maskToken == null) {
+                maskKey = null
+                maskToken = null
+                drawMask(canvas, pw, ph, hover)
+                maskKey = nextKey
+                maskToken = Any()
+                maskRedraws++
+            }
+        } else {
+            maskKey = null
+            maskToken = null
+        }
+        return Frame(pw, ph, material, pixels.slice(0, bytes).asReadOnlyBuffer(), maskToken)
     }
 
     // Red preserves the exact contour. Green is a smooth height field for the lens normals.
@@ -107,7 +119,10 @@ internal class ObsCanvas(nanoTime: () -> Long = System::nanoTime) : AutoCloseabl
     }
 
     override fun close() {
+        maskKey = null
+        maskToken = null
         surface?.close()
+        surface = null
         scene.close()
     }
 }

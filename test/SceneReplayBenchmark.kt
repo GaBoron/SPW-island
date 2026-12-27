@@ -124,7 +124,7 @@ internal object SceneReplayBenchmark {
                     repeat(30) { i ->
                         val snap = PlaybackSnapshot(track, line, i * 16L, true, PlaybackStatus.READY)
                         val frame = canvas.render(snap, options, levels, 1.0 / 60.0)
-                        ch.publish(frame.width, frame.height, frame.material, frame.pixels, options)
+                        ch.publish(frame.width, frame.height, frame.material, frame.pixels, options, frame.maskToken)
                     }
                     val bytesBefore = ch.publishedBytes
                     val fullBefore = ch.fullPublishes
@@ -139,7 +139,7 @@ internal object SceneReplayBenchmark {
                         val t0 = System.nanoTime()
                         val frame = canvas.render(snap, options, levels, 1.0 / 60.0)
                         val t1 = System.nanoTime()
-                        ch.publish(frame.width, frame.height, frame.material, frame.pixels, options)
+                        ch.publish(frame.width, frame.height, frame.material, frame.pixels, options, frame.maskToken)
                         val t2 = System.nanoTime()
                         renderNs[i] = t1 - t0
                         publishNs[i] = t2 - t1

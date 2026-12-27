@@ -22,6 +22,11 @@ internal class ObsChannel(name: String = "Local\\SPWIslandCanvas1") : AutoClosea
             error("无法映射 OBS 画布")
         }
     private val bytes = view.getByteBuffer(0, CAPACITY.toLong()).order(ByteOrder.LITTLE_ENDIAN)
+    private var lastMaskToken: Any? = null
+    private var lastWidth = 0
+    private var lastHeight = 0
+    private var lastMaterial = 0
+    private var lastSequence = 0
     var publishedBytes = 0L
         private set
     var fullPublishes = 0L
@@ -34,25 +39,55 @@ internal class ObsChannel(name: String = "Local\\SPWIslandCanvas1") : AutoClosea
         return reader != 0 && kernel.GetTickCount() - reader in 0..1500
     }
 
-    fun publish(width: Int, height: Int, material: Int, pixels: ByteBuffer, settings: IslandSettings) {
+    fun publish(width: Int, height: Int, material: Int, pixels: ByteBuffer, settings: IslandSettings,
+                maskToken: Any? = null) {
         require(width in 1..MAX_WIDTH && height in 1..MAX_HEIGHT && material in 0..2)
-        require(pixels.remaining() == width * height * 4 * if (material == 0) 1 else 2)
-        val odd = (bytes.getInt(4) + 1) or 1
+        val planeBytes = width * height * 4
+        require(pixels.remaining() == planeBytes * if (material == 0) 1 else 2)
+        val currentSequence = bytes.getInt(4)
+        val reuseMask = material != 0 &&
+            maskToken != null &&
+            maskToken === lastMaskToken &&
+            width == lastWidth &&
+            height == lastHeight &&
+            material == lastMaterial &&
+            currentSequence == lastSequence &&
+            (currentSequence and 1) == 0
+        clearLastMask()
+        val odd = (currentSequence + 1) or 1
         ints.setVolatile(bytes, 4, odd)
         bytes.putInt(12, width).putInt(16, height).putInt(20, material)
         bytes.putInt(24, settings.obsX).putInt(28, settings.obsY)
         bytes.putInt(32, settings.obsWidth).putInt(36, settings.obsHeight)
         bytes.putInt(40, settings.obsScale)
-        bytes.put(HEADER, pixels, pixels.position(), pixels.remaining())
-        publishedBytes += pixels.remaining()
-        fullPublishes++
+        val writeLength = if (reuseMask) planeBytes else pixels.remaining()
+        bytes.put(HEADER, pixels, pixels.position(), writeLength)
+        publishedBytes += writeLength
+        if (reuseMask) foregroundOnlyPublishes++ else fullPublishes++
         pulse()
-        ints.setVolatile(bytes, 4, odd + 1)
+        val even = odd + 1
+        ints.setVolatile(bytes, 4, even)
+        if (material != 0 && maskToken != null) {
+            lastMaskToken = maskToken
+            lastWidth = width
+            lastHeight = height
+            lastMaterial = material
+            lastSequence = even
+        }
+    }
+
+    private fun clearLastMask() {
+        lastMaskToken = null
+        lastWidth = 0
+        lastHeight = 0
+        lastMaterial = 0
+        lastSequence = 0
     }
 
     fun pulse() = ints.setVolatile(bytes, 8, kernel.GetTickCount())
 
     override fun close() {
+        clearLastMask()
         ints.setVolatile(bytes, 8, 0)
         kernel.UnmapViewOfFile(view)
         kernel.CloseHandle(mapping)

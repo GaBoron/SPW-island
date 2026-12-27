@@ -105,7 +105,7 @@ internal class ObsOutput(
                     lastMaskRedraws = canvas.maskRedraws
                     renderLatency.record(renderEnd - renderStart, period, settings.performance)
                     if (options != null) {
-                        channel.publish(frame.width, frame.height, frame.material, frame.pixels, settings)
+                        channel.publish(frame.width, frame.height, frame.material, frame.pixels, settings, frame.maskToken)
                         lastPublishedBytes = channel.publishedBytes
                         lastFullPublishes = channel.fullPublishes
                         lastForegroundOnlyPublishes = channel.foregroundOnlyPublishes
