@@ -57,6 +57,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
         "gpuActive" to active,
         "layerDisplayable" to layer?.isDisplayable, "layerShowing" to layer?.isShowing,
         "renderer" to layer?.renderInfo,
+        "textureImport" to textureImport?.diagnosticState(),
         "awtCanvasGraphics" to AwtGraphicsDiagnostics.read(layer?.canvas?.graphicsConfiguration)
     )
     val flowFailure get() = scene?.flowFailure
@@ -83,6 +84,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
         if (layer != null || !owner.isDisplayable) return
         try {
             SkikoRuntime.load()
+            NativeDraw.ensureBound()
             val painter = IslandGpuScene().also { scene = it }
             // The overlay already has a display clock and conflated capture wakes.
             // Present(0) lets the compositor supersede queued frames on this flip chain.

@@ -7,10 +7,16 @@ import org.jetbrains.skia.*
 import org.jetbrains.skiko.SkiaLayer
 import org.jetbrains.skiko.SkiaLayerProperties
 import java.lang.reflect.Field
+import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Version-bound Skiko 0.150.1 access; no native object layouts or COM pointer offsets. */
-internal class WindowsGpuTextureImport(private val layer: SkiaLayer) {
+internal class WindowsGpuTextureImport internal constructor(
+    private val redrawerProvider: () -> Any?,
+    private val expectedRedrawerClass: String = DIRECT3D_REDRAWER_CLASS
+) {
+    constructor(layer: SkiaLayer) : this({ redrawerGetter?.invoke(layer) })
+
     data class Adapter(val name: String, val priority: Int)
     class BackdropWake(private val job: Job, private val frames: SendChannel<Unit>) {
         private val pending = AtomicBoolean()
@@ -28,8 +34,9 @@ internal class WindowsGpuTextureImport(private val layer: SkiaLayer) {
         fun sampleStarted() { pending.set(false) }
     }
 
+    private data class WakeAccess(val job: Job, val channel: SendChannel<Unit>)
     private data class Access(val redrawer: Any, val lock: Any, val handler: Any, val context: Field,
-                              val adapter: Adapter)
+                              val adapter: Adapter, val wake: WakeAccess?)
     private var access: Access? = null
     private var incompatible = false
     var failure: String? = null
@@ -38,9 +45,9 @@ internal class WindowsGpuTextureImport(private val layer: SkiaLayer) {
     private fun find(): Access? {
         if (incompatible) return null
         return try {
-            val redrawer = SkiaLayer::class.java.getMethod("getRedrawer\$skiko").invoke(layer) ?: return null
+            val redrawer = redrawerProvider() ?: return null
             access?.takeIf { it.redrawer === redrawer } ?: run {
-                if (redrawer.javaClass.name != "org.jetbrains.skiko.redrawer.Direct3DRedrawer") {
+                if (redrawer.javaClass.name != expectedRedrawerClass) {
                     failure = "当前绘制后端不是 Skiko Direct3D：${redrawer.javaClass.simpleName}"
                     return null
                 }
@@ -48,11 +55,12 @@ internal class WindowsGpuTextureImport(private val layer: SkiaLayer) {
                 val type = redrawer.javaClass
                 val lock = field(type, "drawLock").get(redrawer)
                 val handler = field(type, "contextHandler").get(redrawer)
-                val context = field(Class.forName("org.jetbrains.skiko.context.ContextHandler", false,
-                    type.classLoader), "context")
+                val context = findField(handler.javaClass, "context")
+                    ?: throw NoSuchFieldException("context")
                 val name = type.getMethod("getAdapterName").invoke(redrawer) as String
                 val properties = field(type, "properties").get(redrawer) as SkiaLayerProperties
-                Access(redrawer, lock, handler, context, Adapter(name, properties.adapterPriority.ordinal))
+                val wake = probeWake(redrawer)
+                Access(redrawer, lock, handler, context, Adapter(name, properties.adapterPriority.ordinal), wake)
                     .also { access = it; failure = null }
             }
         } catch (error: Throwable) {
@@ -63,26 +71,38 @@ internal class WindowsGpuTextureImport(private val layer: SkiaLayer) {
         }
     }
 
+    private fun probeWake(redrawer: Any): WakeAccess? = try {
+        val dispatcher = redrawer.javaClass.getDeclaredField("frameDispatcher").apply { isAccessible = true }
+            .get(redrawer)
+        val job = dispatcher.javaClass.getDeclaredField("job").apply { isAccessible = true }.get(dispatcher) as Job
+        @Suppress("UNCHECKED_CAST")
+        val channel = dispatcher.javaClass.getDeclaredField("frameChannel").apply { isAccessible = true }
+            .get(dispatcher) as SendChannel<Unit>
+        WakeAccess(job, channel)
+    } catch (_: ReflectiveOperationException) {
+        null
+    } catch (_: RuntimeException) {
+        null
+    }
+
     val adapter: Adapter? get() = find()?.adapter
 
     /** Skiko still records on the EDT. Capture can post to its conflated queue from the listener. */
     fun backdropWake(): BackdropWake? {
         if (java.lang.Boolean.getBoolean("spw.island.capture.edtRedraw")) return null
-        val redrawer = find()?.redrawer ?: return null
-        return try {
-            val dispatcher = redrawer.javaClass.getDeclaredField("frameDispatcher").apply { isAccessible = true }
-                .get(redrawer)
-            val job = dispatcher.javaClass.getDeclaredField("job").apply { isAccessible = true }.get(dispatcher) as Job
-            @Suppress("UNCHECKED_CAST")
-            val channel = dispatcher.javaClass.getDeclaredField("frameChannel").apply { isAccessible = true }
-                .get(dispatcher) as SendChannel<Unit>
-            // scheduleFrame itself mutates EDT-owned state. Only the channel is shared across threads.
-            BackdropWake(job, channel)
-        } catch (_: ReflectiveOperationException) {
-            null
-        } catch (_: RuntimeException) {
-            null
-        }
+        val wake = find()?.wake ?: return null
+        // scheduleFrame itself mutates EDT-owned state. Only the channel is shared across threads.
+        return BackdropWake(wake.job, wake.channel)
+    }
+
+    fun diagnosticState(): Map<String, Any?> {
+        val current = access
+        return mapOf(
+            "sharedImportAvailable" to (current != null && !incompatible),
+            "fastWakeAvailable" to (current?.wake != null && !java.lang.Boolean.getBoolean("spw.island.capture.edtRedraw")),
+            "incompatible" to incompatible,
+            "failure" to failure
+        )
     }
 
     /** Call only while holding this bridge's draw lock. */
@@ -111,4 +131,25 @@ internal class WindowsGpuTextureImport(private val layer: SkiaLayer) {
     }
 
     fun release(image: Image) = locked { image.close() }
+
+    companion object {
+        private const val DIRECT3D_REDRAWER_CLASS = "org.jetbrains.skiko.redrawer.Direct3DRedrawer"
+        private val redrawerGetter: Method? = try {
+            SkiaLayer::class.java.getMethod("getRedrawer\$skiko")
+        } catch (_: ReflectiveOperationException) {
+            null
+        }
+
+        private fun findField(type: Class<*>, name: String): Field? {
+            var current: Class<*>? = type
+            while (current != null) {
+                try {
+                    return current.getDeclaredField(name).apply { isAccessible = true }
+                } catch (_: NoSuchFieldException) {
+                    current = current.superclass
+                }
+            }
+            return null
+        }
+    }
 }

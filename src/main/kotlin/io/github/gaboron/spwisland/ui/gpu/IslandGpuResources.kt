@@ -24,7 +24,10 @@ internal class IslandGpuResources : AutoCloseable {
     }
     val glow = NativePaint()
     private val opacity = NativePaint()
-    var brushes = NativeDraw.createBrushes().also { check(it != 0L) { "无法创建歌词画笔" } }
+    var brushes = run {
+        NativeDraw.ensureBound()
+        NativeDraw.createBrushes().also { check(it != 0L) { "无法创建歌词画笔" } }
+    }
         private set
     private var shader: Shader? = null
     private var fillColor: Int? = null

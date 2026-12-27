@@ -6,6 +6,8 @@ import io.github.gaboron.spwisland.diagnostics.DiagnosticLatency
 import io.github.gaboron.spwisland.platform.ObsChannel
 import io.github.gaboron.spwisland.platform.SkikoRuntime
 import io.github.gaboron.spwisland.platform.SpectrumSource
+import io.github.gaboron.spwisland.ui.gpu.NativeDraw
+import io.github.gaboron.spwisland.ui.gpu.SkikoBindingException
 import java.util.concurrent.locks.LockSupport
 
 internal class ObsOutput(
@@ -13,9 +15,11 @@ internal class ObsOutput(
     private val spectrum: SpectrumSource,
     private val requestAudio: (Boolean) -> Unit,
     private val report: (Throwable) -> Unit,
+    private val prepareRuntime: () -> Unit = { SkikoRuntime.load(); NativeDraw.ensureBound() },
     private val openChannel: () -> ObsChannel = { ObsChannel() }
 ) : AutoCloseable {
     @Volatile private var options: IslandSettings? = null
+    @Volatile private var bindingFailed = false
     private var worker: Thread? = null
     private var closed = false
     private var disconnects = 0L
@@ -33,7 +37,7 @@ internal class ObsOutput(
     }
 
     @Synchronized fun configure(settings: IslandSettings) {
-        if (closed) return
+        if (closed || bindingFailed) return
         options = settings.takeIf { it.obsEnabled }
         if (options != null && worker == null) {
             worker = Thread(::run, "SPW Island OBS").apply { isDaemon = true }
@@ -55,13 +59,21 @@ internal class ObsOutput(
                 openChannel().use { channel ->
                     while (options != null) {
                         if (channel.connected()) {
-                            SkikoRuntime.load()
+                            prepareRuntime()
                             ObsCanvas().use { stream(channel, it) }
                             disconnects++
                             failed = false
                         } else LockSupport.parkNanos(250_000_000)
                     }
                 }
+            } catch (error: SkikoBindingException) {
+                bindingFailed = true
+                if (!failed) report(error)
+                synchronized(this) {
+                    options = null
+                    worker = null
+                }
+                return
             } catch (error: Throwable) {
                 retries++
                 if (!failed) report(error)

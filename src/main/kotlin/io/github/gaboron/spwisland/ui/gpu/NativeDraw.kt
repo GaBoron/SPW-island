@@ -11,14 +11,61 @@ import java.nio.DoubleBuffer
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 
+/** Unrecoverable Skiko binding mismatch latched per plugin class loader. */
+internal class SkikoBindingException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
+
 /** Resolve only the Skiko runtime already loaded for this plugin. Each scene owns one native brush set. */
 internal object NativeDraw {
+    @Volatile private var bound = false
+    @Volatile private var bindingFailure: SkikoBindingException? = null
+
     init {
         WindowsEngine.ensureLoaded()
-        check(Canvas::class.java.classLoader === javaClass.classLoader) { "Skiko 类加载器不匹配" }
-        val anchor = SymbolLookup.loaderLookup().find("Java_org_jetbrains_skia_CanvasKt__1nDrawPath")
-            .orElseThrow { IllegalStateException("当前 Skiko 缺少绘制接口") }
-        bind(anchor.address())
+    }
+
+    /** Verify and bind required Skiko drawing symbols once per plugin class loader. */
+    fun ensureBound() {
+        if (bound) return
+        bindingFailure?.let { throw it }
+        synchronized(this) {
+            if (bound) return
+            bindingFailure?.let { throw it }
+            try {
+                verifyRequiredBindings(
+                    canvasLoader = Canvas::class.java.classLoader,
+                    expectedLoader = javaClass.classLoader,
+                    findAnchor = {
+                        SymbolLookup.loaderLookup().find("Java_org_jetbrains_skia_CanvasKt__1nDrawPath")
+                            .map { it.address() }.orElse(null)
+                    },
+                    binder = ::bind
+                )
+                bound = true
+            } catch (error: SkikoBindingException) {
+                bindingFailure = error
+                throw error
+            }
+        }
+    }
+
+    internal fun verifyRequiredBindings(
+        canvasLoader: ClassLoader?,
+        expectedLoader: ClassLoader?,
+        findAnchor: () -> Long?,
+        binder: (Long) -> Unit
+    ) {
+        if (canvasLoader !== expectedLoader) {
+            throw SkikoBindingException("Skiko 类加载器不匹配")
+        }
+        val anchor = findAnchor()
+            ?: throw SkikoBindingException("当前 Skiko 缺少绘制接口")
+        try {
+            binder(anchor)
+        } catch (error: SkikoBindingException) {
+            throw error
+        } catch (error: Throwable) {
+            throw SkikoBindingException("Skiko 必需符号绑定失败：${error.message ?: error.javaClass.simpleName}", error)
+        }
     }
 
     private external fun bind(drawPath: Long)

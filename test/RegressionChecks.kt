@@ -78,6 +78,7 @@ object RegressionChecks {
         io.github.gaboron.spwisland.ui.checkPlaybackPresentation()
         io.github.gaboron.spwisland.ui.checkObs()
         io.github.gaboron.spwisland.ui.checkSceneReplay()
+        io.github.gaboron.spwisland.ui.gpu.checkSkikoBindings()
         checkArtworkFlow()
         checkGaussianBlur()
     }
