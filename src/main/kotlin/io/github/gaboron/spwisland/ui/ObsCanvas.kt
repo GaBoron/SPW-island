@@ -14,11 +14,13 @@ import kotlin.math.exp
 import kotlin.math.roundToInt
 
 /** Worker-confined playback view. No AWT peer, desktop sampling or input state. */
-internal class ObsCanvas : AutoCloseable {
+internal class ObsCanvas(nanoTime: () -> Long = System::nanoTime) : AutoCloseable {
     /** Pixels are borrowed until the next render. */
     data class Frame(val width: Int, val height: Int, val material: Int, val pixels: ByteBuffer)
 
-    private val scene = IslandGpuScene()
+    private val scene = IslandGpuScene(nanoTime)
+    var maskRedraws = 0L
+        private set
     private val layouts = IslandLyricsLayout.Cache()
     private val active = ActiveLyrics()
     private val progress = IslandProgressTransition()
@@ -91,6 +93,7 @@ internal class ObsCanvas : AutoCloseable {
         if (material != 0 && maskKey != hover.maskKey) {
             drawMask(canvas, pw, ph, hover)
             maskKey = hover.maskKey
+            maskRedraws++
         } else if (material == 0) maskKey = null
         return Frame(pw, ph, material, pixels.slice(0, bytes).asReadOnlyBuffer())
     }

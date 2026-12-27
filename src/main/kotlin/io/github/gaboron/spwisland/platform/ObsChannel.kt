@@ -22,6 +22,12 @@ internal class ObsChannel(name: String = "Local\\SPWIslandCanvas1") : AutoClosea
             error("无法映射 OBS 画布")
         }
     private val bytes = view.getByteBuffer(0, CAPACITY.toLong()).order(ByteOrder.LITTLE_ENDIAN)
+    var publishedBytes = 0L
+        private set
+    var fullPublishes = 0L
+        private set
+    var foregroundOnlyPublishes = 0L
+        private set
 
     fun connected(): Boolean {
         val reader = ints.getVolatile(bytes, 0) as Int
@@ -38,6 +44,8 @@ internal class ObsChannel(name: String = "Local\\SPWIslandCanvas1") : AutoClosea
         bytes.putInt(32, settings.obsWidth).putInt(36, settings.obsHeight)
         bytes.putInt(40, settings.obsScale)
         bytes.put(HEADER, pixels, pixels.position(), pixels.remaining())
+        publishedBytes += pixels.remaining()
+        fullPublishes++
         pulse()
         ints.setVolatile(bytes, 4, odd + 1)
     }

@@ -43,7 +43,7 @@ internal class IslandLyricPresentation {
             target = y - layout.block.height
         }
 
-        fun advance(dt: Double, instant: Boolean) {
+        fun advance(dt: Double, instant: Boolean, onStep: () -> Unit = {}) {
             val destination = layout.mainBaseline.toDouble()
             if (instant) {
                 state.put(0, destination).put(1, 0.0).put(2, 1.0).put(3, 0.0)
@@ -56,12 +56,14 @@ internal class IslandLyricPresentation {
             if (waiting > 0) {
                 // Delay the destination, never freeze a spring already in flight.
                 WindowsEngine.stepLyricRow(state, target, INACTIVE_SCALE, waiting)
+                onStep()
                 delay -= waiting
             }
             val step = dt - waiting
             if (step <= 0) return
             if (!exiting) target = destination
             WindowsEngine.stepLyricRow(state, target, if (exiting) INACTIVE_SCALE else 1.0, step)
+            onStep()
             opacity = (opacity + step * (if (exiting) -5 else 5)).coerceIn(0.0, 1.0).toFloat()
         }
 
@@ -80,6 +82,8 @@ internal class IslandLyricPresentation {
     private var elapsed = 0.0
     private var active = mutableListOf<Row>()
     private val leaving = mutableListOf<Row>()
+    var springSteps = 0L
+        private set
 
     fun rows(current: IslandLyricsLayout, snapshot: PlaybackSnapshot, transition: Double): List<Row> {
         val instant = transition >= 1 || layout == null
@@ -118,14 +122,14 @@ internal class IslandLyricPresentation {
         }
         if (instant) leaving.clear()
         leaving.removeAll {
-            it.advance(dt, false)
+            it.advance(dt, false) { springSteps++ }
             it.opacity <= 0f
         }
         var above: Row? = null
         for (row in active) {
             row.time = snapshot.positionMs
             row.coverRgb = snapshot.metadata.coverRgb
-            if (!settled) row.advance(dt, instant)
+            if (!settled) row.advance(dt, instant) { springSteps++ }
             if (!instant) above?.let(row::keepBelow)
             above = row
         }

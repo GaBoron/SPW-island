@@ -45,6 +45,10 @@ object RegressionChecks {
             checkArtworkFlow(gpu = true)
             return
         }
+        if (args.contentEquals(arrayOf("--scene-benchmark"))) {
+            io.github.gaboron.spwisland.ui.SceneReplayBenchmark.run()
+            return
+        }
         if (args.contentEquals(arrayOf("--windows-blur"))) {
             io.github.gaboron.spwisland.ui.gpu.checkWindowsBlur()
             return
@@ -72,6 +76,7 @@ object RegressionChecks {
         checkClassicLight()
         checkFontPreview()
         io.github.gaboron.spwisland.ui.checkObs()
+        io.github.gaboron.spwisland.ui.checkSceneReplay()
         checkArtworkFlow()
         checkGaussianBlur()
     }
