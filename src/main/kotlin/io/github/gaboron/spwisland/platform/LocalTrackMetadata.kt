@@ -4,6 +4,7 @@ package io.github.gaboron.spwisland.platform
 import io.github.gaboron.spwisland.core.TrackMetadata
 import io.github.gaboron.spwisland.core.CoverArtwork
 import io.github.gaboron.spwisland.diagnostics.IslandLog
+import org.jaudiotagger.audio.AudioFile
 import org.jaudiotagger.audio.AudioFileIO
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
@@ -15,35 +16,47 @@ import kotlin.math.roundToLong
 
 /** Reads local tags and decodes caller-supplied artwork. */
 object LocalTrackMetadata {
-    fun fromArtwork(durationMs: Long, bytes: ByteArray?): TrackMetadata {
-        val image = bytes?.takeIf { it.size <= 16 * 1024 * 1024 }?.let {
-            IslandLog.attempt("metadata", "external_artwork.decode_failed") {
-                ByteArrayInputStream(it).use(::decode)
-            }.getOrNull()
-        }
-        return metadata(durationMs, image)
-    }
+    private const val MAX_ARTWORK_BYTES = 16 * 1024 * 1024
+
+    fun fromArtwork(durationMs: Long, bytes: ByteArray?): TrackMetadata =
+        metadata(durationMs, decodeBytes(bytes, "external_artwork.decode_failed"))
 
     fun read(path: String, durationMs: Long = 0, artwork: ByteArray? = null): TrackMetadata {
+        val hostCover = decodeBytes(artwork, "external_artwork.decode_failed")
         val file = File(path)
-        val needsTags = file.isFile && (durationMs <= 0 || artwork == null)
+        val needsTags = file.isFile && (durationMs <= 0 || hostCover == null)
         val opus = if (needsTags && file.extension.equals("opus", ignoreCase = true))
             IslandLog.attempt("metadata", "opus.read_failed") { OpusFileMetadata.read(file) }.getOrNull() else null
         val audio = if (needsTags && opus == null)
             IslandLog.attempt("metadata", "tags.read_failed") { AudioFileIO.read(file) }.getOrNull() else null
         val duration = durationMs.takeIf { it > 0 } ?: opus?.durationMs ?: audio?.audioHeader?.preciseTrackLength
             ?.takeIf { it.isFinite() && it > 0 }?.let { (it * 1000).roundToLong() } ?: 0
-        val embedded = artwork ?: opus?.artwork ?:
-            IslandLog.attempt("metadata", "artwork.read_failed") { audio?.tag?.firstArtwork?.binaryData }.getOrNull()
-        val cover = embedded?.takeIf { it.size <= 16 * 1024 * 1024 }?.let { bytes ->
-            IslandLog.attempt("metadata", "artwork.decode_failed") { ByteArrayInputStream(bytes).use { decode(it) } }.getOrNull()
-        } ?: sequenceOf("cover.jpg", "cover.png", "folder.jpg", "folder.png").mapNotNull { name ->
-            if (!file.isFile) return@mapNotNull null
-            val image = File(file.parentFile, name)
-            if (!image.isFile || image.length() > 16 * 1024 * 1024) null
-            else IslandLog.attempt("metadata", "sidecar.decode_failed") { image.inputStream().use { decode(it) } }.getOrNull()
-        }.firstOrNull()
+        val cover = hostCover ?: decodeEmbeddedCover(opus, audio) ?: readSidecarCover(file)
         return metadata(duration, cover)
+    }
+
+    private fun decodeBytes(bytes: ByteArray?, event: String): BufferedImage? =
+        bytes?.takeIf { it.isNotEmpty() && it.size <= MAX_ARTWORK_BYTES }?.let {
+            IslandLog.attempt("metadata", event) { ByteArrayInputStream(it).use(::decode) }.getOrNull()
+        }
+
+    private fun decodeEmbeddedCover(opus: OpusFileMetadata.Result?, audio: AudioFile?): BufferedImage? {
+        decodeBytes(opus?.artwork, "artwork.decode_failed")?.let { return it }
+        val artworks = IslandLog.attempt("metadata", "artwork.read_failed") { audio?.tag?.artworkList }.getOrNull()
+            ?: return null
+        return artworks.asSequence().mapNotNull { artwork ->
+            val bytes = IslandLog.attempt("metadata", "artwork.read_failed") { artwork.binaryData }.getOrNull()
+            decodeBytes(bytes, "artwork.decode_failed")
+        }.firstOrNull()
+    }
+
+    private fun readSidecarCover(file: File): BufferedImage? {
+        if (!file.isFile) return null
+        return sequenceOf("cover.jpg", "cover.png", "folder.jpg", "folder.png").mapNotNull { name ->
+            val image = File(file.parentFile, name)
+            if (!image.isFile || image.length() !in 1L..MAX_ARTWORK_BYTES) null
+            else IslandLog.attempt("metadata", "sidecar.decode_failed") { image.inputStream().use(::decode) }.getOrNull()
+        }.firstOrNull()
     }
 
     private external fun dominant(pixels: IntArray): Int

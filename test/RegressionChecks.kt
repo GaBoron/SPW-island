@@ -9,6 +9,7 @@ import io.github.gaboron.spwisland.core.PlaybackRateRegression
 import io.github.gaboron.spwisland.core.checkActiveLyrics
 import io.github.gaboron.spwisland.core.checkLyricsTranslation
 import io.github.gaboron.spwisland.platform.checkDesktopCropRequests
+import io.github.gaboron.spwisland.platform.checkLocalTrackMetadata
 import io.github.gaboron.spwisland.ui.checkClassicLight
 import io.github.gaboron.spwisland.ui.checkControlIsland
 import io.github.gaboron.spwisland.ui.checkFontPreview
@@ -24,6 +25,10 @@ import io.github.gaboron.spwisland.ui.gpu.checkNativeMotionGpu
 
 object RegressionChecks {
     @JvmStatic fun main(args: Array<String>) {
+        if (args.contentEquals(arrayOf("--local-metadata"))) {
+            checkLocalTrackMetadata()
+            return
+        }
         if (args.contentEquals(arrayOf("--lyrics-translation"))) {
             checkLyricsTranslation()
             return
@@ -64,6 +69,7 @@ object RegressionChecks {
         checkActiveLyrics()
         checkLyricsTranslation()
         checkDesktopCropRequests()
+        checkLocalTrackMetadata()
         checkLyricPreparation()
         checkWindowSpectrumCapture()
         checkFrameTiming()
