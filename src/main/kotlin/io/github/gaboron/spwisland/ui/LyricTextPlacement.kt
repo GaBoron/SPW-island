@@ -4,6 +4,7 @@ package io.github.gaboron.spwisland.ui
 import io.github.gaboron.spwisland.core.Word
 import io.github.gaboron.spwisland.platform.WindowsEngine
 import java.awt.font.TextHitInfo
+import java.awt.geom.Rectangle2D
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.LongBuffer
@@ -20,6 +21,8 @@ internal class LyricTextPlacement {
         private var right = -1
         private var from = 0f
         private var to = 0f
+        private var highlightIndex = -1
+        private lateinit var highlight: Rectangle2D
 
         init {
             WindowsEngine.ensureLoaded()
@@ -44,6 +47,14 @@ internal class LyricTextPlacement {
                 right = end
             }
             return from + (to - from) * fraction
+        }
+
+        fun highlightBounds(index: Int, start: Int, end: Int): Rectangle2D {
+            if (highlightIndex != index) {
+                highlight = shaped.layout.getLogicalHighlightShape(start, end).bounds2D
+                highlightIndex = index
+            }
+            return highlight
         }
     }
 
@@ -75,8 +86,8 @@ internal class LyricTextPlacement {
                     else line.boundary(segment[0].toInt(), segment[1].toInt().coerceAtMost(text.length), segment[2].toFloat())
                 activeX = if (shaped.layout.isLeftToRight) boundary - shaped.left else shaped.right - boundary
             } else if (index >= 0) {
-                val bounds = geometry?.get(index)?.bounds ?: shaped.layout.getLogicalHighlightShape(
-                    segment[0].toInt(), segment[1].toInt()).bounds2D
+                val bounds = geometry?.get(index)?.bounds ?: line.highlightBounds(
+                    index, segment[0].toInt(), segment[1].toInt())
                 activeX = (bounds.x + bounds.width * segment[2]).toFloat()
             }
         }

@@ -10,16 +10,37 @@ import java.awt.geom.Rectangle2D
 /** Intersect only nearby contours; parsing the whole line for every grapheme exhausts the host heap. */
 internal class LyricGlyphOutline private constructor(private val contours: List<Contour>, private val winding: Int) {
     private data class Contour(val path: Path2D.Double, val bounds: Rectangle2D, val segments: Int)
+    // Adjacent contours usually belong to nearby glyphs. Keep path order even for bidi runs.
+    private val spans = DoubleArray(((contours.size + GROUP - 1) / GROUP) * 2)
     private var work = 0
+
+    init {
+        for (i in contours.indices) {
+            val box = contours[i].bounds
+            val slot = i / GROUP * 2
+            if (i % GROUP == 0) {
+                spans[slot] = box.minX
+                spans[slot + 1] = box.maxX
+            } else {
+                spans[slot] = minOf(spans[slot], box.minX)
+                spans[slot + 1] = maxOf(spans[slot + 1], box.maxX)
+            }
+        }
+    }
 
     fun nearby(bounds: Rectangle2D): Shape? {
         val selected = Path2D.Double(winding)
         var segments = 0
-        for (contour in contours) {
-            if (!contour.bounds.intersects(bounds)) continue
-            segments += contour.segments
-            if (segments > 2_048 || work + segments > 131_072) return null
-            selected.append(contour.path, false)
+        for (slot in spans.indices step 2) {
+            if (spans[slot] >= bounds.maxX || spans[slot + 1] <= bounds.minX) continue
+            val first = slot / 2 * GROUP
+            for (i in first until minOf(first + GROUP, contours.size)) {
+                val contour = contours[i]
+                if (!contour.bounds.intersects(bounds)) continue
+                segments += contour.segments
+                if (segments > 2_048 || work + segments > 131_072) return null
+                selected.append(contour.path, false)
+            }
         }
         work += segments
         return selected
@@ -29,6 +50,8 @@ internal class LyricGlyphOutline private constructor(private val contours: List<
         nearby(bounds)?.let { Area(it).apply { intersect(Area(bounds)) } }
 
     companion object {
+        private const val GROUP = 16
+
         fun from(shape: Shape): LyricGlyphOutline? {
             val iterator = shape.getPathIterator(null)
             val winding = iterator.windingRule

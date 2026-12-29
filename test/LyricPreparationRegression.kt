@@ -2,8 +2,29 @@
 package io.github.gaboron.spwisland.ui
 
 import io.github.gaboron.spwisland.core.*
+import java.awt.geom.Area
+import java.awt.geom.Path2D
+import java.awt.geom.Rectangle2D
+
+private fun checkContourSelection() {
+    // Reverse the second run and overlap contours across run boundaries.
+    val path = Path2D.Double(Path2D.WIND_EVEN_ODD)
+    for (i in 0 until 65) {
+        val x = if (i < 32) i * 10.0 else (64 - i) * 10.0 - 3
+        path.append(Rectangle2D.Double(x, 0.0, 12.0, 16.0), false)
+    }
+    val outline = checkNotNull(LyricGlyphOutline.from(path))
+    for (x in -10..340 step 5) {
+        val clip = Rectangle2D.Double(x.toDouble(), -1.0, 10.0, 18.0)
+        val difference = Area(path)
+        difference.intersect(Area(clip))
+        difference.exclusiveOr(Area(checkNotNull(outline.clipped(clip))))
+        check(difference.isEmpty) { "Clipped lyric ink differs at x=$x" }
+    }
+}
 
 internal fun checkLyricPreparation() {
+    checkContourSelection()
     fun row(start: Long, end: Long, text: String) = LyricLine(start, end, text, null, emptyList())
     val first = row(100, 500, "first")
     val callback = row(200, 700, "lead")
