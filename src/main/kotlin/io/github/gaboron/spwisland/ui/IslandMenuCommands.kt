@@ -18,7 +18,7 @@ internal class IslandMenuCommands(
             add(toggle(PLAYBACK_QUEUE, "控制播放队列", value.controlPlaybackQueue))
             add(separator())
             add(toggle(ENABLED, "显示词岛", value.enabled))
-            add(toggle(CLICK_THROUGH, "鼠标穿透", value.clickThrough || value.autoHideOnHover))
+            add(toggle(CLICK_THROUGH, "鼠标穿透", value.effectiveClickThrough))
             add(toggle(AUTO_HIDE, "悬停隐藏", value.autoHideOnHover))
             add(toggle(LOW_PERFORMANCE, "低性能模式", value.lowPerformance))
             add(separator())
@@ -30,14 +30,6 @@ internal class IslandMenuCommands(
     }
 
     fun execute(command: Int) {
-        when (command) {
-            RECOVER -> recordSettingsAction("recover") { executeCommand(command) }
-            RESET_POSITION -> recordSettingsAction("reset_position") { executeCommand(command) }
-            else -> executeCommand(command)
-        }
-    }
-
-    private fun executeCommand(command: Int) {
         val value = store.read()
         when (command) {
             TRANSLATION -> store.set("translation", !value.translation)
@@ -45,20 +37,11 @@ internal class IslandMenuCommands(
             SCROLL_VOLUME -> store.set("scroll_volume", !value.scrollVolume)
             PLAYBACK_QUEUE -> store.set("control_playback_queue", !value.controlPlaybackQueue)
             LOW_PERFORMANCE -> store.set("reduced_motion", !value.lowPerformance)
-            CLICK_THROUGH -> {
-                val enable = !value.clickThrough && !value.autoHideOnHover
-                if (!enable && value.autoHideOnHover) store.set("auto_hide_on_hover", false)
-                store.set("click_through", enable)
-            }
+            CLICK_THROUGH -> store.setClickThrough(!value.effectiveClickThrough)
             AUTO_HIDE -> store.set("auto_hide_on_hover", !value.autoHideOnHover)
             ENABLED -> store.set("enabled", !value.enabled)
-            RECOVER -> {
-                store.set("auto_hide_on_hover", false)
-                store.set("hide_spw_player_foreground", false)
-                store.set("click_through", false)
-                store.set("enabled", true)
-            }
-            RESET_POSITION -> store.resetPosition()
+            RECOVER -> recordSettingsAction("recover", store::recoverIsland)
+            RESET_POSITION -> recordSettingsAction("reset_position", store::resetPosition)
             ABOUT -> showAbout()
         }
     }

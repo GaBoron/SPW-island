@@ -128,7 +128,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             override fun mousePressed(e: MouseEvent) {
                 IslandLog.guard("IslandWindow", "mousePressed.callback_failed") {
                     if (e.isPopupTrigger) menu.popup(panel, e.x, e.y)
-                    if (panel.hoverSettled && SwingUtilities.isLeftMouseButton(e) && !settings.clickThrough && !settings.autoHideOnHover) {
+                    if (panel.hoverSettled && SwingUtilities.isLeftMouseButton(e) && !settings.effectiveClickThrough) {
                         press = e.locationOnScreen
                         dragOrigin = mainOnScreen().location
                         dragAnchor = placementAnchor
@@ -258,7 +258,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
         val performance = settings.performance
         systemUi?.update(settings.enabled, performance)
         diagnostics.tick(performance)
-        val clickThrough = settings.clickThrough || settings.autoHideOnHover
+        val clickThrough = settings.effectiveClickThrough
         val snap = timeline.snapshot()
         val systemHidden = systemUi?.hiddenReason
         val playerHidden = settings.hideSpwPlayerForeground && hostPlayerForeground()
@@ -279,7 +279,7 @@ class IslandWindow(private val timeline: PlaybackSource, private val store: Sett
             hoverActive = false
         }
         renderer.suppressInput(!showContent)
-        val hoverEnabled = clickThrough && settings.autoHideOnHover
+        val hoverEnabled = settings.autoHideOnHover
         if (!visible) {
             bassMotion.reset()
             surface.pauseFrameDiagnostics()

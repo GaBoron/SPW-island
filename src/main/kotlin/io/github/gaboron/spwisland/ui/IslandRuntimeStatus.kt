@@ -129,7 +129,7 @@ internal object IslandRuntimeStatus {
 
     private fun interaction(s: IslandSettings, visible: Boolean, inputAvailable: Boolean,
                             pointerReady: Boolean): IslandStatusEntry = when {
-        (s.clickThrough || s.autoHideOnHover) && !inputAvailable -> IslandStatusEntry("鼠标交互", "穿透暂不可用",
+        s.effectiveClickThrough && !inputAvailable -> IslandStatusEntry("鼠标交互", "穿透暂不可用",
             "当前窗口仍接收鼠标操作。", true)
         s.autoHideOnHover && !visible -> IslandStatusEntry("鼠标交互", "悬停隐藏已开启", "显示后启用检测与穿透。")
         s.autoHideOnHover && !pointerReady -> IslandStatusEntry("鼠标交互", "悬停隐藏待连接", "指针不可用，等待重连。", true)

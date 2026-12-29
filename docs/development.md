@@ -79,9 +79,11 @@ SPW / 外部播放源 / SPW Lyrics
 
 `PerformanceProfile` 集中管理标准和低性能预算。渲染、采集和辅助进程须随隐藏、停用及关闭释放资源。诊断经 `IslandLog` 统一记录；日志清理保护活动文件，诊断导出不复制媒体、用户设置或宿主日志。
 
-新增设置同时检查 `IslandSettings`、`IslandSettingsDefaults`、`HostSettings` 和 `src/main/resources/preference_config.json`，保持已有配置兼容。
+### 设置与恢复
 
-`HostSettings` 按字段读取配置。旧位置的水平中心和顶部坐标对应上中锚点，已有有效锚点时优先使用当前坐标。拖动位置和字体选择由插件保存，合并 SPW 设置表单的更改时要保留这两项，避免旧表单覆盖最近的选择。
+- `IslandSettings` 定义默认值，`effectiveClickThrough` 统一判断鼠标穿透是否生效。新增选项时同步更新 `HostSettings` 的读取逻辑、`IslandSettingsDefaults` 的重置值和 `src/main/resources/preference_config.json`。
+- `HostSettings` 合并 SPW 表单时保留插件保存的位置和字体。优先读取有效锚点及对应坐标，旧坐标按上中锚点解释。
+- 快捷菜单和设置页共用 `recoverIsland()`，一次保存位置与显示开关。各操作的影响范围见[快捷菜单与诊断](usage.md#快捷菜单与诊断)。
 
 ## 平台集成
 

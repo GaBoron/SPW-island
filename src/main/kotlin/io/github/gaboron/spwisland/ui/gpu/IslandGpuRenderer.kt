@@ -168,7 +168,7 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                 val scale = owner.graphicsConfiguration.defaultTransform
                 input?.setInteractive(!inputSuppressed && surface.hoverPose.fullyShown)
                 nativeInput?.update(listOf(surface.island.bounds, surface.hoverFrame().maskKey, scale.scaleX, scale.scaleY),
-                    inputSuppressed || settings.clickThrough || settings.autoHideOnHover ||
+                    inputSuppressed || settings.effectiveClickThrough ||
                         !surface.hoverPose.fullyShown, surface::inputRegion)
                 val style = settings.desktopBackdrop.takeIf { !surface.hoverPose.fullyHidden && owner.isVisible }
                 if (style != IslandBackgroundStyle.GAUSSIAN_BLUR) blur.close()

@@ -6,7 +6,6 @@ import com.sun.jna.platform.win32.User32
 import com.sun.jna.platform.win32.WinDef.HWND
 import io.github.gaboron.spwisland.platform.GlobalMenuDismisser
 import io.github.gaboron.spwisland.core.IslandSettings
-import io.github.gaboron.spwisland.core.desktopBackdrop
 import java.awt.*
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
@@ -17,7 +16,7 @@ import javax.swing.border.EmptyBorder
 internal class LightweightPopupMenu(private val owner: Window, private val report: (Throwable) -> Unit,
                                      private val settings: () -> IslandSettings) : AutoCloseable {
     private data class LayoutKey(val kind: PopupMenuKind, val id: Int, val label: String)
-    private data class Palette(val background: Color, val text: Color, val muted: Color,
+    private data class Palette(val background: Color, val text: Color,
                                val accent: Color, val hover: Color, val border: Color)
 
     private val rows = JPanel().apply {
@@ -67,7 +66,6 @@ internal class LightweightPopupMenu(private val owner: Window, private val repor
     private val dismisser = GlobalMenuDismisser(::dismiss)
     private var layoutKey: List<LayoutKey> = emptyList()
     private var dark: Boolean? = null
-    private var glass: Boolean? = null
     private var command: ((Int) -> Unit)? = null
     private var openGeneration = 0L
 
@@ -118,10 +116,8 @@ internal class LightweightPopupMenu(private val owner: Window, private val repor
         val nextKey = entries.map { LayoutKey(it.kind, it.id, it.label) }
         val current = settings()
         val useDark = systemDark && !current.islandTheme.light
-        val useGlass = current.desktopBackdrop != null
-        if (dark != useDark || glass != useGlass || layoutKey != nextKey) {
+        if (dark != useDark || layoutKey != nextKey) {
             dark = useDark
-            glass = useGlass
             layoutKey = nextKey
             rebuild(entries, palette(useDark))
             scroll.preferredSize = null
@@ -141,8 +137,6 @@ internal class LightweightPopupMenu(private val owner: Window, private val repor
         buttons.clear()
         entries.forEach { entry ->
             val component = when (entry.kind) {
-                PopupMenuKind.TITLE -> label(entry.label, colors.muted, Font.BOLD, 11.5f, 27, 32, 8, 4)
-                PopupMenuKind.NOTE -> label(entry.label, colors.muted, Font.PLAIN, 11.5f, 29, 32, 5, 7)
                 PopupMenuKind.SEPARATOR -> separator(colors)
                 PopupMenuKind.TOGGLE, PopupMenuKind.ACTION -> button(entry, colors)
             }
@@ -151,15 +145,6 @@ internal class LightweightPopupMenu(private val owner: Window, private val repor
         }
         rows.revalidate()
         surface.revalidate()
-    }
-
-    private fun label(text: String, color: Color, style: Int, size: Float,
-                      height: Int, left: Int, top: Int, bottom: Int) = JLabel(text).apply {
-        foreground = color
-        font = SystemUiFont.derive(style, size)
-        border = EmptyBorder(top, left, bottom, 10)
-        preferredSize = Dimension(236, height)
-        maximumSize = preferredSize
     }
 
     private fun separator(colors: Palette) = JPanel(BorderLayout()).apply {
@@ -229,13 +214,11 @@ internal class LightweightPopupMenu(private val owner: Window, private val repor
             bounds.width - insets.left - insets.right, bounds.height - insets.top - insets.bottom)
     }
 
-    private fun usesGlass() = settings().desktopBackdrop != null
-
     private fun palette(useDark: Boolean) = if (useDark) Palette(
-        Color(0x20, 0x20, 0x20), Color(0xF5, 0xF5, 0xF5), if (usesGlass()) Color(0xC6, 0xC6, 0xC6) else Color(0x9D, 0x9D, 0x9D),
+        Color(0x20, 0x20, 0x20), Color(0xF5, 0xF5, 0xF5),
         Color(0x60, 0xCD, 0xFF), Color(0x4A, 0x4A, 0x4A, 150), Color(0xFF, 0xFF, 0xFF, 42)
     ) else Palette(
-        Color(0xF3, 0xF3, 0xF3), Color(0x1B, 0x1B, 0x1B), if (usesGlass()) Color(0x44, 0x44, 0x44) else Color(0x5D, 0x5D, 0x5D),
+        Color(0xF3, 0xF3, 0xF3), Color(0x1B, 0x1B, 0x1B),
         Color(0x00, 0x67, 0xC0), Color(0xE9, 0xE9, 0xE9, 138), Color(0x45, 0x45, 0x45, 28)
     )
 

@@ -104,7 +104,7 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
     private val controlsInteractive get() = expanded && hoverSettled && (controlIsland?.contentScale ?: 0.0) >= .96
 
     private fun volumeInteractive() = controlsInteractive && settings.enabled && settings.scrollVolume &&
-        !settings.clickThrough && !settings.autoHideOnHover
+        !settings.effectiveClickThrough
 
     private class PlaybackButton(var glyph: PlaybackIcon) : JButton()
 

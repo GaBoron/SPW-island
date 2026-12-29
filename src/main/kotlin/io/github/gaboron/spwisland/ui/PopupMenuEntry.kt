@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.ui
 
-internal enum class PopupMenuKind { TITLE, NOTE, SEPARATOR, TOGGLE, ACTION }
+internal enum class PopupMenuKind { SEPARATOR, TOGGLE, ACTION }
 
 internal data class PopupMenuEntry(
     val kind: PopupMenuKind,

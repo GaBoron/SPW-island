@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.core
 
-/** Persisted defaults for the complete plugin configuration, including settings hidden on one platform. */
+/** Persisted defaults for the complete plugin configuration, including position and font selections. */
 object IslandSettingsDefaults {
     private val defaults = IslandSettings()
 
@@ -12,10 +12,11 @@ object IslandSettingsDefaults {
         "force_karaoke" to defaults.forceKaraoke,
         "experimental_multi_line" to defaults.experimentalMultiLine,
         "hide_paused" to defaults.hidePaused,
-        "hide_fullscreen" to true,
+        "hide_fullscreen" to defaults.hideFullscreen,
         "hide_spw_player_foreground" to defaults.hideSpwPlayerForeground,
         "click_through" to defaults.clickThrough,
         "auto_hide_on_hover" to defaults.autoHideOnHover,
+        "scroll_volume" to defaults.scrollVolume,
         "control_playback_queue" to defaults.controlPlaybackQueue,
         "reduced_motion" to defaults.lowPerformance,
         "obs_enabled" to defaults.obsEnabled,

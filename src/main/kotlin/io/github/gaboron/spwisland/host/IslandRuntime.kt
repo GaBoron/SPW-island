@@ -180,9 +180,7 @@ class IslandRuntime : AutoCloseable {
         ui.raise()
     }
     fun recover() = safely("window.recover") {
-        settings.set("auto_hide_on_hover", false); settings.set("click_through", false)
-        settings.set("hide_spw_player_foreground", false)
-        settings.set("enabled", true); settings.resetPosition()
+        settings.recoverIsland()
         IslandLog.event("window", "recovery.settings_applied", mapOf(
             "source" to "spw_settings", "presentationVerified" to false))
     }

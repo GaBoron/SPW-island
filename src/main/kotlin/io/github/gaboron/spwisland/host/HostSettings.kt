@@ -218,7 +218,21 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
         return changed
     }
     override fun set(key: String, value: Any) = update { it.set(key, value) }
-    override fun setFont(family: String, weight: LyricFontWeight) = update(replacesFont = true) {
+    override fun setClickThrough(enabled: Boolean) = update { writeClickThrough(enabled) }
+
+    private fun writeClickThrough(enabled: Boolean) {
+        config.set("click_through", enabled)
+        if (!enabled) config.set("auto_hide_on_hover", false)
+    }
+
+    override fun recoverIsland() = update(replacesPosition = true) {
+        it.set("enabled", true)
+        writeClickThrough(false)
+        it.set("hide_spw_player_foreground", false)
+        writePosition(PositionState())
+    }
+
+    fun setFont(family: String, weight: LyricFontWeight) = update(replacesFont = true) {
         it.set("font_family", family.take(100).trim())
         it.set("font_weight", weight.storageName)
     }

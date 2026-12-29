@@ -67,15 +67,15 @@ data class IslandSettings(
     val positionX: Int? = null,
     val positionY: Int? = null,
     val positionAnchor: IslandAnchor? = null
-) : java.io.Serializable
+) : java.io.Serializable {
+    val effectiveClickThrough: Boolean get() = clickThrough || autoHideOnHover
+}
 
 interface SettingsStore {
     fun read(): IslandSettings
     fun set(key: String, value: Any)
-    fun setFont(family: String, weight: LyricFontWeight) {
-        set("font_family", family)
-        set("font_weight", weight.storageName)
-    }
+    fun setClickThrough(enabled: Boolean)
+    fun recoverIsland()
     fun savePosition(screen: String, x: Int, y: Int, anchor: IslandAnchor)
     fun resetPosition()
     fun resetAll()
