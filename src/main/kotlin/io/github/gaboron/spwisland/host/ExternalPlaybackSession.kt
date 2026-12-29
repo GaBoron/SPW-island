@@ -106,9 +106,8 @@ internal class ExternalPlaybackSession(
         val revision = lyrics?.revision ?: -1L
         if (revision != lyricsRevision || next.durationMs != previous?.durationMs) {
             lyricsRevision = revision
-            val offset = lyrics?.offsetMs ?: 0
             val lines = if (lyrics == null || lyrics.format == "empty") emptyList() else
-                ExternalSplReader.read(lyrics.spl, next.durationMs).map { it.toLine().shifted(offset) }
+                CurrentLyricsDocument.external(lyrics, next.durationMs)
             timeline.lyricsChanged(lines)
         }
     }

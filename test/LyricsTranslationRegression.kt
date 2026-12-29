@@ -2,7 +2,9 @@
 package io.github.gaboron.spwisland.core
 
 import io.github.gaboron.spwisland.host.CurrentLyricsClient
+import io.github.gaboron.spwisland.host.CurrentLyricsDocument
 import io.github.gaboron.spwisland.host.CurrentLyricsResolver
+import io.github.gaboron.spwisland.host.ExternalLyrics
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -42,10 +44,41 @@ private class FakeCurrentLyrics(
 }
 
 internal fun checkLyricsTranslation() {
+    checkTtmlLanguages()
     checkFallbackClassification()
     checkMatcherContracts()
     checkJmxClientAndResolver()
     println("Lyrics translation API, fallback, external identity, race and low-performance checks passed")
+}
+
+private fun checkTtmlLanguages() {
+    val xml = """<tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+        xmlns:i="http://music.apple.com/lyric-ttml-internal" xml:lang="ja">
+        <head><metadata><i:translations>
+          <i:translation xml:lang="zh-TW"><i:text for="a">雲</i:text></i:translation>
+          <i:translation xml:lang="zh-CN"><i:text for="a">云</i:text></i:translation>
+        </i:translations></metadata></head>
+        <body><div>
+          <p begin="1s" end="2s"><span begin="1s" end="2s">wind</span><span ttm:role="x-translation" xml:lang="zh-Hans">风</span><span ttm:role="x-translation" xml:lang="zh-Hant">風</span></p>
+          <p begin="2s" end="3s" i:key="a">cloud</p>
+          <p begin="3s" end="4s">rain<span role="translation" xml:lang="en">rainfall</span></p>
+          <p begin="4s" end="5s">snow<span role="x-translation">雪</span></p>
+        </div></body></tt>"""
+    val rows = listOf("wind", "cloud", "rain", "snow").mapIndexed { i, text ->
+        AuthoritativeLyricLine((i + 1) * 1000L, (i + 2) * 1000L, text, listOf("风\n風", "雲\n云", "rainfall", "雪")[i], "")
+    }
+    val snapshot = AuthoritativeLyricsSnapshot("s", 1, 1, "k", AuthoritativeTrackIdentity(),
+        "ready", false, 0, rows, xml, format = "ttml")
+    for (input in listOf(snapshot, snapshot.copy(lines = emptyList()))) {
+        val lines = checkNotNull(CurrentLyricsDocument.read(input, 5000)).lines
+        check(lines.map { it.translation } == listOf("风", "云", null, "雪")) { lines }
+        check(lines.map { it.text } == rows.map { it.text } && lines.first().words.single().text == "wind")
+    }
+    val external = ExternalLyrics("ttml", xml, "[00:02]cloud\n[00:02]雲\n[00:02]云", 200, 1)
+    val line = CurrentLyricsDocument.external(external, 5000).single()
+    check(line.translation == "云" && line.startMs == 2200L)
+    val untimed = snapshot.copy(ttml = "", lines = listOf(rows.first().copy(startMs = -1, translation = "wind\n风")))
+    check(CurrentLyricsDocument.read(untimed, 5000)?.lines?.single()?.translation == "风")
 }
 
 private fun row(start: Long, end: Long, main: String, sub: String? = null) =

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.host
 
+import io.github.gaboron.spwisland.core.ChineseTranslation
 import io.github.gaboron.spwisland.core.LyricLine
 import io.github.gaboron.spwisland.core.Word
 import java.io.StringReader
@@ -14,7 +15,9 @@ import org.xml.sax.helpers.DefaultHandler
 
 /** Read absolute vocal spans only. Published SPL covers unsupported TTML timing modes. */
 internal object TtmlTimingReader {
-    fun read(xml: String): List<LyricLine> {
+    data class Row(val line: LyricLine, val hasTranslations: Boolean)
+
+    fun read(xml: String): List<Row> {
         if (xml.isBlank() || xml.length > 4_000_000) return emptyList()
         return try {
             val builder = DocumentBuilderFactory.newDefaultInstance().apply {
@@ -28,9 +31,29 @@ internal object TtmlTimingReader {
             val body = builder.parse(InputSource(StringReader(xml))).getElementsByTagNameNS("*", "body")
                 .item(0) as? Element ?: return emptyList()
             val paragraphs = body.getElementsByTagNameNS("*", "p")
+            val linked = mutableMapOf<String, Translation>()
+            val texts = body.ownerDocument.getElementsByTagNameNS("*", "text")
+            for (i in 0 until texts.length) {
+                val text = texts.item(i) as Element
+                val track = text.parentNode as? Element ?: continue
+                val key = text.getAttribute("for")
+                if (track.localName == "translation" && key.isNotBlank()) {
+                    linked.getOrPut(key) { Translation() }.add(text, track.language())
+                }
+            }
+            val byTime = mutableMapOf<Long, Translation>()
+            for (i in 0 until minOf(paragraphs.length, 20_000)) {
+                val p = paragraphs.item(i) as Element
+                if (p.role() in translationRoles) {
+                    val start = time(p.getAttribute("begin")) ?: continue
+                    byTime.getOrPut(start) { Translation() }.add(p)
+                }
+            }
             buildList {
                 for (i in 0 until minOf(paragraphs.length, 20_000)) {
-                    collect(paragraphs.item(i) as Element, this)
+                    val p = paragraphs.item(i) as Element
+                    if (p.role() !in translationRoles && p.role() !in romanRoles)
+                        collect(p, this, linked, byTime)
                 }
             }
         } catch (_: Exception) {
@@ -38,10 +61,42 @@ internal object TtmlTimingReader {
         }
     }
 
-    private fun collect(row: Element, output: MutableList<LyricLine>) {
+    private val translationRoles = setOf("x-translation", "translation")
+    private val romanRoles = setOf("x-roman", "x-romanization", "x-transliteration", "romanization", "transliteration")
+
+    private fun Element.role() = getAttributeNS("http://www.w3.org/ns/ttml#metadata", "role")
+        .ifBlank { getAttribute("role") }.lowercase()
+
+    private fun Element.language() = getAttributeNS(XMLConstants.XML_NS_URI, "lang").ifBlank { getAttribute("lang") }
+
+    // A rejected track must still override the snapshot's concatenated translations.
+    private class Translation {
+        var text: String? = null
+        var priority = 0
+
+        fun add(element: Element, trackLanguage: String = "") {
+            val lang = element.language().ifBlank { trackLanguage }.trim().lowercase().replace('_', '-')
+            val value = element.textContent.trim()
+            if (value.isEmpty()) return
+            val rank = when {
+                lang.startsWith("zh-hans-") || lang == "zh-hans" -> 3
+                lang == "zh-cn" || lang == "zh-sg" || lang == "zh-chs" -> 2
+                lang == "zh" || lang.isEmpty() -> 1
+                else -> 0
+            }
+            val candidate = if (rank == 1) ChineseTranslation.select(value) else value
+            if (candidate != null && rank > priority) {
+                priority = rank
+                text = candidate
+            }
+        }
+    }
+
+    private fun collect(row: Element, output: MutableList<Row>, linked: Map<String, Translation>,
+                        byTime: Map<Long, Translation>) {
         val text = StringBuilder()
         val words = mutableListOf<Word>()
-        var translation: String? = null
+        var inline: Translation? = null
         fun visit(node: Node) {
             var child = node.firstChild
             while (child != null) {
@@ -52,12 +107,10 @@ internal object TtmlTimingReader {
                         text.append(span.nodeValue)
                     continue
                 }
-                val role = span.getAttributeNS("http://www.w3.org/ns/ttml#metadata", "role")
-                    .ifBlank { span.getAttribute("role") }
-                when (role) {
-                    "x-translation" -> translation = span.textContent.trim()
-                    "x-roman", "x-romanization", "x-transliteration" -> continue
-                    "x-bg" -> collect(span, output)
+                when (span.role()) {
+                    in translationRoles -> (inline ?: Translation().also { inline = it }).add(span)
+                    in romanRoles -> continue
+                    "x-bg", "background" -> collect(span, output, linked, emptyMap())
                     else -> {
                         val start = time(span.getAttribute("begin"))
                         val end = time(span.getAttribute("end"))
@@ -74,7 +127,10 @@ internal object TtmlTimingReader {
         val start = time(row.getAttribute("begin")) ?: words.firstOrNull()?.startMs ?: return
         val end = time(row.getAttribute("end")) ?: words.lastOrNull()?.endMs ?: return
         if (end < start || text.isBlank()) return
-        output += LyricLine(start, end, text.toString().trim(), translation, words)
+        val key = row.getAttributeNS("http://music.apple.com/lyric-ttml-internal", "key")
+            .ifBlank { row.getAttributeNS("http://lrc.red/lyric-ttml-internal", "key") }
+        val translation = listOfNotNull(inline, linked[key], byTime[start]).maxByOrNull { it.priority }
+        output += Row(LyricLine(start, end, text.toString().trim(), translation?.text, words), translation != null)
     }
 
     private fun time(value: String): Long? {
