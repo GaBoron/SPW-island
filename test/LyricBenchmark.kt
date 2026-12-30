@@ -10,6 +10,7 @@ import org.jetbrains.skiko.Library
 import org.jetbrains.skiko.graphicapi.DirectXOffscreenContext
 import java.awt.Font
 import java.io.File
+import java.lang.management.ManagementFactory
 import java.util.Locale
 
 /** Direct3D draw submission and completion, excluding shaping, readback and disk IO. */
@@ -29,10 +30,16 @@ object LyricBenchmark {
                 IslandGpuResources().use { resources ->
                     val lyrics = IslandGpuLyrics(resources)
                     try {
-                        for ((name, count) in listOf("SHORT" to 6, "SCROLL" to 40, "LONG" to 100, "CLIPPED" to 40)) {
+                        for ((name, count) in listOf("SHORT" to 6, "SCROLL" to 40, "LONG" to 100,
+                            "CLIPPED" to 40, "OVERFLOW" to 640)) {
                             val words = List(count) { i ->
                                 val offset = (i - count / 2) * 225L
-                                Word(offset, offset + 225, if (i == count / 2) "rain" else "风云山海"[i % 4].toString())
+                                val text = when {
+                                    i == count / 2 -> "rain"
+                                    name == "OVERFLOW" -> "abcd"[i % 4].toString()
+                                    else -> "风云山海"[i % 4].toString()
+                                }
+                                Word(offset, offset + 225, text)
                             }.toMutableList()
                             words[count / 2] = Word(0, 2000, "rain")
                             // Exceed the optional geometry budget with blank advances. This exercises
@@ -53,7 +60,8 @@ object LyricBenchmark {
         val text = words.joinToString("") { it.text }
         val shaped = LyricTypography.shape(text, Font("Dialog", Font.PLAIN, 32))
         val deadline = System.nanoTime() + 10_000_000_000L
-        while (name != "CLIPPED" && WordGeometry.ready(shaped, text, words) == null) {
+        while (name != "CLIPPED" && words.size <= WordGeometry.MAX_CELLS &&
+            WordGeometry.ready(shaped, text, words) == null) {
             check(System.nanoTime() < deadline) { "Geometry preparation timed out" }
             Thread.sleep(5)
         }
@@ -86,12 +94,20 @@ object LyricBenchmark {
             context.flushAndSubmit(surface, true)
         }
         val submit = LongArray(360)
-        val total = LongArray(submit.size) { i ->
+        val total = LongArray(submit.size)
+        val memory = (ManagementFactory.getThreadMXBean() as? com.sun.management.ThreadMXBean)
+            ?.takeIf { it.isThreadAllocatedMemorySupported && it.isThreadAllocatedMemoryEnabled }
+        val before = memory?.currentThreadAllocatedBytes
+        for (i in total.indices) {
             val start = System.nanoTime()
             draw(i % 36)
             submit[i] = System.nanoTime() - start
             context.flushAndSubmit(surface, true)
-            System.nanoTime() - start
+            total[i] = System.nanoTime() - start
+        }
+        if (memory != null && before != null) {
+            val allocated = memory.currentThreadAllocatedBytes - before
+            println("$name render-thread heap bytes/frame=${allocated / total.size}")
         }
         submit.sort()
         total.sort()

@@ -10,13 +10,40 @@ import java.awt.geom.Rectangle2D
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+/** Keep cheap selection bounds independent of the much smaller native path cache.
+ * Bidi selections need not be ordered by x, so use the union of actual word bounds. */
+internal class TimedLine(val shaped: ShapedText, val words: List<Word>) {
+    class Span(val first: Int, val start: Int, val left: Double, val right: Double)
+
+    val spans: List<Span> = buildList {
+        var offset = 0
+        for (first in words.indices step TimedRun.CAPACITY) {
+            val start = offset
+            val count = minOf(TimedRun.CAPACITY, words.size - first)
+            var left = Double.POSITIVE_INFINITY
+            var right = Double.NEGATIVE_INFINITY
+            for (i in first until first + count) {
+                val next = offset + words[i].text.length
+                val box = shaped.layout.getLogicalHighlightShape(offset, next).bounds2D
+                left = minOf(left, box.x)
+                right = maxOf(right, box.x + box.width)
+                offset = next
+            }
+            add(Span(first, start, left, right))
+        }
+    }
+}
+
 /** Logical selection paths preserve bidi shaping while individual glyphs are being prepared. */
 internal class TimedRun(val shaped: ShapedText, val words: List<Word>, val first: Int, start: Int,
                         commands: ShapeCommands) : AutoCloseable {
-    val count = minOf(128, words.size - first)
+    companion object {
+        const val CAPACITY = 128
+    }
+
+    val count = minOf(CAPACITY, words.size - first)
     val paths: Array<Path>
     val ink = arrayOfNulls<Path>(count)
-    val end: Int
     val timings = ByteBuffer.allocateDirect(count * 4 * Long.SIZE_BYTES)
         .order(ByteOrder.nativeOrder()).asLongBuffer()
     val bounds = ByteBuffer.allocateDirect(count * 2 * Double.SIZE_BYTES)
@@ -41,7 +68,6 @@ internal class TimedRun(val shaped: ShapedText, val words: List<Word>, val first
                 ink[i - first] = contours?.nearby(area)?.let(commands::path)
                 offset = next
             }
-            end = offset
             paths = clips.toTypedArray()
         } catch (error: Throwable) {
             clips.forEach(Path::close)

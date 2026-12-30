@@ -11,6 +11,7 @@ import java.nio.ByteOrder
 /** A line owns its paths for the whole draw, independently of the general shape LRU. */
 internal class GlyphRun(val geometry: List<WordGeometry.Cell>, commands: ShapeCommands) : AutoCloseable {
     private val count = geometry.sumOf { it.clusters.size }
+    val motion = LyricMotionBatch(geometry.size, count)
     val paths: Array<Path>
     // Word x/width pairs, then bottom-center pivots and horizontal ink extents.
     val layout = ByteBuffer.allocateDirect((geometry.size * 2 + count * 4) * Double.SIZE_BYTES)
@@ -32,7 +33,7 @@ internal class GlyphRun(val geometry: List<WordGeometry.Cell>, commands: ShapeCo
         }
     }
 
-    private class Mask(val image: Image, val x: Float, val y: Float)
+    private class Mask(val image: Image, val x: Float, val y: Float, val source: Rect)
     private val masks = arrayOfNulls<Mask>(count)
     private var maskBytes = 0
 
@@ -61,12 +62,14 @@ internal class GlyphRun(val geometry: List<WordGeometry.Cell>, commands: ShapeCo
             surface.makeImageSnapshot()
         }
         maskBytes += width * height
-        return Mask(image, x, y).also { masks[index] = it }
+        return Mask(image, x, y, Rect.makeWH(width.toFloat(), height.toFloat())).also { masks[index] = it }
     }
 
-    fun drawGlow(canvas: Canvas, batch: LyricMotionBatch, size: Float, left: Float, right: Float,
+    fun drawGlow(canvas: Canvas, size: Float, left: Float, right: Float,
                  paint: Paint, alpha: Float) {
-        for (index in paths.indices) {
+        val batch = motion
+        for (slot in 0 until batch.glowCount) {
+            val index = batch.glowIndices[slot]
             val opacity = batch.glow(index).toFloat() * alpha
             if (opacity < .002f) continue
             val at = geometry.size * 2 + index * 4
@@ -82,10 +85,9 @@ internal class GlyphRun(val geometry: List<WordGeometry.Cell>, commands: ShapeCo
             val mask = mask(index, sigma) ?: continue
             val y = cy + batch.yEm(index).toFloat() * size
             val target = Rect.makeXYWH(x + (mask.x - cx) * scale, y + (mask.y - cy) * scale,
-                mask.image.width * scale, mask.image.height * scale)
+                mask.source.width * scale, mask.source.height * scale)
             paint.setAlphaf(opacity)
-            canvas.drawImageRect(mask.image, Rect.makeWH(mask.image.width.toFloat(), mask.image.height.toFloat()),
-                target, SamplingMode.LINEAR, paint, true)
+            canvas.drawImageRect(mask.image, mask.source, target, SamplingMode.LINEAR, paint, true)
         }
     }
 

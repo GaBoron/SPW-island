@@ -17,6 +17,7 @@ internal class IslandGpuResources : AutoCloseable {
     private val runs = ArrayList<GlyphRun>(8)
     private val covers = LinkedHashMap<CoverArtwork, Image>(4, .75f, true)
     private val timed = ArrayList<TimedRun>(4)
+    private val timedLines = ArrayList<TimedLine>(8)
     private val fill = NativePaint().apply { isAntiAlias = true }
     private val stroke = NativePaint().apply {
         isAntiAlias = true; mode = PaintMode.STROKE
@@ -85,6 +86,15 @@ internal class IslandGpuResources : AutoCloseable {
         return run
     }
 
+    fun timedLine(shaped: ShapedText, words: List<Word>): TimedLine {
+        val index = timedLines.indexOfFirst { it.shaped === shaped && it.words === words }
+        if (index == 0) return timedLines[0]
+        val line = if (index < 0) TimedLine(shaped, words) else timedLines.removeAt(index)
+        timedLines.add(0, line)
+        if (timedLines.size > 8) timedLines.removeLast()
+        return line
+    }
+
     fun timedRun(shaped: ShapedText, words: List<Word>, first: Int, start: Int): TimedRun {
         val index = timed.indexOfFirst { it.shaped === shaped && it.words === words && it.first == first }
         if (index == 0) return timed[0]
@@ -121,6 +131,7 @@ internal class IslandGpuResources : AutoCloseable {
         paths.values.forEach(Path::close); paths.clear()
         timed.forEach(TimedRun::close)
         timed.clear()
+        timedLines.clear()
         covers.values.forEach(Image::close); covers.clear()
     }
 }

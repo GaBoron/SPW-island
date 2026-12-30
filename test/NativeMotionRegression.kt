@@ -33,11 +33,13 @@ internal fun checkNativeMotion() {
     }
     val flags = booleanArrayOf(false, true, false)
     sampler.sample(words, geometry, flags, 500)
+    check(sampler.glowCount == 4 && sampler.glowIndices.take(4) == listOf(0, 1, 2, 3))
     verify(-.009019673826743, -.061778626922359, 1.030065579422476, .074235998574015)
     sampler.sample(words, geometry, flags, 1250)
     verify(-.017838511535095, -.105185679871680, 1.059461705116983, .146819024980205)
     check(abs(sampler.blurEm(1) - .044444444444444) < 1e-10)
     sampler.sample(words, geometry, null, 1250)
+    check(sampler.glowCount == 0)
     check(sampler.scale(1) == 1.0 && sampler.glow(1) == 0.0 && sampler.yEm(1) < 0)
     sampler.sample(words.take(2), geometry.take(2), flags, 1250)
     verify(-.028005761997651, -.112152223945698, 1.093352539992172, .216093842574472)
@@ -105,6 +107,21 @@ private fun checkRowMotion() {
 
 private fun checkClippedLyrics() {
     val words = List(130) { i -> Word(i * 100L, (i + 1) * 100L, if (i == 129) "B" + " ".repeat(2049) else "A") }
+    checkTimedSeek(words, 12900L)
+
+    var reads = 0
+    val overflow = object : AbstractList<Word>() {
+        override val size = 640
+        override fun get(index: Int): Word {
+            reads++
+            return Word(index * 100L, (index + 1) * 100L, if (index < 320) "A" else "B")
+        }
+    }
+    // Jump from the first segment to a boundary spanning two other segments.
+    checkTimedSeek(overflow, 38450L) { reads }
+}
+
+private fun checkTimedSeek(words: List<Word>, target: Long, reads: () -> Int = { 0 }) {
     val text = words.joinToString("") { it.text }
     val shaped = LyricTypography.shape(text, Font("Dialog", Font.PLAIN, 24))
     IslandGpuResources().use { resources ->
@@ -121,9 +138,12 @@ private fun checkClippedLyrics() {
                         return checkNotNull(bitmap.readPixels())
                     }
                     val first = draw(50)
-                    val last = draw(12900)
+                    val last = draw(target)
                     check(last.any { it != 0.toByte() } && !first.contentEquals(last))
+                    val before = reads()
                     check(draw(50).contentEquals(first))
+                    check(draw(target).contentEquals(last))
+                    check(reads() == before) { "Repeated seek rebuilt timed paths" }
                 }
             }
         } finally {

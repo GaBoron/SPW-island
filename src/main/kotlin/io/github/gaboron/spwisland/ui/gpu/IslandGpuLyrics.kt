@@ -9,7 +9,6 @@ import java.awt.Color
 /** Draws cached native glyph paths directly, sharing the existing timing and font shaping. */
 internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
     val adaptiveContrast = IslandLyricContrast()
-    private val motion by lazy { LyricMotionBatch() }
     private val presentation = IslandLyricPresentation()
     private val placementCache = LyricTextPlacement()
     private val hsb = FloatArray(3)
@@ -83,17 +82,18 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
     private fun words(canvas: Canvas, shaped: ShapedText, words: List<Word>, geometry: List<WordGeometry.Cell>,
                       time: Long, size: Float, colors: LyricColors, alpha: Float,
                       longTones: BooleanArray?, adaptive: Boolean, left: Float, right: Float) {
-        val batch = motion
-        batch.sample(words, geometry, longTones, time)
         val run = resources.glyphRun(geometry)
+        val batch = run.motion
+        batch.sample(words, geometry, longTones, time)
         val shader = if (adaptive) adaptiveContrast.lineShader else null
         val outline = if (shader == null && colors.outline == null) null else
             resources.stroke((colors.outline ?: IslandTheme.DARK.outline).rgb, (size * .09f).coerceAtLeast(1.5f), alpha)
         val color = colors.text
-        Color.RGBtoHSB(color.red, color.green, color.blue, hsb)
-        val tint = Color.HSBtoRGB(hsb[0], minOf(hsb[1], .18f), 1f)
-        resources.glow.color = tint
-        run.drawGlow(canvas, batch, size, left, right, resources.glow, alpha)
+        if (batch.glowCount > 0) {
+            Color.RGBtoHSB(color.red, color.green, color.blue, hsb)
+            resources.glow.color = Color.HSBtoRGB(hsb[0], minOf(hsb[1], .18f), 1f)
+            run.drawGlow(canvas, size, left, right, resources.glow, alpha)
+        }
         if (shader != null) outline?.shader = shader
         try {
             NativeDraw.glyphs(canvas, resources.brushes, run.paths, run.layout, batch.input, batch.poses, words.size,
@@ -108,15 +108,19 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
                       colors: LyricColors, alpha: Float, adaptive: Boolean, left: Float, right: Float) {
         val source = resources.path(shaped.outline)
         outline(canvas, source, size, colors.outline, alpha, adaptive)
-        var first = 0
-        var start = 0
-        while (first < words.size) {
-            val run = resources.timedRun(shaped, words, first, start)
+        fun draw(run: TimedRun) {
             NativeDraw.glyphs(canvas, resources.brushes, run.paths, run.bounds, run.timings, null, run.count,
                 time, size, left, right, shaped.layout.isLeftToRight, colors.text.rgb, colors.dim.rgb, alpha,
                 null, source, run.ink)
-            first += run.count
-            start = run.end
+        }
+        if (words.size <= TimedRun.CAPACITY) {
+            draw(resources.timedRun(shaped, words, 0, 0))
+            return
+        }
+        for (span in resources.timedLine(shaped, words).spans) {
+            // Match the two-pixel guard in NativeDraw.glyphs.
+            if (span.right < left - 2f || span.left > right + 2f) continue
+            draw(resources.timedRun(shaped, words, span.first, span.start))
         }
     }
 
