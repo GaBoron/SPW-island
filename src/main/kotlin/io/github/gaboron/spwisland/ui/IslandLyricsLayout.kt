@@ -31,32 +31,37 @@ class IslandLyricsLayout private constructor(snapshot: PlaybackSnapshot, private
         }
     }
 
-    fun size(maxWidth: Int): Dimension {
-        val motionPad = blocks.maxOf { block ->
-            if (settings.karaoke && block.timedWords.isNotEmpty()) settings.fontSize * .32f else 0f
-        }
+    private val naturalWidth = run {
+        val motionPad = if (settings.karaoke && blocks.any { it.timedWords.isNotEmpty() })
+            settings.fontSize * .32f else 0f
         val needed = ceil(blocks.maxOf { maxOf(it.shapedMain.width + motionPad, it.shapedSub?.width ?: 0f) } +
             contentLayout.textInset * 2).toInt()
-        val frameInset = ceil(IslandGeometry.frameInset(
-            preferredHeight.toDouble(), settings.notch, settings.cornerRoundness
-        )).toInt()
+        maxOf(needed, IslandContentLayout.MINIMUM_WIDTH)
+    }
+    private val frameInset = ceil(IslandGeometry.frameInset(
+        preferredHeight.toDouble(), settings.notch, settings.cornerRoundness
+    )).toInt()
+
+    fun size(maxWidth: Int): Dimension {
         val limit = (maxWidth - frameInset * 2).coerceAtLeast(1)
-        val natural = maxOf(needed, IslandContentLayout.MINIMUM_WIDTH)
-        val safeWidth = (if (settings.fixedWidth) limit else natural).coerceAtMost(limit)
+        val safeWidth = if (settings.fixedWidth) limit else naturalWidth.coerceAtMost(limit)
         return Dimension((safeWidth + frameInset * 2).coerceAtMost(maxWidth.coerceAtLeast(1)), preferredHeight)
     }
 
     class Cache {
         private val activeLyrics = ActiveLyrics()
         private data class Key(val lines: List<LyricLine>, val title: String?, val wordTiming: Boolean,
-                               val settings: IslandSettings)
+                               val translationsResolved: Boolean, val settings: IslandSettings) {
+            // Avoid hashing every word on each frame. Equality still checks all rows and settings.
+            override fun hashCode() = 31 * (lines.firstOrNull()?.startMs.hashCode()) + title.hashCode()
+        }
         private val cache = object : LinkedHashMap<Key, IslandLyricsLayout>(16, .75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, IslandLyricsLayout>) = size > 24
         }
 
         fun forSnapshot(snapshot: PlaybackSnapshot, settings: IslandSettings,
                         lines: List<LyricLine> = activeLyrics.select(snapshot, settings.experimentalMultiLine)): IslandLyricsLayout {
-            val key = Key(lines, snapshot.track?.title, snapshot.usesWordTiming, settings)
+            val key = Key(lines, snapshot.track?.title, snapshot.usesWordTiming, snapshot.translationsResolved, settings)
             synchronized(cache) { cache[key]?.let { return it } }
             // Cold font measurement also runs on the preparation worker; never hold the cache lock for it.
             val measured = IslandLyricsLayout(snapshot, settings, lines)

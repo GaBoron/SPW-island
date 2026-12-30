@@ -26,6 +26,7 @@ internal class ObsCanvas(nanoTime: () -> Long = System::nanoTime) : AutoCloseabl
     private var width = 0.0
     private var height = 0.0
     private val commands = ShapeCommands()
+    private var previousHover: IslandHoverGeometry.Frame? = null
     private var maskKey: MaskKey? = null
     private var maskToken: Any? = null
     private var pixels = ByteBuffer.allocateDirect(0)
@@ -43,7 +44,9 @@ internal class ObsCanvas(nanoTime: () -> Long = System::nanoTime) : AutoCloseabl
         val h = height.roundToInt()
         val content = IslandContentGeometry.from(Rectangle(w, h), width, height,
             IslandAnchor.TOP_CENTER, options.notch, options.cornerRoundness)
-        val hover = IslandHoverGeometry.frame(w, h, options.notch, options.cornerRoundness, IslandHoverMotion.Pose.SHOWN)
+        val hover = IslandHoverGeometry.frame(w, h, options.notch, options.cornerRoundness,
+            IslandHoverMotion.Pose.SHOWN, previousHover)
+        previousHover = hover
         presentation.updateProgress(snapshot, options, eligible = true, dtSeconds = dt, instant = instant)
         presentation.smoothBands(levels, dt)
         val material = when (options.desktopBackdrop) {

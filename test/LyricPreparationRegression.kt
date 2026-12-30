@@ -23,8 +23,38 @@ private fun checkContourSelection() {
     }
 }
 
+private fun checkLayoutReuse() {
+    var reads = 0
+    val words = object : AbstractList<Word>() {
+        override val size = 128
+        override fun get(index: Int): Word {
+            reads++
+            return Word(index * 100L, index * 100L + 100L, "a")
+        }
+    }
+    val line = LyricLine(0, 12800, "a".repeat(words.size), "Secondary", words)
+    val snapshot = PlaybackSnapshot(null, line, 0, true, PlaybackStatus.READY, usesWordTiming = true)
+    val settings = IslandSettings(translation = true)
+    val cache = IslandLyricsLayout.Cache()
+    val layout = cache.forSnapshot(snapshot, settings)
+    val wide = layout.size(600)
+    reads = 0
+    repeat(60) {
+        val current = cache.forSnapshot(snapshot.copy(positionMs = it * 16L), settings)
+        check(current === layout && current.size(300).width <= 300 && current.size(600) == wide)
+    }
+    check(reads == 0) { "Cached layout scanned $reads words" }
+
+    // Same start and text, but different timing or authoritative secondary text.
+    val retimed = line.copy(words = listOf(Word(0, 12800, line.text)))
+    check(cache.forSnapshot(snapshot.copy(line = retimed), settings).blocks.single().timedWords == retimed.words)
+    check(layout.blocks.single().sub == null)
+    check(cache.forSnapshot(snapshot.copy(translationsResolved = true), settings).blocks.single().sub == line.translation)
+}
+
 internal fun checkLyricPreparation() {
     checkContourSelection()
+    checkLayoutReuse()
     fun row(start: Long, end: Long, text: String) = LyricLine(start, end, text, null, emptyList())
     val first = row(100, 500, "first")
     val callback = row(200, 700, "lead")

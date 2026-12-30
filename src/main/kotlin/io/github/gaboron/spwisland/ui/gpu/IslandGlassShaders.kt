@@ -136,9 +136,12 @@ internal object IslandGlassShaders {
 
     // One bounded draw per group. Larger groups expand the sampled area and
     // increase the size of the unrolled fragment program.
-    const val SEGMENTS_PER_BATCH = 24
+    const val GROUPS = 4
+    const val GROUP_SIZE = 6
+    const val SEGMENTS_PER_BATCH = GROUPS * GROUP_SIZE
     const val SEGMENT_DISTANCE = """
         uniform float4 segments[$SEGMENTS_PER_BATCH];
+        uniform float2 xRanges[$GROUPS];
 
         float distanceSquared(float2 coord, float4 segment) {
             float2 edge = segment.zw - segment.xy;
@@ -149,9 +152,13 @@ internal object IslandGlassShaders {
         }
 
         half4 main(float2 coord) {
-            float best = distanceSquared(coord, segments[0]);
-            for (int i = 1; i < $SEGMENTS_PER_BATCH; ++i) {
-                best = min(best, distanceSquared(coord, segments[i]));
+            float best = $DISTANCE_RANGE * $DISTANCE_RANGE;
+            for (int g = 0; g < $GROUPS; ++g) {
+                if (coord.x >= xRanges[g].x && coord.x <= xRanges[g].y) {
+                    for (int i = 0; i < $GROUP_SIZE; ++i) {
+                        best = min(best, distanceSquared(coord, segments[g * $GROUP_SIZE + i]));
+                    }
+                }
             }
             return half4(half(min(sqrt(best) / $DISTANCE_RANGE, 1.0)), 0.0, 0.0, 1.0);
         }

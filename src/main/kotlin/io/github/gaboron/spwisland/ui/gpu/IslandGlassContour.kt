@@ -16,6 +16,7 @@ internal class IslandGlassContour : AutoCloseable {
     private var effect: RuntimeEffect? = null
     private var builder: RuntimeShaderBuilder? = null
     private val segments = FloatArray(IslandGlassShaders.SEGMENTS_PER_BATCH * 4)
+    private val xRanges = FloatArray(IslandGlassShaders.GROUPS * 2)
     private val commands = ShapeCommands()
     private val stride = segments.size + 4
     private fun allocate(slots: Int) = ByteBuffer.allocateDirect(slots * stride * Float.SIZE_BYTES)
@@ -91,6 +92,20 @@ internal class IslandGlassContour : AutoCloseable {
         repeat(count) { i ->
             val offset = i * stride
             batches.get(offset + 4, segments)
+            // Keep the original draw and blend order. A long edge can span the island
+            // while the other groups only affect pixels near one of its corners.
+            for (group in 0 until IslandGlassShaders.GROUPS) {
+                val start = group * IslandGlassShaders.GROUP_SIZE * 4
+                var left = segments[start]
+                var right = left
+                for (j in start until start + IslandGlassShaders.GROUP_SIZE * 4 step 2) {
+                    left = minOf(left, segments[j])
+                    right = maxOf(right, segments[j])
+                }
+                xRanges[group * 2] = left - pad
+                xRanges[group * 2 + 1] = right + pad
+            }
+            program.uniform("xRanges", xRanges)
             program.uniform("segments", segments)
             program.makeShader().use { paint.shader = it }
             canvas.drawRect(Rect.makeLTRB(batches[offset] - pad, batches[offset + 1] - pad,
