@@ -30,7 +30,6 @@ internal class IslandGpuResources : AutoCloseable {
         NativeDraw.createBrushes().also { check(it != 0L) { "无法创建歌词画笔" } }
     }
         private set
-    private var shader: Shader? = null
     private var fillColor: Int? = null
     private var fillAlpha = Float.NaN
     private var fillBlend: BlendMode? = null
@@ -39,7 +38,6 @@ internal class IslandGpuResources : AutoCloseable {
     private var strokeSize = Float.NaN
 
     fun fill(color: Int, alpha: Float = 1f, blend: BlendMode = BlendMode.SRC_OVER): NativePaint {
-        if (shader != null) { fill.shader = null; shader?.close(); shader = null; fillColor = null }
         if (fillColor != color) { fill.color = color; fillColor = color; fillAlpha = Float.NaN }
         val combined = (color ushr 24) / 255f * alpha
         if (fillAlpha != combined) { fill.setAlphaf(combined); fillAlpha = combined }
@@ -59,16 +57,6 @@ internal class IslandGpuResources : AutoCloseable {
     fun blurBorder(canvas: Canvas, path: Path) {
         canvas.drawPath(path, stroke(0x48000000, 4f))
         canvas.drawPath(path, stroke(0x66ffffff, 2f))
-    }
-
-    fun gradient(start: Float, end: Float, colors: IntArray, stops: FloatArray, alpha: Float = 1f): NativePaint {
-        val next = Shader.makeLinearGradient(start, 0f, end, 0f, Gradient(Gradient.Colors(
-            colors.map { Color4f((it ushr 16 and 255) / 255f, (it ushr 8 and 255) / 255f,
-                (it and 255) / 255f, (it ushr 24) / 255f) }.toTypedArray(), stops, FilterTileMode.CLAMP)))
-        fill.shader = next; shader?.close(); shader = next
-        fill.setAlphaf(alpha); fill.blendMode = BlendMode.SRC_OVER
-        fillColor = null; fillAlpha = alpha; fillBlend = BlendMode.SRC_OVER
-        return fill
     }
 
     /** Borrowed until another path/region lookup; eviction closes the native object. */
@@ -113,10 +101,11 @@ internal class IslandGpuResources : AutoCloseable {
         if (covers.size > 4) covers.entries.iterator().run { next().value.close(); remove() }
     }
 
-    inline fun layer(canvas: Canvas, bounds: Rect, alpha: Float, draw: () -> Unit) {
+    inline fun layer(canvas: Canvas, alpha: Float, bounds: () -> Rect, draw: () -> Unit) {
         if (alpha <= 0f) return
         val save = if (alpha == 1f) canvas.save() else {
-            opacity.setAlphaf(alpha.coerceIn(0f, 1f)); canvas.saveLayer(bounds, opacity)
+            opacity.setAlphaf(alpha.coerceIn(0f, 1f))
+            canvas.saveLayer(bounds(), opacity)
         }
         try { draw() } finally { canvas.restoreToCount(save) }
     }
@@ -127,7 +116,7 @@ internal class IslandGpuResources : AutoCloseable {
         NativeDraw.destroyBrushes(brushes)
         brushes = 0L
         glow.close()
-        fill.close(); stroke.close(); opacity.close(); shader?.close(); shader = null
+        fill.close(); stroke.close(); opacity.close()
         paths.values.forEach(Path::close); paths.clear()
         timed.forEach(TimedRun::close)
         timed.clear()

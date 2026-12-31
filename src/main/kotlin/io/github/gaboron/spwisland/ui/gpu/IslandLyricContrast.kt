@@ -27,10 +27,10 @@ internal class IslandLyricContrast : AutoCloseable {
     val active: Boolean get() = background != null && inverseBase != null && context != null && !unavailable
 
     /** The caller retains ownership of the background shader for this frame. */
-    fun begin(background: Shader?, baseMatrix: Matrix33, context: DirectContext?) {
+    fun begin(background: Shader?, canvas: Canvas, context: DirectContext?) {
         this.background = background
         this.context = context
-        inverseBase = if (background != null) inverse(baseMatrix) else null
+        inverseBase = if (background != null) inverse(canvas.localToDeviceAsMatrix33) else null
         lineShader = null
         if (!active || surfaceContext !== context) releaseSurfaces()
         if (active) decisions.beginFrame(checkNotNull(background))

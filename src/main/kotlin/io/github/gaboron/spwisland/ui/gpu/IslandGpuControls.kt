@@ -35,7 +35,7 @@ internal class IslandGpuControls(private val resources: IslandGpuResources, priv
         if (island.opacity == 0f) return
         val area = Rect.makeXYWH((island.centerX - island.width / 2).toFloat(),
             (island.centerY - island.height / 2).toFloat(), island.width.toFloat(), island.height.toFloat())
-        resources.layer(canvas, area, island.opacity) {
+        resources.layer(canvas, island.opacity, { area }) {
             canvas.clipRect(area)
             canvas.translate(island.centerX.toFloat(), island.centerY.toFloat())
             canvas.scale(island.contentScale.toFloat(), island.contentScale.toFloat())

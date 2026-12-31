@@ -99,7 +99,7 @@ object GlassBenchmark {
                 canvas.clipPath(path, ClipMode.INTERSECT, true)
                 check(glass.draw(canvas, path, frame.shape, frame.maskKey, height - 1f,
                     checkNotNull(sample), 50, i.toFloat() / cycle, 0f, width, context = context)) { glass.failure.orEmpty() }
-                contrast.begin(glass.materialShader, canvas.localToDeviceAsMatrix33, context)
+                contrast.begin(glass.materialShader, canvas, context)
                 contrast.prepareLine(canvas, 96f, 216f, 0f, 40f, Color.WHITE)
                 check(contrast.draw(canvas, mark, stroke))
                 glass.drawHighlight(canvas, path)

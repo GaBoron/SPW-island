@@ -12,6 +12,8 @@ import io.github.gaboron.spwisland.platform.WindowsDesktopBackdrop
 internal class IslandGpuBackground(private val resources: IslandGpuResources,
                                    private val nanoTime: () -> Long = System::nanoTime) : AutoCloseable {
     private val glass = IslandLiquidGlass()
+    private val trackEdge = ProgressEdge()
+    private val playedEdge = ProgressEdge()
     private var flow: IslandArtworkFlow? = null
     var flowFailure: String? = null
         private set
@@ -92,24 +94,50 @@ internal class IslandGpuBackground(private val resources: IslandGpuResources,
             val start = left + inset.coerceAtLeast(2.0).toFloat()
             val end = (left + main.width - inset).coerceAtLeast(start.toDouble()).toFloat()
             val y = if (frame.settings.notch) shape.lyrics.bounds2D.maxY - .75 else shape.lyrics.bounds2D.minY + .75
-            edge(canvas, start, end, end, y.toFloat(), palette.lyric.rgb,
+            trackEdge.draw(canvas, start, end, end, y.toFloat(), palette.lyric.rgb,
                 (42 * frame.progressOpacity).roundToInt())
-            edge(canvas, start, end, start + (end - start) * progress.toFloat(), y.toFloat(), palette.lyric.rgb,
+            playedEdge.draw(canvas, start, end, start + (end - start) * progress.toFloat(), y.toFloat(), palette.lyric.rgb,
                 (palette.lyric.alpha * frame.progressOpacity).roundToInt())
         }
     }
 
     override fun close() {
+        trackEdge.close()
+        playedEdge.close()
         flow?.close()
         flow = null
         glass.close()
     }
 
-    private fun edge(canvas: Canvas, start: Float, end: Float, filled: Float, y: Float, color: Int, alpha: Int) {
-        val rgb = color and 0xffffff
-        val paint = resources.gradient(start, end, intArrayOf(rgb, rgb or (alpha shl 24), rgb or (alpha shl 24), rgb),
-            floatArrayOf(0f, .06f, .94f, 1f))
-        // A native rounded rectangle is the filled form of this 1.5 px round-capped line.
-        canvas.drawRRect(RRect.makeXYWH(start - .75f, y - .75f, filled - start + 1.5f, 1.5f, .75f), paint)
+    // Playback moves the cap, but both gradients span the entire track.
+    private class ProgressEdge : AutoCloseable {
+        private var paint: Paint? = null
+        private var lastStart = Float.NaN
+        private var lastEnd = Float.NaN
+        private var lastColor = 0
+
+        fun draw(canvas: Canvas, start: Float, end: Float, filled: Float, y: Float, color: Int, alpha: Int) {
+            val brush = paint ?: Paint().apply { isAntiAlias = true }.also { paint = it }
+            val argb = (color and 0xffffff) or (alpha shl 24)
+            if (start != lastStart || end != lastEnd || argb != lastColor) {
+                val red = (color ushr 16 and 255) / 255f
+                val green = (color ushr 8 and 255) / 255f
+                val blue = (color and 255) / 255f
+                val clear = Color4f(red, green, blue, 0f)
+                val solid = Color4f(red, green, blue, alpha / 255f)
+                val stops = Gradient.Colors(arrayOf(clear, solid, solid, clear),
+                    floatArrayOf(0f, .06f, .94f, 1f), FilterTileMode.CLAMP)
+                Shader.makeLinearGradient(start, 0f, end, 0f, Gradient(stops)).use { brush.shader = it }
+                lastStart = start
+                lastEnd = end
+                lastColor = argb
+            }
+            canvas.drawRRect(RRect.makeXYWH(start - .75f, y - .75f, filled - start + 1.5f, 1.5f, .75f), brush)
+        }
+
+        override fun close() {
+            paint?.close()
+            paint = null
+        }
     }
 }

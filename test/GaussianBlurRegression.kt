@@ -46,9 +46,9 @@ private fun checkForeground(background: IslandGpuBackground, panel: IslandPanel)
     Surface.makeRasterN32Premul(frame.width, frame.height).use { target ->
         Bitmap().use { bitmap ->
             check(bitmap.allocN32Pixels(frame.width, frame.height))
-            fun render(next: IslandGpuFrame) {
+            fun render(next: IslandGpuFrame, colors: IslandPalette = palette) {
                 target.canvas.clear(Color.TRANSPARENT)
-                check(!background.draw(target.canvas, next, panel.frame(), palette, null, null))
+                check(!background.draw(target.canvas, next, panel.frame(), colors, null, null))
                 check(!background.waitingForCrop)
                 check(target.readPixels(bitmap, 0, 0))
             }
@@ -62,8 +62,21 @@ private fun checkForeground(background: IslandGpuBackground, panel: IslandPanel)
                 check((bitmap.getColor(x, 1) and 255) > 60) { "Missing bright rim at x=$x" }
                 check((bitmap.getColor(x, 2) ushr 24) > (plain ushr 24))
             }
-            render(frame.copy(progressMode = BackgroundProgressMode.TOP_LINE))
-            check((bitmap.getColor(120, 1) and 255) > (bitmap.getColor(200, 1) and 255))
+            val line = frame.copy(progressMode = BackgroundProgressMode.TOP_LINE)
+            render(line)
+            val full = bitmap.getColor(120, 1) and 255
+            val unplayed = bitmap.getColor(200, 1) and 255
+            check(full > unplayed)
+            val original = checkNotNull(bitmap.readPixels())
+            render(line.copy(progressOpacity = .4))
+            check((bitmap.getColor(120, 1) and 255) < full)
+            render(line, palette.copy(lyric = java.awt.Color.RED))
+            val played = bitmap.getColor(120, 1)
+            check((played ushr 16 and 255) > (played and 255))
+            render(line.copy(snapshot = frame.snapshot.copy(positionMs = 850)))
+            check((bitmap.getColor(200, 1) and 255) > unplayed)
+            render(line)
+            check(original.contentEquals(checkNotNull(bitmap.readPixels())))
             render(panel.gpuFrame())
             check(bitmap.getColor(240, 48) ushr 24 == 127)
             check((bitmap.getColor(200, 1) and 255) < 30)
