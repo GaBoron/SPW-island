@@ -34,7 +34,7 @@ Copyright 2025 Kyant。改编自提交 `65ab177e90e5c1d8c62e70cf7755841982da65f6
 
 ## 随插件分发的依赖和字体
 
-[SPW Hook Helper](https://github.com/GaBoron/SPW-Hook-Helper) 用于适配 SPW 宿主内部接口，Copyright © 2026 GaBoron，采用 [GPL-3.0-only](https://github.com/GaBoron/SPW-Hook-Helper/blob/main/LICENSE)。插件内嵌该库，无需单独安装。完整许可与署名见包内 `classes/io/github/gaboron/spwhooks/` 下的 `LICENSE` 和 `NOTICE`。
+[SPW Hook Helper](https://github.com/GaBoron/SPW-ModKit) 用于适配 SPW 宿主内部接口，Copyright © 2026 GaBoron，采用 [GPL-3.0-only](https://github.com/GaBoron/SPW-ModKit/blob/main/LICENSE)。插件内嵌该库，无需单独安装。完整许可与署名见包内 `classes/io/github/gaboron/spwhooks/` 下的 `LICENSE` 和 `NOTICE`。
 
 | 项目 | 用途 | 许可证与随附材料 |
 | --- | --- | --- |

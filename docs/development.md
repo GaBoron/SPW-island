@@ -51,9 +51,9 @@ SPW / 外部播放源 / SPW Lyrics
 
 ### Workshop API 与 Hook Helper
 
-公开的播放回调与接口通过 Workshop API 消费；内部队列成员及播放页定位使用 [SPW Hook Helper](https://github.com/GaBoron/SPW-Hook-Helper)。`HostQueueEntries` 使用 `SpwHooks.resolve` 获取队列成员；`HostPlayerVisibility` 通过 `HostPlayerTarget.discover` 定位播放页，并使用 `HookPointCache.forPlugin("spw-island")` 缓存扫描点位。
+公开的播放回调与接口通过 Workshop API 消费；内部队列成员及播放页定位使用 [SPW Hook Helper](https://github.com/GaBoron/SPW-ModKit)。`HostQueueEntries` 使用 `SpwHooks.resolve` 获取队列成员；`HostPlayerVisibility` 通过 `HostPlayerTarget.discover` 定位播放页，并使用 `HookPointCache.forPlugin("spw-island")` 缓存扫描点位。
 
-内部接口的发现、签名核验与缓存由 Helper 维护，词岛负责自身权限、Hook 安装、生命周期及显示行为。缓存失效导致安装失败时使对应点位失效并重扫一次；权限不足不重复扫描，无法定位时仅降级相关功能。维护点位时参照 [Helper API 文档](https://github.com/GaBoron/SPW-Hook-Helper/blob/main/HOOKS.md)。
+内部接口的发现、签名核验与缓存由 Helper 维护，词岛负责自身权限、Hook 安装、生命周期及显示行为。缓存失效导致安装失败时使对应点位失效并重扫一次；权限不足不重复扫描，无法定位时仅降级相关功能。维护点位时参照 [Helper API 文档](https://github.com/GaBoron/SPW-ModKit/blob/main/HOOKS.md)。
 
 ### 歌词与外部播放源
 

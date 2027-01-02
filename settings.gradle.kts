@@ -20,7 +20,7 @@ dependencyResolutionManagement {
     repositories {
         exclusiveContent {
             forRepository {
-                ivy("https://github.com/GaBoron/SPW-Hook-Helper/releases/download") {
+                ivy("https://github.com/GaBoron/SPW-ModKit/releases/download") {
                     patternLayout { artifact("v[revision]/[artifact]-[revision].[ext]") }
                     metadataSources { artifact() }
                 }
