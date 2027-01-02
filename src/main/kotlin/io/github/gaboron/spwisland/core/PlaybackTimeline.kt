@@ -62,6 +62,9 @@ class PlaybackTimeline(nanoTime: () -> Long = System::nanoTime) : PlaybackSource
     @Synchronized internal fun applyApiLyrics(token: Long, document: LyricsDocument?) {
         if (token == generation && status != PlaybackStatus.ENDED) apiLyrics = document
     }
+
+    @Synchronized internal fun hostLyricsLines(): List<LyricLine> =
+        if (hasLyricsSnapshot) documentLyrics.lines else emptyList()
     @Synchronized fun externalPlaybackRate(value: Double) { clock.useRate(value) }
     @Synchronized fun playbackModeChanged(value: PlaybackMode?) { playbackMode = value }
 

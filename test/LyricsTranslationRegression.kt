@@ -45,10 +45,106 @@ private class FakeCurrentLyrics(
 
 internal fun checkLyricsTranslation() {
     checkTtmlLanguages()
+    checkTtmlBackgroundLyrics()
     checkFallbackClassification()
     checkMatcherContracts()
     checkJmxClientAndResolver()
     println("Lyrics translation API, fallback, external identity, race and low-performance checks passed")
+}
+
+private fun checkTtmlBackgroundLyrics() {
+    val ttmlWithBg = """<?xml version="1.0" encoding="UTF-8"?>
+        <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+        <body><div>
+          <p begin="37.511" end="39.555">
+            <span begin="37.511" end="37.815">It's</span> <span begin="37.815" end="39.555">in my veins</span>
+            <span ttm:role="x-translation" xml:lang="zh-CN">早已融进我的血液</span>
+            <span ttm:role="x-bg"><span begin="39.475" end="39.631">(Hel</span><span begin="39.631" end="39.965">lo)</span><span ttm:role="x-translation" xml:lang="zh-CN">嗨</span></span>
+          </p>
+          <p begin="56.895" dur="1.789s">
+            Oh, just to go
+            <span ttm:role="x-translation" xml:lang="zh-CN">哦，才能出门</span>
+            <span ttm:role="x-bg">(To go)<span ttm:role="x-translation" xml:lang="zh-CN">才能出门</span></span>
+          </p>
+        </div></body></tt>"""
+    val hostOnlyMain = listOf(
+        row(37_511, 39_555, "It's in my veins", "早已融进我的血液"),
+        row(56_895, 58_684, "Oh, just to go", "哦，才能出门"),
+    )
+
+    // 1. Local TTML fallback upgrades host lyrics when host stripped x-bg, including dur and inherited bg timing.
+    val upgraded = checkNotNull(CurrentLyricsDocument.fromLocalTtml(hostOnlyMain, ttmlWithBg))
+    check(upgraded.lines.size == 4) { "Expected 2 main + 2 bg lines, got ${upgraded.lines}" }
+    val bgWordTimed = upgraded.lines.single { it.text == "(Hello)" }
+    check(bgWordTimed.startMs == 39_475L && bgWordTimed.endMs == 39_965L && bgWordTimed.translation == "嗨")
+    check(bgWordTimed.timedWords == listOf(Word(39_475, 39_631, "(Hel"), Word(39_631, 39_965, "lo)")))
+    val bgInherited = upgraded.lines.single { it.text == "(To go)" }
+    check(bgInherited.startMs == 56_895L && bgInherited.endMs == 58_684L && bgInherited.translation == "才能出门")
+
+    // 2. Multi-line shows both overlapping main and background vocals; single-line stays strictly single-line.
+    val selector = ActiveLyrics()
+    val snap = PlaybackSnapshot(Track("1% Battery Girl", "ChiliChill", ""), upgraded.lastStarted(39_500),
+        39_500, true, PlaybackStatus.READY, lyrics = upgraded.lines, translationsResolved = true)
+    check(selector.select(snap, true).map { it.text } == listOf("It's in my veins", "(Hello)"))
+    check(selector.select(snap, false).size == 1)
+
+    // 3. Mismatched local TTML or TTML without background vocals must not override host lyrics.
+    val mismatchedHost = listOf(row(1_000, 3_000, "Completely different song"))
+    check(CurrentLyricsDocument.fromLocalTtml(mismatchedHost, ttmlWithBg) == null)
+    val noBgTtml = """<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="37.511" end="39.555">It's in my veins</p></div></body></tt>"""
+    check(CurrentLyricsDocument.fromLocalTtml(hostOnlyMain, noBgTtml) == null)
+
+    // 4. External TTML preserves background lines omitted from SPL.
+    val externalSplOnlyMain = ExternalLyrics(
+        format = "ttml",
+        content = ttmlWithBg,
+        spl = "[00:37.511]It's in my veins[00:39.555]\n[00:56.895]Oh, just to go[00:58.684]",
+        offsetMs = 100,
+        revision = 1,
+    )
+    val externalLines = CurrentLyricsDocument.external(externalSplOnlyMain, 120_000)
+    check(externalLines.any { it.text == "(Hello)" && it.startMs == 39_575L && it.translation == "嗨" }) { externalLines }
+    check(externalLines.any { it.text == "(To go)" && it.startMs == 56_995L && it.translation == "才能出门" }) { externalLines }
+
+    // 5. Resolver applies local TTML fallback when JMX is absent/following_host and yields to JMX ready/empty.
+    val server = MBeanServerFactory.newMBeanServer()
+    val name = ObjectName("dev.gaboron.spw:type=Lyrics,version=1")
+    val fake = FakeCurrentLyrics()
+    server.registerMBean(StandardMBean(fake, FakeCurrentLyricsMBean::class.java), name)
+    val client = CurrentLyricsClient(server, name)
+    val track = AuthoritativeTrackIdentity.host("t-bg", "C:\\Music\\1% Battery Girl.flac", "1% Battery Girl", "ChiliChill", 206_729L)
+    val timeline = PlaybackTimeline { 0L }
+    timeline.stateChanged(PlaybackStatus.READY)
+    timeline.trackChanged(Track(track.title, track.artist, track.path), track.trackId)
+    val localReads = AtomicInteger(0)
+    val resolver = CurrentLyricsResolver({ timeline.lyricsTarget() }, client, localTtml = {
+        localReads.incrementAndGet()
+        listOf(ttmlWithBg)
+    })
+    try {
+        // JMX has no snapshot (e.g. SPW skipped onBeforeLoadLyrics); host delivers main-only lines.
+        timeline.lyricsChanged(hostOnlyMain)
+        resolver.refresh()
+        check(timeline.snapshot().lyrics.size == 4 && localReads.get() == 1)
+        // Subsequent polls reuse the cached local TTML without re-reading disk.
+        resolver.refresh()
+        check(localReads.get() == 1)
+        // JMX following_host also keeps local TTML background lines.
+        fake.snapshot.set(encodeSnapshot("session-1", 1L, 1L, "k-bg", track, "following_host", false, 0L, emptyList()))
+        resolver.refresh()
+        check(timeline.snapshot().lyrics.size == 4)
+        // Once JMX publishes ready, JMX takes precedence immediately.
+        fake.snapshot.set(encodeSnapshot("session-1", 2L, 1L, "k-bg", track, "ready", false, 0L,
+            listOf(AuthoritativeLyricLine(1000, 2000, "from-jmx", "", ""))))
+        resolver.refresh()
+        check(timeline.snapshot().lyrics.map { it.text } == listOf("from-jmx"))
+        // JMX empty also suppresses local fallback.
+        fake.snapshot.set(encodeSnapshot("session-1", 3L, 1L, "k-bg", track, "empty", false, 0L, emptyList()))
+        resolver.refresh()
+        check(timeline.snapshot().lyrics.isEmpty())
+    } finally {
+        resolver.close()
+    }
 }
 
 private fun checkTtmlLanguages() {

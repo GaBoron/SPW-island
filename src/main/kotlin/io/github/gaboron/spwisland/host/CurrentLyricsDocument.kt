@@ -5,15 +5,55 @@ import io.github.gaboron.spwisland.core.*
 
 /** Assemble rows from a single revision, before applying its combined playback delay. */
 internal object CurrentLyricsDocument {
+    private const val HOST_MATCH_TOLERANCE_MS = 100L
+
     fun external(lyrics: ExternalLyrics, duration: Long): List<LyricLine> {
         val spl = ExternalSplReader.read(lyrics.spl, duration).map { it.toLine() }
         val tracks = if (lyrics.format == "ttml") TtmlTimingReader.read(lyrics.content) else emptyList()
+        if (spl.isEmpty() && tracks.isNotEmpty()) {
+            return tracks.map { it.line.copy(words = align(it.line.text, it.line.words)).shifted(lyrics.offsetMs) }
+        }
         val translations = tracks.filter { it.hasTranslations }.associateBy { it.line.startMs to key(it.line.text) }
-        return spl.map { line ->
+        val splKeys = spl.mapTo(HashSet(spl.size)) { it.startMs to key(it.text) }
+        val merged = spl.map { line ->
             val match = translations[line.startMs to key(line.text)]
             val selected = if (match == null) line else line.copy(translation = match.line.translation)
             selected.shifted(lyrics.offsetMs)
         }
+        val missingBackgrounds = tracks.asSequence()
+            .filter { it.background }
+            .filter { row ->
+                val textKey = key(row.line.text)
+                (row.line.startMs to textKey) !in splKeys && ((row.line.startMs + 1L) to textKey) !in splKeys
+            }
+            .map { it.line.copy(words = align(it.line.text, it.line.words)).shifted(lyrics.offsetMs) }
+            .toList()
+        return if (missingBackgrounds.isEmpty()) merged
+        else (merged + missingBackgrounds).sortedWith(compareBy<LyricLine> { it.startMs }.thenBy { it.endMs })
+    }
+
+    /** Upgrade host-delivered lyrics with local TTML when the host stripped TTML background vocals. */
+    fun fromLocalTtml(hostLines: List<LyricLine>, xml: String): LyricsDocument? {
+        if (hostLines.isEmpty() || xml.isBlank()) return null
+        val rows = TtmlTimingReader.read(xml)
+        if (rows.none { it.background }) return null
+        if (!matchesHostLyrics(hostLines, rows)) return null
+        val lines = rows.map { it.line.copy(words = align(it.line.text, it.line.words)) }
+        return LyricsDocument.EMPTY.withUpdates(lines)
+    }
+
+    private fun matchesHostLyrics(hostLines: List<LyricLine>, ttml: List<TtmlTimingReader.Row>): Boolean {
+        val primary = ttml.filter { !it.background }
+        if (primary.isEmpty()) return false
+        val byText = primary.groupBy { key(it.line.text).lowercase() }
+        var matched = 0
+        for (host in hostLines) {
+            val candidates = byText[key(host.text).lowercase()] ?: continue
+            if (candidates.any { kotlin.math.abs(it.line.startMs - host.startMs) <= HOST_MATCH_TOLERANCE_MS }) {
+                matched++
+            }
+        }
+        return matched > 0 && matched * 5 >= hostLines.size * 3
     }
 
     fun read(snapshot: AuthoritativeLyricsSnapshot, durationMs: Long): LyricsDocument? {

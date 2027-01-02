@@ -15,7 +15,7 @@ import org.xml.sax.helpers.DefaultHandler
 
 /** Read absolute vocal spans only. Published SPL covers unsupported TTML timing modes. */
 internal object TtmlTimingReader {
-    data class Row(val line: LyricLine, val hasTranslations: Boolean)
+    data class Row(val line: LyricLine, val hasTranslations: Boolean, val background: Boolean = false)
 
     private val documentFactory: DocumentBuilderFactory by lazy {
         DocumentBuilderFactory.newDefaultInstance().apply {
@@ -61,7 +61,7 @@ internal object TtmlTimingReader {
                 for (i in 0 until paragraphCount) {
                     val role = roles[i]
                     if (role !in translationRoles && role !in romanRoles)
-                        collect(paragraphs.item(i) as Element, this, linked, byTime)
+                        collect(paragraphs.item(i) as Element, this, linked, byTime, background = role in backgroundRoles)
                 }
             }
         } catch (_: Exception) {
@@ -71,6 +71,7 @@ internal object TtmlTimingReader {
 
     private val translationRoles = setOf("x-translation", "translation")
     private val romanRoles = setOf("x-roman", "x-romanization", "x-transliteration", "romanization", "transliteration")
+    private val backgroundRoles = setOf("x-bg", "background")
 
     private fun Element.role() = getAttributeNS("http://www.w3.org/ns/ttml#metadata", "role")
         .ifBlank { getAttribute("role") }.lowercase()
@@ -100,11 +101,21 @@ internal object TtmlTimingReader {
         }
     }
 
-    private fun collect(row: Element, output: MutableList<Row>, linked: Map<String, Translation>,
-                        byTime: Map<Long, Translation>) {
+    private fun collect(
+        row: Element,
+        output: MutableList<Row>,
+        linked: Map<String, Translation>,
+        byTime: Map<Long, Translation>,
+        background: Boolean = false,
+        inheritedStart: Long? = null,
+        inheritedEnd: Long? = null,
+    ) {
         val text = StringBuilder()
         val words = mutableListOf<Word>()
         var inline: Translation? = null
+        val rowStart = time(row.getAttribute("begin"))
+        val rowEnd = endTime(row, rowStart)
+        val pendingBackgrounds = mutableListOf<Element>()
         fun visit(node: Node) {
             var child = node.firstChild
             while (child != null) {
@@ -118,10 +129,10 @@ internal object TtmlTimingReader {
                 when (span.role()) {
                     in translationRoles -> (inline ?: Translation().also { inline = it }).add(span)
                     in romanRoles -> continue
-                    "x-bg", "background" -> collect(span, output, linked, emptyMap())
+                    in backgroundRoles -> pendingBackgrounds += span
                     else -> {
                         val start = time(span.getAttribute("begin"))
-                        val end = time(span.getAttribute("end"))
+                        val end = endTime(span, start)
                         val before = text.length
                         val count = words.size
                         visit(span)
@@ -132,16 +143,28 @@ internal object TtmlTimingReader {
             }
         }
         visit(row)
-        val start = time(row.getAttribute("begin")) ?: words.firstOrNull()?.startMs ?: return
-        val end = time(row.getAttribute("end")) ?: words.lastOrNull()?.endMs ?: return
-        if (end < start || text.isBlank()) return
-        val key = row.getAttributeNS("http://music.apple.com/lyric-ttml-internal", "key")
-            .ifBlank { row.getAttributeNS("http://lrc.red/lyric-ttml-internal", "key") }
-        var translation = inline
-        linked[key]?.let { if (translation == null || it.priority > translation.priority) translation = it }
-        byTime[start]?.let { if (translation == null || it.priority > translation.priority) translation = it }
-        output += Row(LyricLine(start, end, text.toString().trim(), translation?.text, words), translation != null)
+        val start = rowStart ?: words.firstOrNull()?.startMs ?: inheritedStart
+        val end = rowEnd ?: words.lastOrNull()?.endMs ?: inheritedEnd
+        if (start != null && end != null && end >= start && text.isNotBlank()) {
+            val key = row.getAttributeNS("http://music.apple.com/lyric-ttml-internal", "key")
+                .ifBlank { row.getAttributeNS("http://lrc.red/lyric-ttml-internal", "key") }
+            var translation = inline
+            linked[key]?.let { if (translation == null || it.priority > translation.priority) translation = it }
+            byTime[start]?.let { if (translation == null || it.priority > translation.priority) translation = it }
+            output += Row(
+                LyricLine(start, end, text.toString().trim(), translation?.text, words),
+                translation != null,
+                background = background,
+            )
+        }
+        for (bg in pendingBackgrounds) {
+            collect(bg, output, linked, emptyMap(), background = true, inheritedStart = start, inheritedEnd = end)
+        }
     }
+
+    private fun endTime(element: Element, start: Long?): Long? =
+        time(element.getAttribute("end"))
+            ?: time(element.getAttribute("dur"))?.let { duration -> start?.plus(duration) }
 
     private fun time(value: String): Long? {
         if (value.isEmpty()) return null
