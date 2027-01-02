@@ -84,8 +84,8 @@ internal class IslandGpuBackground(private val resources: IslandGpuResources,
         if (showProgress && !materialDrawn && frame.progressMode == BackgroundProgressMode.FILL) canvas.scoped {
             canvas.clipRect(Rect.makeXYWH(left.toFloat(), (frame.controlIsland?.main?.y ?: 0).toFloat(),
                 (main.width * progress).toFloat(), main.height.toFloat()), ClipMode.INTERSECT, true)
-            val color = palette.progressFill(alpha, frame.progressOpacity, background)
-            canvas.drawPath(path, resources.fill(color.rgb, blend = BlendMode.SRC))
+            val rgb = palette.progressFillRgb(alpha, frame.progressOpacity, background)
+            canvas.drawPath(path, resources.fill(rgb, blend = BlendMode.SRC))
         }
         // SRC fill replaces the base tint. Draw the rim above it, but below the progress line.
         if (frame.nativeBlur) resources.blurBorder(canvas, path)

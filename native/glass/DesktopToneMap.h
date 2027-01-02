@@ -67,6 +67,8 @@ class DesktopToneMap {
         crop = nullptr;
         cpuTarget = nullptr;
         cpuOutput = nullptr;
+        width = 0;
+        height = 0;
         winrt::check_hresult(device->CreateTexture2D(&desc, nullptr, crop.put()));
         winrt::check_hresult(device->CreateShaderResourceView(crop.get(), nullptr, input.put()));
         if (cpu) {

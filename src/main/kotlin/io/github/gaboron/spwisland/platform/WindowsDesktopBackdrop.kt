@@ -14,7 +14,7 @@ import io.github.gaboron.spwisland.core.GlassStatus
 import org.jetbrains.skia.Data
 import org.jetbrains.skia.Image
 import java.awt.Window
-import java.util.concurrent.CompletableFuture
+import java.awt.geom.AffineTransform
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.SwingUtilities
 
@@ -95,10 +95,10 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
         private set
 
     fun request(owner: Window, input: Window?, x: Int, y: Int, width: Int, height: Int,
-                allowHidden: Boolean = false): Boolean {
+                allowHidden: Boolean = false, transform: AffineTransform? = null): Boolean {
         if (unavailable || !owner.isDisplayable || !allowHidden && !owner.isVisible) return false
         try {
-            val native = api ?: load().also { api = it }
+            val native = api ?: sharedApi.also { api = it }
             val current = capture ?: run {
                 val adapter = gpu?.adapter
                 if (gpu != null && adapter == null && gpu.failure == null) {
@@ -117,7 +117,7 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
             val ownerId = Native.getWindowID(owner)
             val inputId = if (input?.isDisplayable == true) Native.getWindowID(input) else 0L
             val display = owner.graphicsConfiguration
-            if (!requests.update(ownerId, inputId, display, display.defaultTransform,
+            if (!requests.update(ownerId, inputId, display, transform ?: display.defaultTransform,
                     owner.x, owner.y, x, y, width, height)) return false
             native.GlassRequest(current, Pointer(ownerId), if (inputId == 0L) null else Pointer(inputId),
                 x, y, width, height)
@@ -171,8 +171,7 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
             if (result < 0) {
                 val message = ByteArray(1024)
                 native.GlassError(current, message, message.size)
-                error(message.takeWhile { it != 0.toByte() }.toByteArray().toString(Charsets.UTF_8)
-                    .ifBlank { "桌面捕获已中断" })
+                error(decodeUtf8(message).ifBlank { "桌面捕获已中断" })
             }
             // Session changed or CPU crop grew during both attempts. Never paint stale pixels.
             if (result == 3 || result == 2) {
@@ -188,14 +187,20 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
                 if (gpu != null && it.texture == null && !nativeGpuReasonRead) {
                     val reason = ByteArray(1024)
                     native.GlassGpuError(current, reason, reason.size)
-                    val message = reason.takeWhile { byte -> byte != 0.toByte() }.toByteArray().toString(Charsets.UTF_8)
+                    val message = decodeUtf8(reason)
                     if (gpuFallback == null) gpuFallback = message.ifBlank { "未取得 GPU 共享通路，原生端未报告原因" }
                     nativeGpuReasonRead = true
                     IslandLog.warn("capture", "transport.cpu_fallback", mapOf("reason" to gpuFallback))
                 }
                 val transport = if (it.texture != null) "GPU 共享纹理" else "CPU 中转"
-                status = GlassStatus(transport, gpuFallback.orEmpty(), gpuFallback != null || it.hdrWhiteNits == 0,
-                    updateRate, (metadata[7] + 500) / 1000, it.hdrWhiteNits)
+                val detail = gpuFallback.orEmpty()
+                val warning = gpuFallback != null || it.hdrWhiteNits == 0
+                val nativeTimeMs = (metadata[7] + 500) / 1000
+                if (status.summary != transport || status.detail != detail || status.warning != warning ||
+                    status.framesPerSecond != updateRate || status.nativeTimeMs != nativeTimeMs ||
+                    status.hdrWhiteNits != it.hdrWhiteNits) {
+                    status = GlassStatus(transport, detail, warning, updateRate, nativeTimeMs, it.hdrWhiteNits)
+                }
                 // Anchor the native QPC delta to the matching call before GPU import.
                 val sourceNs = if (it.serial != previousSerial && metadata[14] in 1..metadata[16])
                     sampledNs - (metadata[16] - metadata[14]) * 100 else null
@@ -205,8 +210,10 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
             IslandLog.failure("WindowsDesktopBackdrop", "caught.error", error)
             fail(error); null }
         finally {
-            readLatency.record(System.nanoTime() - started, 0, PerformanceProfile.STANDARD)
-            if (image != null && image?.serial != previousSerial) recordHandoff()
+            if (!unavailable) {
+                readLatency.record(System.nanoTime() - started, 0, PerformanceProfile.STANDARD)
+                if (image != null && image?.serial != previousSerial) recordHandoff()
+            }
         }
     }
 
@@ -247,6 +254,7 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
     private fun listen(native: Api, current: Pointer) {
         listener = Thread({
             try {
+                val diagnosticBuffer = ByteArray(2048)
                 var diagnosticsDue = System.nanoTime()
                 while (capture === current) {
                     val result = native.GlassWait(current, 250)
@@ -261,7 +269,7 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
                     }
                     val now = System.nanoTime()
                     if (result < 0 || now >= diagnosticsDue) {
-                        drainDiagnostics(native, current)
+                        drainDiagnostics(native, current, diagnosticBuffer)
                         diagnosticsDue = now + PerformanceProfile.STANDARD.diagnosticSampleIntervalNs
                     }
                     if (result < 0) break
@@ -280,12 +288,10 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
         report(IllegalStateException("液态玻璃：${status.summary}，${status.detail}", error))
     }
 
-    private fun drainDiagnostics(native: Api, current: Pointer) {
-        val buffer = ByteArray(2048)
+    private fun drainDiagnostics(native: Api, current: Pointer, buffer: ByteArray = ByteArray(2048)) {
         repeat(65) {
             if (native.GlassDiagnostic(current, buffer, buffer.size) == 0) return
-            IslandLog.warn("capture.native", "native.exception", mapOf("message" to
-                buffer.takeWhile { it != 0.toByte() }.toByteArray().toString(Charsets.UTF_8)))
+            IslandLog.warn("capture.native", "native.exception", mapOf("message" to decodeUtf8(buffer)))
         }
     }
 
@@ -300,9 +306,10 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
         dispose(image); image = null
         if (previous != null && native != null) {
             native.GlassStop(previous)
-            // WinRT session shutdown and a pending system access request must never block the EDT.
+            // WinRT session shutdown and a pending system access request must never block the EDT
+            // or the host JVM's shared ForkJoinPool.
             val release = IslandLog.operation("capture", "release")
-            CompletableFuture.runAsync {
+            Thread({
                 release.runningHere()
                 IslandLog.attempt("capture", "release.failed") {
                     previousListener?.join()
@@ -310,12 +317,24 @@ internal class WindowsDesktopBackdrop(private val report: (Throwable) -> Unit,
                     drainDiagnostics(native, previous)
                     native.GlassDestroy(previous)
                 }.fold({ release.close() }, { release.failed(it) })
+            }, "SPW Island backdrop release").apply {
+                isDaemon = true
+                uncaughtExceptionHandler = IslandLog.uncaught("WindowsDesktopBackdrop")
+                start()
             }
         }
     }
 
-    private fun load(): Api {
-        val library = WindowsNativeResources.extract("/native/spw-island-glass.dll")
-        return Native.load(library.toString(), Api::class.java)
+    private companion object {
+        val sharedApi: Api by lazy {
+            val library = WindowsNativeResources.extract("/native/spw-island-glass.dll")
+            Native.load(library.toString(), Api::class.java)
+        }
+
+        fun decodeUtf8(buffer: ByteArray): String {
+            var length = 0
+            while (length < buffer.size && buffer[length] != 0.toByte()) length++
+            return if (length == 0) "" else String(buffer, 0, length, Charsets.UTF_8)
+        }
     }
 }

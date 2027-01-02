@@ -249,10 +249,7 @@ internal class AboutDialog(private val owner: Window, private val report: (Throw
         dialog.pack()
         val configuration = owner.graphicsConfiguration
             ?: GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration
-        val bounds = configuration.bounds
-        val insets = Toolkit.getDefaultToolkit().getScreenInsets(configuration)
-        val work = Rectangle(bounds.x + insets.left, bounds.y + insets.top,
-            bounds.width - insets.left - insets.right, bounds.height - insets.top - insets.bottom)
+        val work = IslandPlacement.workArea(configuration)
         val width = dialog.width.coerceAtMost((work.width - 32).coerceAtLeast(1))
         val height = dialog.height.coerceAtMost((work.height - 32).coerceAtLeast(1))
         dialog.setSize(width, height)

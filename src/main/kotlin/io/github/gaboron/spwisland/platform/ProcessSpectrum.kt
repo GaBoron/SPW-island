@@ -20,7 +20,7 @@ internal class ProcessSpectrum(private val notifyFallback: (String) -> Unit = {}
     @Volatile private var fallbackNotified = false
     @Volatile override var status = "实时频谱未启用"
         private set
-    private var generation = 0L
+    @Volatile private var generation = 0L
     private val worker = DiagnosticExecutors.pool(1, 1, 0, TimeUnit.MILLISECONDS,
         ArrayBlockingQueue(1), IslandLog.threads("SPW Island audio"), ThreadPoolExecutor.AbortPolicy())
 
@@ -41,7 +41,7 @@ internal class ProcessSpectrum(private val notifyFallback: (String) -> Unit = {}
         }
     }
 
-    @Synchronized private fun active(token: Long) = enabled && !closed && generation == token
+    private fun active(token: Long) = enabled && !closed && generation == token
 
     private external fun create(): Long
     private external fun start(handle: Long): Boolean
@@ -74,10 +74,11 @@ internal class ProcessSpectrum(private val notifyFallback: (String) -> Unit = {}
                     receivedAt = System.nanoTime()
                 }
             }
-        } catch (error: IllegalStateException) {
+        } catch (error: Throwable) {
+            if (error is VirtualMachineError) throw error
             if (active(token)) {
                 IslandLog.failure("spectrum", "capture.failed", error)
-                fallback(token, "实时频谱不可用：${error.message}",
+                fallback(token, "实时频谱不可用：${error.message ?: error.javaClass.simpleName}",
                     "实时频谱不可用。请检查 Windows 版本和共享音频输出。")
             }
         } finally {

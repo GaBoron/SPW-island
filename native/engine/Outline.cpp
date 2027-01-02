@@ -54,11 +54,25 @@ Point tangent(Point from, Point to) {
 // quadrant while tangents are computed in the final, unscaled coordinates.
 struct Corners {
     std::array<Point, steps + 1> unit;
-    explicit Corners(double power) {
-        for (int i = 0; i <= steps; ++i) {
-            const double a = std::numbers::pi / 2. * i / steps;
-            unit[i] = {std::pow(std::cos(a), power), std::pow(std::sin(a), power)};
+
+    static const Corners& forPower(double power) {
+        static const auto trig = [] {
+            std::array<Point, steps + 1> table;
+            for (int i = 0; i <= steps; ++i) {
+                const double a = std::numbers::pi / 2. * i / steps;
+                table[i] = {std::cos(a), std::sin(a)};
+            }
+            return table;
+        }();
+        thread_local double cachedPower = -1.;
+        thread_local Corners cached{};
+        if (cachedPower != power) {
+            for (int i = 0; i <= steps; ++i) {
+                cached.unit[i] = {std::pow(trig[i].x, power), std::pow(trig[i].y, power)};
+            }
+            cachedPower = power;
         }
+        return cached;
     }
 
     void append(Outline& path, Point center, Point cosine, Point sine) const {
@@ -96,7 +110,7 @@ void capsule(Outline& path, double w, double h, double rounding, double radius) 
         path.line(r, 0);
         path.curve({k, 0}, {0, k}, {0, r});
     } else {
-        const Corners corners(2 / exponent(rounding));
+        const auto& corners = Corners::forPower(2 / exponent(rounding));
         path.move(r, 0); path.line(w - r, 0);
         corners.append(path, {w - r, r}, {0, -r}, {r, 0});
         path.line(w, h - r);
@@ -156,7 +170,7 @@ Java_io_github_gaboron_spwisland_ui_IslandOutline_notch(
         path.line(left + rx, height);
         path.curve({left + rx - rx * circle, height}, {left, height - ry + ry * circle}, {left, height - ry});
     } else {
-        const Corners corners(2 / power);
+        const auto& corners = Corners::forPower(2 / power);
         corners.append(path, {right - rx, height - ry}, {rx, 0}, {0, ry});
         path.line(left + rx, height);
         corners.append(path, {left + rx, height - ry}, {0, ry}, {-rx, 0});

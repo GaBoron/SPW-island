@@ -4,8 +4,6 @@ package io.github.gaboron.spwisland.diagnostics
 /** stderr is drained independently of protocol stdout, including JNI and native failures. */
 internal object DiagnosticProcesses {
     fun start(builder: ProcessBuilder, module: String): Process {
-        builder.environment()["SPW_ISLAND_LOG_SESSION"] = IslandLog.session
-        builder.environment()["SPW_ISLAND_LOG_DIRECTORY"] = IslandLog.directory.toString()
         val process = try { builder.redirectErrorStream(false).redirectError(ProcessBuilder.Redirect.PIPE).start() }
         catch (error: Throwable) { IslandLog.failure(module, "process.start_failed", error); throw error }
         IslandLog.event(module, "process.started", mapOf("childPid" to process.pid()))

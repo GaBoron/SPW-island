@@ -11,7 +11,8 @@ internal class IslandGlassHighlight : AutoCloseable {
     private var effect: RuntimeEffect? = null
     private var builder: RuntimeShaderBuilder? = null
     private var shader: Shader? = null
-    private var key: Any? = null
+    private var contourGeneration = -1L
+    private var cachedScale = Float.NaN
     private var cached: Image? = null
     private var cachedContext: DirectContext? = null
     private var cachedX = 0f
@@ -27,9 +28,9 @@ internal class IslandGlassHighlight : AutoCloseable {
 
     fun draw(canvas: Canvas, path: Path, contour: IslandGlassContour, scale: Float, context: DirectContext?) {
         val bounds = path.bounds
-        val nextKey = contour.generation to scale
-        if (key == nextKey && context != null && drawCached(canvas, path, contour, context)) return
-        if (key != nextKey) {
+        val sameKey = contourGeneration == contour.generation && cachedScale == scale
+        if (sameKey && context != null && drawCached(canvas, path, bounds, contour, context)) return
+        if (!sameKey) {
             releaseImage()
             val program = builder ?: run {
                 val compiled = RuntimeEffect.makeForShader(IslandGlassShaders.HIGHLIGHT)
@@ -47,7 +48,8 @@ internal class IslandGlassHighlight : AutoCloseable {
             shader?.close(); shader = next
             // The reference rounds a half-dp width up to whole physical pixels.
             stroke.strokeWidth = ceil(min(.5f * scale, min(bounds.width, bounds.height) * scale / 2f)) * 2f / scale
-            key = nextKey
+            contourGeneration = contour.generation
+            cachedScale = scale
         }
         val save = canvas.saveLayer(Rect.makeLTRB(bounds.left - 1f, bounds.top - 1f,
             bounds.right + 1f, bounds.bottom + 1f), composite)
@@ -59,11 +61,11 @@ internal class IslandGlassHighlight : AutoCloseable {
 
     // The highlight depends only on geometry. A moving contour uses the original
     // layer; only a repeated contour pays for a retained GPU image.
-    private fun drawCached(canvas: Canvas, path: Path, contour: IslandGlassContour, context: DirectContext): Boolean {
+    private fun drawCached(canvas: Canvas, path: Path, bounds: Rect, contour: IslandGlassContour,
+                           context: DirectContext): Boolean {
         val m = canvas.localToDeviceAsMatrix33.mat
         if (m[0] != contour.scaleX || m[4] != contour.scaleY || m[1] != 0f || m[3] != 0f ||
             m[6] != 0f || m[7] != 0f || m[8] != 1f) return false
-        val bounds = path.bounds
         val left = floor((bounds.left - 1f) * m[0] + m[2])
         val top = floor((bounds.top - 1f) * m[4] + m[5])
         // Preserve fractional placement at non-integer DPI without resampling the image.
@@ -106,6 +108,8 @@ internal class IslandGlassHighlight : AutoCloseable {
         stroke.close(); composite.close(); blur.close()
         shader?.close(); shader = null
         builder?.close(); builder = null
-        effect?.close(); effect = null; key = null
+        effect?.close(); effect = null
+        contourGeneration = -1L
+        cachedScale = Float.NaN
     }
 }

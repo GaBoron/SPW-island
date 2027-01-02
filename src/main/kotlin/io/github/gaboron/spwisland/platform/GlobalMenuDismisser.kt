@@ -19,13 +19,14 @@ import java.awt.Window
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import javax.swing.SwingUtilities
 
 /** Watches presses while a popup is preparing or visible, without consuming the original click. */
 internal class GlobalMenuDismisser(private val onOutsidePress: () -> Unit) : AutoCloseable {
     private class HookSession {
         lateinit var callback: LowLevelMouseProc
-        @Volatile var hook: HHOOK? = null
+        val hook = AtomicReference<HHOOK?>()
         @Volatile var threadId = 0
     }
 
@@ -44,17 +45,20 @@ internal class GlobalMenuDismisser(private val onOutsidePress: () -> Unit) : Aut
         val session = HookSession()
         session.callback = object : LowLevelMouseProc {
             override fun callback(nCode: Int, wParam: WPARAM, info: MSLLHOOKSTRUCT): LRESULT {
-                IslandLog.guard("GlobalMenuDismisser", "callback.callback_failed") {
-                    if (nCode >= 0 && activeSession === session && wParam.toInt() in PRESS_MESSAGES &&
-                        (!window.isVisible || info.pt.x < rect.left || info.pt.x >= rect.right ||
-                            info.pt.y < rect.top || info.pt.y >= rect.bottom)
-                    ) {
-                        SwingUtilities.invokeLater {
-                            IslandLog.guard("GlobalMenuDismisser", "invokeLater.callback_failed") { if (activeSession === session) onOutsidePress() }
+                IslandLog.attempt("GlobalMenuDismisser", "callback.callback_failed") {
+                    if (nCode >= 0 && activeSession === session) {
+                        val message = wParam.toInt()
+                        if ((message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN || message == WM_MBUTTONDOWN) &&
+                            (!window.isVisible || info.pt.x < rect.left || info.pt.x >= rect.right ||
+                                info.pt.y < rect.top || info.pt.y >= rect.bottom)
+                        ) {
+                            SwingUtilities.invokeLater {
+                                IslandLog.guard("GlobalMenuDismisser", "invokeLater.callback_failed") { if (activeSession === session) onOutsidePress() }
+                            }
                         }
                     }
-                    return user32.CallNextHookEx(null, nCode, wParam, LPARAM(Pointer.nativeValue(info.pointer)))
                 }
+                return user32.CallNextHookEx(null, nCode, wParam, LPARAM(Pointer.nativeValue(info.pointer)))
             }
         }
         activeSession = session
@@ -72,10 +76,9 @@ internal class GlobalMenuDismisser(private val onOutsidePress: () -> Unit) : Aut
                 ready.countDown()
                 return@Thread
             }
-            session.hook = hook
+            session.hook.set(hook)
             if (activeSession !== session) {
-                user32.UnhookWindowsHookEx(hook)
-                session.hook = null
+                session.hook.getAndSet(null)?.let(user32::UnhookWindowsHookEx)
                 installed.set(0)
                 ready.countDown()
                 return@Thread
@@ -90,8 +93,7 @@ internal class GlobalMenuDismisser(private val onOutsidePress: () -> Unit) : Aut
                     user32.DispatchMessage(message)
                 }
             } finally {
-                session.hook?.let(user32::UnhookWindowsHookEx)
-                session.hook = null
+                session.hook.getAndSet(null)?.let(user32::UnhookWindowsHookEx)
             }
         }, "spw-menu-hook-pump").apply { isDaemon = true; uncaughtExceptionHandler = IslandLog.uncaught("GlobalMenuDismisser") }.start()
 
@@ -111,8 +113,7 @@ internal class GlobalMenuDismisser(private val onOutsidePress: () -> Unit) : Aut
     fun disarm() {
         val session = activeSession ?: return
         activeSession = null
-        session.hook?.let(user32::UnhookWindowsHookEx)
-        session.hook = null
+        session.hook.getAndSet(null)?.let(user32::UnhookWindowsHookEx)
         if (session.threadId != 0) user32.PostThreadMessage(session.threadId, WM_QUIT, WPARAM(0), LPARAM(0))
     }
 
@@ -125,6 +126,5 @@ internal class GlobalMenuDismisser(private val onOutsidePress: () -> Unit) : Aut
         const val WM_MBUTTONDOWN = 0x0207
         const val WM_QUIT = 0x0012
         const val PM_NOREMOVE = 0
-        val PRESS_MESSAGES = setOf(WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN)
     }
 }

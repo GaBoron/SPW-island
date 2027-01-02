@@ -84,15 +84,16 @@ internal class QueueContent(width: Int, rows: Int, queue: PlaybackQueue?, first:
 
         fun fit(text: String, font: Font, width: Float): ShapedText {
             val sample = text.take(128)
-            val full = LyricTypography.shape(sample, font)
-            if (full.width <= width && sample == text) return full
+            val full = LyricTypography.shape(sample, font, cache = false)
+            if (full.width <= width && sample == text) return LyricTypography.shape(sample, font)
             val ellipsis = LyricTypography.shape("…", font)
             val breaks = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(sample) }
             val cut = full.layout.hitTestChar((width - ellipsis.width).coerceAtLeast(0f), 0f).insertionIndex
             var end = if (breaks.isBoundary(cut)) cut else breaks.preceding(cut)
             while (end > 0) {
-                val short = LyricTypography.shape(sample.substring(0, end) + "…", font)
-                if (short.width <= width) return short
+                val candidate = sample.substring(0, end) + "…"
+                val short = LyricTypography.shape(candidate, font, cache = false)
+                if (short.width <= width) return LyricTypography.shape(candidate, font)
                 end = breaks.preceding(end)
             }
             return ellipsis

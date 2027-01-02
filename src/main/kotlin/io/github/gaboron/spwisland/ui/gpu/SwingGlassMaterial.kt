@@ -47,15 +47,23 @@ internal class SwingGlassMaterial(private val owner: Window, private val surface
     private var optics: SwingGlassOptics? = null
     private var resources: IslandGpuResources? = null
     private var request: Request? = null
-    private var geometry: Triple<Int, Int, Double>? = null
+    private var shapeWidth = -1
+    private var shapeHeight = -1
+    private var shapeArc = Double.NaN
     private var shape: RoundRectangle2D? = null
+    private var inputWidth = -1
+    private var inputHeight = -1
+    private var inputArc = Double.NaN
+    private var inputConfig: java.awt.GraphicsConfiguration? = null
+    private var inputShapeKey = Any()
+    private val pointScratch = Point()
     private var drawing = false
     private var firstGlass = false
     private var failed = false
     private var failureQueued = false
     private var closed = false
     val ready: Boolean get() = firstGlass || failed
-    val active: Boolean get() = layer != null && !failed && !closed
+    val active: Boolean get() = layer != null && !failed && !failureQueued && !closed
 
     fun prepare(next: Request) {
         if (closed || failed) return
@@ -101,7 +109,8 @@ internal class SwingGlassMaterial(private val owner: Window, private val surface
         val current = layer ?: return
         val next = request ?: return
         val parent = current.parent ?: return
-        val p = SwingUtilities.convertPoint(surface, Point(), parent)
+        pointScratch.setLocation(0, 0)
+        val p = SwingUtilities.convertPoint(surface, pointScratch, parent)
         if (current.x != p.x || current.y != p.y || current.width != next.width || current.height != next.height)
             current.setBounds(p.x, p.y, next.width, next.height)
     }
@@ -118,13 +127,18 @@ internal class SwingGlassMaterial(private val owner: Window, private val surface
         val next = request ?: return
         try {
             resize()
-            inputPeer?.update(listOf(next.width, next.height, next.arc, owner.graphicsConfiguration), false) {
+            val config = owner.graphicsConfiguration
+            if (inputWidth != next.width || inputHeight != next.height || inputArc != next.arc || inputConfig != config) {
+                inputWidth = next.width; inputHeight = next.height; inputArc = next.arc; inputConfig = config
+                inputShapeKey = Any()
+            }
+            inputPeer?.update(inputShapeKey, false) {
                 RoundRectangle2D.Double(0.0, 0.0, next.width.toDouble(), next.height.toDouble(), next.arc, next.arc)
             }
-            val p = SwingUtilities.convertPoint(surface, Point(), owner)
-            val nextGeometry = Triple(next.width, next.height, next.arc)
-            if (geometry != nextGeometry) {
-                geometry = nextGeometry
+            pointScratch.setLocation(0, 0)
+            val p = SwingUtilities.convertPoint(surface, pointScratch, owner)
+            if (shapeWidth != next.width || shapeHeight != next.height || shapeArc != next.arc) {
+                shapeWidth = next.width; shapeHeight = next.height; shapeArc = next.arc
                 shape = RoundRectangle2D.Double(.5, .5, next.width - 1.0, next.height - 1.0, next.arc, next.arc)
             }
             if (next.style == IslandBackgroundStyle.GAUSSIAN_BLUR) {
@@ -156,7 +170,8 @@ internal class SwingGlassMaterial(private val owner: Window, private val surface
         val foreground = checkNotNull(content)
         foreground.update(next.width, next.height, next.scaleX, next.scaleY)
         val path = cache.path(shape ?: return)
-        val p = SwingUtilities.convertPoint(surface, Point(), owner)
+        pointScratch.setLocation(0, 0)
+        val p = SwingUtilities.convertPoint(surface, pointScratch, owner)
         val sample = backdrop?.sample(p.x, p.y, next.scaleX, next.scaleY)
         canvas.clear(0)
         var glass = false
@@ -168,7 +183,7 @@ internal class SwingGlassMaterial(private val owner: Window, private val surface
                 glass = true
             } else {
                 val lens = optics ?: SwingGlassOptics().also { optics = it }
-                glass = lens.draw(canvas, path, sample, next.arc, next.tint)
+                glass = lens.draw(canvas, path, sample, next.arc, next.tint, bridge?.context)
                 if (!glass) canvas.drawPath(path, cache.fill(next.tint))
             }
             if (!blur.active) canvas.drawPath(path, cache.stroke(surface.surfaceBorder.rgb, 1f))

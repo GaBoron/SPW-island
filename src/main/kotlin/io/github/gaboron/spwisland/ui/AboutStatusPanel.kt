@@ -13,7 +13,7 @@ internal class AboutStatusPanel(private val textColor: Color, private val muted:
     private var entries: List<IslandStatusEntry> = emptyList()
     private var groups: List<Pair<JLabel, List<StatusRow>>> = emptyList()
 
-    init { isOpaque = false }
+    init { isOpaque = false; isDoubleBuffered = false }
 
     fun update(values: List<IslandStatusEntry>) {
         if (entries == values) return
@@ -25,7 +25,7 @@ internal class AboutStatusPanel(private val textColor: Color, private val muted:
                 val items = values.filter { it.group == group }
                 if (items.isEmpty()) return@mapNotNull null
                 val heading = JLabel(group.title).apply {
-                    font = SystemUiFont.derive(Font.BOLD, 12f); foreground = muted
+                    font = SystemUiFont.derive(Font.BOLD, 12f); foreground = muted; isDoubleBuffered = false
                 }
                 add(heading)
                 heading to items.map { entry -> StatusRow(entry, group == IslandStatusGroup.PLAYBACK &&
@@ -63,11 +63,11 @@ internal class AboutStatusPanel(private val textColor: Color, private val muted:
         var title = value.title
             private set
         private val label = JLabel(value.title).apply {
-            font = SystemUiFont.derive(Font.PLAIN, 12f); foreground = muted
+            font = SystemUiFont.derive(Font.PLAIN, 12f); foreground = muted; isDoubleBuffered = false
         }
         private val summary = WrappingText("", textColor, naturalWidth - 88, if (prominent) 18f else 13f, bold = prominent)
         private val detail = WrappingText("", muted, naturalWidth - 88, 11.5f)
-        init { isOpaque = false; add(label); add(summary); add(detail); update(value) }
+        init { isOpaque = false; isDoubleBuffered = false; add(label); add(summary); add(detail); update(value) }
 
         fun update(value: IslandStatusEntry) {
             title = value.title; label.text = title

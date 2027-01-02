@@ -94,12 +94,17 @@ class PlaybackProgress internal constructor(private val seek: (Long) -> Unit,
         }
         val mix = volume.mix
         val activeColor = foreground ?: Color.WHITE
-        val playbackColor = if (seekAvailable) activeColor else Color.GRAY
-        fun channel(from: Int, to: Int) = (from + (to - from) * mix).roundToInt().coerceIn(0, 255)
-        val color = Color(channel(playbackColor.red, activeColor.red), channel(playbackColor.green, activeColor.green),
-            channel(playbackColor.blue, activeColor.blue))
+        val rgb = if (seekAvailable) {
+            activeColor.rgb or (0xff shl 24)
+        } else {
+            val playbackColor = Color.GRAY
+            fun channel(from: Int, to: Int) = (from + (to - from) * mix).roundToInt().coerceIn(0, 255)
+            (0xff shl 24) or (channel(playbackColor.red, activeColor.red) shl 16) or
+                (channel(playbackColor.green, activeColor.green) shl 8) or
+                channel(playbackColor.blue, activeColor.blue)
+        }
         return Presentation(volume.fraction(if (duration > 0) position.toDouble() / duration else 0.0),
-            positionLabel, durationLabel, if (seekAvailable) 1f else mix.toFloat(), color.rgb, mix.toFloat(), volume.label)
+            positionLabel, durationLabel, if (seekAvailable) 1f else mix.toFloat(), rgb, mix.toFloat(), volume.label)
     }
     private fun fractionAt(x: Int) = ((x - 48).toDouble() / (width - 96).coerceAtLeast(1)).coerceIn(0.0, 1.0)
     private fun positionAt(x: Int): Long = (fractionAt(x) * snapshot.metadata.durationMs).toLong()

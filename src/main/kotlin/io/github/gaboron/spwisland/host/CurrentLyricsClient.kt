@@ -94,15 +94,6 @@ internal class CurrentLyricsClient(
         return result
     }
 
-    private fun CompositeData.text(key: String): String =
-        if (containsKey(key)) get(key) as? String ?: "" else ""
-
-    private fun CompositeData.number(key: String, defaultValue: Long = 0L): Long =
-        if (containsKey(key)) (get(key) as? Number)?.toLong() ?: defaultValue else defaultValue
-
-    private fun CompositeData.flag(key: String): Boolean =
-        containsKey(key) && get(key) == true
-
     companion object {
         val NAME = ObjectName("dev.gaboron.spw:type=Lyrics,version=1")
     }

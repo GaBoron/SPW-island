@@ -43,6 +43,7 @@ internal class HostPlaybackQueue(
         fun snapshot(state: Any, mode: PlaybackMode) = entries.getOrThrow().read(state, mode == PlaybackMode.SHUFFLE)
     }
 
+    private val stateLock = Any()
     private val worker = DiagnosticExecutors.scheduled(IslandLog.threads("SPW Island playback queue")).apply {
         removeOnCancelPolicy = true
     }
@@ -112,7 +113,11 @@ internal class HostPlaybackQueue(
 
     private fun schedule(delay: Long) {
         pending?.cancel(false)
-        if (!closed) pending = worker.schedule(::sample, delay, TimeUnit.MILLISECONDS)
+        if (!closed) try {
+            pending = worker.schedule(::sample, delay, TimeUnit.MILLISECONDS)
+        } catch (error: RejectedExecutionException) {
+            if (!closed) throw error
+        }
     }
 
     private fun sample() {
@@ -121,7 +126,7 @@ internal class HostPlaybackQueue(
         val showQueue = current.enabled && current.controlPlaybackQueue && visible
         if (!showQueue) clearEntries()
         if (!current.enabled) {
-            changed(null)
+            publishMode(null)
             return
         }
         try {
@@ -129,10 +134,10 @@ internal class HostPlaybackQueue(
                 val host = binding.getOrThrow()
                 val state = host.state()
                 val mode = host.read(state)
-                changed(mode)
+                publishMode(mode)
                 if (showQueue) readEntries(host, state, mode)
             } else {
-                changed(null)
+                publishMode(null)
                 if (showQueue) clearEntries("外部音源未提供播放队列")
             }
         } catch (error: Exception) {
@@ -142,13 +147,24 @@ internal class HostPlaybackQueue(
         if (!closed) schedule(current.performance.playbackQueueIntervalMs)
     }
 
+    private fun publishMode(mode: PlaybackMode?) {
+        synchronized(stateLock) {
+            if (!closed) changed(mode)
+        }
+    }
+
     // Share the mode sampler's performance budget. SPW publishes immutable queue states.
     private fun readEntries(host: Binding, state: Any, mode: PlaybackMode) {
         try {
             if (!canRead()) clearEntries("请授予曲库读取权限")
-            else if (state !== lastState) {
-                snapshot = host.snapshot(state, mode)
-                lastState = state
+            else if (synchronized(stateLock) { state !== lastState }) {
+                val next = host.snapshot(state, mode)
+                synchronized(stateLock) {
+                    if (!closed) {
+                        snapshot = next
+                        lastState = state
+                    }
+                }
             }
         } catch (error: Exception) {
             clearEntries("当前 SPW 不支持播放队列")
@@ -160,13 +176,15 @@ internal class HostPlaybackQueue(
     }
 
     private fun clearEntries(message: String? = null) {
-        lastState = null
-        if (message == null) snapshot = null
-        else if (snapshot?.message != message) snapshot = PlaybackQueue(message = message)
+        synchronized(stateLock) {
+            lastState = null
+            if (message == null) snapshot = null
+            else if (snapshot?.message != message) snapshot = PlaybackQueue(message = message)
+        }
     }
 
     private fun failed(error: Exception) {
-        changed(null)
+        publishMode(null)
         if (!failureLogged) {
             failureLogged = true
             IslandLog.failure("host", "playback_mode.unavailable", cause(error))
@@ -177,9 +195,12 @@ internal class HostPlaybackQueue(
         if (error is InvocationTargetException) error.targetException else error
 
     override fun close() {
-        closed = true
+        synchronized(stateLock) {
+            closed = true
+            lastState = null
+            snapshot = null
+            changed(null)
+        }
         worker.shutdownNow()
-        clearEntries()
-        changed(null)
     }
 }

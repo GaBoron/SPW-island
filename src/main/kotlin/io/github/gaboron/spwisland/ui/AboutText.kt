@@ -20,7 +20,7 @@ internal class WrappingText(text: String, color: Color, private val naturalWidth
                             size: Float = 12f, bold: Boolean = false) : JTextArea(text), WidthAware {
     init {
         setUI(BasicTextAreaUI())
-        isOpaque = false; isEditable = false; isFocusable = false
+        isOpaque = false; isDoubleBuffered = false; isEditable = false; isFocusable = false
         cursor = Cursor.getDefaultCursor()
         caret = object : DefaultCaret() {
             override fun setDot(dot: Int, bias: Position.Bias) = super.setDot(0, bias)

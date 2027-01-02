@@ -21,7 +21,7 @@ internal object WorkshopTrackMetadata {
         return if (granted) WorkshopApi.playback.getCurrentMediaItem() else null
     }
 
-    fun read(track: Track, item: PlaybackExtensionPoint.MediaItem? = IslandLog.attempt("WorkshopTrackMetadata", "read.attempt1", ::current).getOrNull()): TrackMetadata {
+    fun read(track: Track, item: PlaybackExtensionPoint.MediaItem?): TrackMetadata {
         val matched = item?.takeIf { it.toTrack() == track }
         val artwork = matched?.id?.takeIf { it.isNotBlank() }?.let { id ->
             IslandLog.attempt("WorkshopTrackMetadata", "read.attempt2") {
@@ -39,12 +39,15 @@ internal object WorkshopTrackMetadata {
 internal fun PlaybackExtensionPoint.MediaItem.toTrack() = Track(title, artist, path,
     if (localMediaPath(path) == null) id.ifBlank { path } else "")
 
+private val WINDOWS_DRIVE_PATH = Regex("^[A-Za-z]:[\\\\/].*")
+private val URI_SCHEME_PREFIX = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
+
 /** Provider URIs are identities, while file URIs and native paths remain local metadata inputs. */
 internal fun localMediaPath(path: String): String? {
     if (path.isBlank()) return null
-    if (path.matches(Regex("^[A-Za-z]:[\\\\/].*")) || path.startsWith("\\\\")) return path
+    if (WINDOWS_DRIVE_PATH.matches(path) || path.startsWith("\\\\")) return path
     val uri = runCatching { URI(path) }.getOrNull()
-        ?: return path.takeUnless { it.contains(Regex("^[A-Za-z][A-Za-z0-9+.-]*:")) }
+        ?: return path.takeUnless { URI_SCHEME_PREFIX.containsMatchIn(it) }
     return when (uri.scheme?.lowercase()) {
         null -> path
         "file" -> runCatching { Path.of(uri).toString() }.getOrNull()

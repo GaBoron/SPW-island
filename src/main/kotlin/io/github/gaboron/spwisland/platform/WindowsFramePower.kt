@@ -10,9 +10,18 @@ internal class WindowsFramePower {
     private var nextCheck = 0L
     private var throttled = false
 
-    fun <T> duringFrame(profile: PerformanceProfile, work: () -> T): T {
-        if (!profile.preciseFrameTiming || unavailable) return work()
-        val previous = try {
+    inline fun <T> duringFrame(profile: PerformanceProfile, work: () -> T): T {
+        val previous = beginFrame(profile)
+        try {
+            return work()
+        } finally {
+            if (previous != -1L) endFrame(previous)
+        }
+    }
+
+    @PublishedApi internal fun beginFrame(profile: PerformanceProfile): Long {
+        if (!profile.preciseFrameTiming || unavailable) return -1L
+        return try {
             val now = System.nanoTime()
             if (now >= nextCheck) {
                 throttled = WindowsEngine.processThrottled()
@@ -25,17 +34,14 @@ internal class WindowsFramePower {
             IslandLog.failure("window", "frame_power.unavailable", error)
             -1L
         }
+    }
+
+    @PublishedApi internal fun endFrame(previous: Long) {
         try {
-            return work()
-        } finally {
-            if (previous != -1L) {
-                try {
-                    WindowsEngine.restoreFramePower(previous)
-                } catch (error: IllegalStateException) {
-                    unavailable = true
-                    IslandLog.failure("window", "frame_power.restore_failed", error)
-                }
-            }
+            WindowsEngine.restoreFramePower(previous)
+        } catch (error: IllegalStateException) {
+            unavailable = true
+            IslandLog.failure("window", "frame_power.restore_failed", error)
         }
     }
 }

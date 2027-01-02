@@ -20,16 +20,20 @@ internal class CurrentLyricsResolver(
     fun start() = worker.execute(::tick)
 
     private fun tick() {
+        var active = false
         try {
-            IslandLog.attempt("lyrics", "api.refresh_failed", ::refresh)
+            active = IslandLog.attempt("lyrics", "api.refresh_failed", ::refresh).getOrDefault(false)
         } finally {
             synchronized(this) {
-                if (!worker.isShutdown) worker.schedule(::tick, performance().lyricsApiIntervalMs, TimeUnit.MILLISECONDS)
+                if (!worker.isShutdown) {
+                    val delay = if (active) performance().lyricsApiIntervalMs else IDLE_INTERVAL_MS
+                    worker.schedule(::tick, delay, TimeUnit.MILLISECONDS)
+                }
             }
         }
     }
 
-    internal fun refresh() {
+    internal fun refresh(): Boolean {
         val selected = target()
         if (previous != selected) {
             previous?.let { it.timeline.applyApiLyrics(it.generation, null) }
@@ -37,7 +41,7 @@ internal class CurrentLyricsResolver(
             applied = null
             document = null
         }
-        if (selected == null) return
+        if (selected == null) return false
         val snapshot = client.read()?.takeIf { LyricsTrackMatcher.matchesTrack(selected.identity, it.track) }
         if (snapshot !== applied) {
             val next = when (snapshot?.status) {
@@ -46,16 +50,21 @@ internal class CurrentLyricsResolver(
                 else -> null
             }
             // A rematch or restart may have overtaken a slow XML parse.
-            if (snapshot?.status == "ready" && client.read() !== snapshot) return
-            if (worker.isShutdown || target() != selected) return
+            if (snapshot?.status == "ready" && client.read() !== snapshot) return true
+            if (worker.isShutdown || target() != selected) return true
             applied = snapshot
             document = next
         }
         // ENDED can clear the timeline and return to READY between two polls.
         selected.timeline.applyApiLyrics(selected.generation, document)
+        return true
     }
 
     @Synchronized override fun close() {
         worker.shutdownNow()
+    }
+
+    private companion object {
+        const val IDLE_INTERVAL_MS = 2_000L
     }
 }

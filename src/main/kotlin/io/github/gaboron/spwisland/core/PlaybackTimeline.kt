@@ -153,26 +153,27 @@ class PlaybackTimeline(nanoTime: () -> Long = System::nanoTime) : PlaybackSource
             pausedPresentation = null
             awaitingPausedSeekLine = false
             apiLyrics = null
-            if (value == PlaybackStatus.IDLE) { track = null; metadata = TrackMetadata(); generation++ }
+            if (value == PlaybackStatus.IDLE) { track = null; mediaId = ""; metadata = TrackMetadata(); generation++ }
         }
     }
     @Synchronized override fun snapshot(): PlaybackSnapshot {
         val now = clock.currentPosition()
+        val playing = clock.playing && status == PlaybackStatus.READY
         apiLyrics?.let { document ->
-            val playing = clock.playing && status == PlaybackStatus.READY
             val position = if (playing) now else pausedPresentation?.positionMs ?: now
             return PlaybackSnapshot(track, document.lastStarted(position), position, playing, status, metadata,
                 document.lines, clock.rate, document.usesWordTiming, playbackMode, translationsResolved = true)
         }
+        val paused = pausedPresentation
+        if (!playing && paused != null && paused.track == track) {
+            return PlaybackSnapshot(track, paused.line, paused.positionMs, false, status, metadata,
+                paused.lyrics.lines, clock.rate, paused.lyrics.usesWordTiming, playbackMode,
+                translationsResolved = hasLyricsSnapshot)
+        }
         val currentLine = line ?: mergedLyrics.lastStarted(now)
-        val current = PlaybackSnapshot(track, currentLine, now, clock.playing && status == PlaybackStatus.READY, status, metadata,
+        return PlaybackSnapshot(track, currentLine, now, playing, status, metadata,
             mergedLyrics.lines, clock.rate, mergedLyrics.usesWordTiming, playbackMode,
             translationsResolved = hasLyricsSnapshot)
-        val paused = pausedPresentation
-        return if (!current.playing && paused != null && paused.track == track) current.copy(
-            line = paused.line, positionMs = paused.positionMs, lyrics = paused.lyrics.lines,
-            usesWordTiming = paused.lyrics.usesWordTiming
-        ) else current
     }
     private data class PausedPresentation(val track: Track?, val line: LyricLine?,
                                           val positionMs: Long, val lyrics: LyricsDocument)
@@ -185,11 +186,10 @@ class PlaybackTimeline(nanoTime: () -> Long = System::nanoTime) : PlaybackSource
             val distinctStarts = lines.map { it.startMs }.distinct().sorted()
             if (distinctStarts.size < 3) return lines
             val nextStart = distinctStarts.zipWithNext().toMap()
-            val lastStart = distinctStarts.last()
             val synthesized = lines.all { line ->
                 val expected = nextStart[line.startMs]
-                if (expected != null) line.endMs == expected else true
-            } && lines.any { it.startMs == lastStart }
+                expected == null || line.endMs == expected
+            }
             if (!synthesized) return lines
             return lines.map { if (it.hasExplicitEnd) it.copy(hasExplicitEnd = false) else it }
         }

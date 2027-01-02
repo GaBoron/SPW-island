@@ -33,7 +33,7 @@ public:
         }
     };
 
-    explicit DesktopCropChanges(ID3D11Device* device) {
+    static winrt::com_ptr<ID3DBlob> compile() {
         constexpr char source[] = R"(
             Texture2D<float4> current : register(t0);
             RWTexture2D<uint> previous : register(u0);
@@ -60,6 +60,11 @@ public:
         winrt::com_ptr<ID3DBlob> code;
         winrt::check_hresult(D3DCompile(source, sizeof(source) - 1, nullptr, nullptr, nullptr,
             "main", "cs_5_0", 0, 0, code.put(), nullptr));
+        return code;
+    }
+
+    explicit DesktopCropChanges(ID3D11Device* device) {
+        static const auto code = compile();
         winrt::check_hresult(device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(),
             nullptr, shader.put()));
         D3D11_BUFFER_DESC desc{ sizeof(UINT), D3D11_USAGE_DEFAULT, D3D11_BIND_UNORDERED_ACCESS };
@@ -104,6 +109,6 @@ public:
         targets[0] = targets[1] = nullptr;
         context->CSSetShaderResources(0, 1, &input);
         context->CSSetUnorderedAccessViews(0, 2, targets, nullptr);
-        context->CopyResource(slot.result.get(), flag.get());
+        if (slot.comparable) context->CopyResource(slot.result.get(), flag.get());
     }
 };

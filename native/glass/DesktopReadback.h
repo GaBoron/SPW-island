@@ -195,14 +195,19 @@ public:
                 return true;
             }
             const size_t width = slot->crop.right - slot->crop.left, height = slot->crop.bottom - slot->crop.top;
-            result.pixels.resize(width * height * 4);
             D3D11_MAPPED_SUBRESOURCE mapped{};
             const auto status = context->Map(slot->texture.get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
             if (status == DXGI_ERROR_WAS_STILL_DRAWING) continue;
             winrt::check_hresult(status);
-            for (size_t row = 0; row < height; ++row)
-                std::memcpy(result.pixels.data() + row * width * 4,
-                    static_cast<uint8_t*>(mapped.pData) + row * mapped.RowPitch, width * 4);
+            const size_t rowBytes = width * 4;
+            result.pixels.resize(rowBytes * height);
+            if (mapped.RowPitch == rowBytes) {
+                std::memcpy(result.pixels.data(), mapped.pData, rowBytes * height);
+            } else {
+                for (size_t row = 0; row < height; ++row)
+                    std::memcpy(result.pixels.data() + row * rowBytes,
+                        static_cast<uint8_t*>(mapped.pData) + row * mapped.RowPitch, rowBytes);
+            }
             context->Unmap(slot->texture.get(), 0);
             result.snapshot = nullptr;
             result.crop = slot->crop;

@@ -91,7 +91,6 @@ internal object LyricsTrackMatcher {
     private val whitespaceRuns = Regex("""[ \u3000\t]+""")
     private val artistSeparators = Regex("""\s*(?:/|,|、|;)\s*""")
     private val windowsPathPrefix = Regex("""^[A-Za-z]:[\\/].*""")
-    private val uriSchemePrefix = Regex("""^[A-Za-z][A-Za-z0-9+.-]*:""")
     private const val DURATION_TOLERANCE_MS = 5_000L
 
     fun matchesTrack(expected: AuthoritativeTrackIdentity, actual: AuthoritativeTrackIdentity): Boolean {
@@ -148,9 +147,7 @@ internal object LyricsTrackMatcher {
             else -> runCatching {
                 val uri = URI(trimmed)
                 if (uri.scheme?.lowercase() == "file") Path.of(uri).toString() else trimmed
-            }.getOrElse {
-                if (uriSchemePrefix.containsMatchIn(trimmed)) trimmed else trimmed
-            }
+            }.getOrElse { trimmed }
         }
         return local.replace('/', '\\').lowercase()
     }

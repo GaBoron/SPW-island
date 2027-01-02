@@ -92,11 +92,13 @@ internal class TrackMetadataLoader(
     /** Host position/state callbacks also detect source changes that omitted a lyric-load callback. */
     @Synchronized fun observeCurrent(force: Boolean = false) {
         if (closed || !started || !enabled() || observationQueued) return
-        val snapshot = timeline.snapshot()
-        if (!force && snapshot.status in setOf(PlaybackStatus.IDLE, PlaybackStatus.ENDED)) return
         val now = System.nanoTime()
         if (!force && lastObservationAt != 0L && now - lastObservationAt <
             TimeUnit.MILLISECONDS.toNanos(performance().metadataRecoveryIntervalMs)) return
+        if (!force) {
+            val status = timeline.snapshot().status
+            if (status == PlaybackStatus.IDLE || status == PlaybackStatus.ENDED) return
+        }
         lastObservationAt = now
         observationQueued = true
         val expectedGeneration = timeline.trackGeneration()

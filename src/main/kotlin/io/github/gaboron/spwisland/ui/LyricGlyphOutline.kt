@@ -9,10 +9,11 @@ import java.awt.geom.Rectangle2D
 
 /** Intersect only nearby contours; parsing the whole line for every grapheme exhausts the host heap. */
 internal class LyricGlyphOutline private constructor(private val contours: List<Contour>, private val winding: Int) {
+    class Budget(var work: Int = 0)
     private data class Contour(val path: Path2D.Double, val bounds: Rectangle2D, val segments: Int)
     // Adjacent contours usually belong to nearby glyphs. Keep path order even for bidi runs.
     private val spans = DoubleArray(((contours.size + GROUP - 1) / GROUP) * 2)
-    private var work = 0
+    private val defaultBudget = Budget()
 
     init {
         for (i in contours.indices) {
@@ -28,7 +29,7 @@ internal class LyricGlyphOutline private constructor(private val contours: List<
         }
     }
 
-    fun nearby(bounds: Rectangle2D): Shape? {
+    fun nearby(bounds: Rectangle2D, budget: Budget = defaultBudget): Shape? {
         val selected = Path2D.Double(winding)
         var segments = 0
         for (slot in spans.indices step 2) {
@@ -38,16 +39,16 @@ internal class LyricGlyphOutline private constructor(private val contours: List<
                 val contour = contours[i]
                 if (!contour.bounds.intersects(bounds)) continue
                 segments += contour.segments
-                if (segments > 2_048 || work + segments > 131_072) return null
+                if (segments > 2_048 || budget.work + segments > 131_072) return null
                 selected.append(contour.path, false)
             }
         }
-        work += segments
+        budget.work += segments
         return selected
     }
 
-    fun clipped(bounds: Rectangle2D): Shape? =
-        nearby(bounds)?.let { Area(it).apply { intersect(Area(bounds)) } }
+    fun clipped(bounds: Rectangle2D, budget: Budget = defaultBudget): Shape? =
+        nearby(bounds, budget)?.let { Area(it).apply { intersect(Area(bounds)) } }
 
     companion object {
         private const val GROUP = 16

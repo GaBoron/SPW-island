@@ -20,7 +20,7 @@ internal object ChineseTranslation {
     fun select(source: String?): String? {
         val candidates = chineseCandidates(secondaryLines(source))
         if (candidates.size <= 1) return candidates.firstOrNull()
-        val scored = candidates.map { it to scoreRomanization("", it).score }
+        val scored = candidates.map { it to scoreRomanization(EMPTY_MAIN, it).score }
         val lowest = scored.minBy { it.second }
         val highest = scored.maxBy { it.second }
         return if (highest.second >= LINE_ROMAN_MIN && highest.second - lowest.second >= LINE_MARGIN) {
@@ -29,9 +29,6 @@ internal object ChineseTranslation {
             candidates.first()
         }
     }
-
-    fun select(mainText: String, source: String?): String? =
-        classifyDocument(listOf(LyricLine(0, 0, mainText, source, emptyList()))).first().translation
 
     /**
      * Classifies a complete lyric document using cross-line slot consistency, Hangul syllable/group
@@ -42,7 +39,10 @@ internal object ChineseTranslation {
         if (lines.isEmpty()) return lines
         val rows = lines.map { line ->
             val candidates = chineseCandidates(secondaryLines(line.translation))
-            val evidence = candidates.map { scoreRomanization(line.text, it) }
+            val evidence = if (candidates.isEmpty()) emptyList() else {
+                val main = analyzeMain(line.text)
+                candidates.map { scoreRomanization(main, it) }
+            }
             RowAnalysis(line, candidates, evidence)
         }
 
@@ -138,7 +138,7 @@ internal object ChineseTranslation {
         return hasHan
     }
 
-    internal data class RomanizationEvidence(
+    private data class RomanizationEvidence(
         val score: Double,
         val isHangulMain: Boolean,
         val hasMultiSpace: Boolean,
@@ -146,33 +146,73 @@ internal object ChineseTranslation {
         val hasStrongSignal: Boolean,
     )
 
-    internal fun scoreRomanization(main: String, candidate: String): RomanizationEvidence {
-        val mainCounts = scriptCounts(main)
+    private class MainAnalysis(
+        val text: String,
+        val counts: ScriptCounts,
+        val groups: List<MeaningfulGroup>,
+    ) {
+        val isHangulMain: Boolean = counts.hangul >= 2 && counts.hangul >= counts.han
+        val latinTokens: Set<String> by lazy(LazyThreadSafetyMode.NONE) {
+            if (counts.latin == 0) emptySet()
+            else latinWord.findAll(text).mapTo(HashSet()) { it.value.lowercase() }
+        }
+    }
+
+    private val EMPTY_MAIN = MainAnalysis("", ScriptCounts(0, 0, 0, 0), emptyList())
+
+    private fun analyzeMain(main: String): MainAnalysis {
+        if (main.isEmpty()) return EMPTY_MAIN
+        val counts = scriptCounts(main)
+        val groups = if (counts.hangul >= 2 && counts.hangul >= counts.han) splitMeaningfulGroups(main) else emptyList()
+        return MainAnalysis(main, counts, groups)
+    }
+
+    private fun scoreRomanization(main: MainAnalysis, candidate: String): RomanizationEvidence {
+        val mainCounts = main.counts
         val subCounts = scriptCounts(candidate)
-        val isHangulMain = mainCounts.hangul >= 2 && mainCounts.hangul >= mainCounts.han
+        val isHangulMain = main.isHangulMain
 
         val multiSpaceCount = multiSpaceGap.findAll(candidate).count()
         val hasMultiSpace = multiSpaceCount > 0
 
-        val mainGroups = splitMeaningfulGroups(main)
+        val mainGroups = main.groups
         val subGroups = splitMeaningfulGroups(candidate)
 
-        val subHanOnlyGroups = subGroups.filter { group ->
-            val c = scriptCounts(group)
-            c.han > 0 && c.latin == 0 && c.hangul == 0 && c.kana == 0
+        var subHanOnlyCount = 0
+        var subHanOnlyTotalLen = 0
+        var shortHanCount = 0
+        var singleHanCount = 0
+        for (group in subGroups) {
+            val c = group.counts
+            if (c.han > 0 && c.latin == 0 && c.hangul == 0 && c.kana == 0) {
+                subHanOnlyCount++
+                subHanOnlyTotalLen += c.han
+                if (c.han <= 2) shortHanCount++
+                if (c.han == 1) singleHanCount++
+            }
         }
-        val avgHanGroupLen = if (subHanOnlyGroups.isEmpty()) 0.0
-            else subHanOnlyGroups.sumOf { scriptCounts(it).han }.toDouble() / subHanOnlyGroups.size
-        val shortHanCount = subHanOnlyGroups.count { scriptCounts(it).han <= 2 }
-        val shortHanRatio = if (subHanOnlyGroups.isEmpty()) 0.0
-            else shortHanCount.toDouble() / subHanOnlyGroups.size
-        val singleHanCount = subHanOnlyGroups.count { scriptCounts(it).han == 1 }
+        val avgHanGroupLen = if (subHanOnlyCount == 0) 0.0 else subHanOnlyTotalLen.toDouble() / subHanOnlyCount
+        val shortHanRatio = if (subHanOnlyCount == 0) 0.0 else shortHanCount.toDouble() / subHanOnlyCount
 
-        val mainLatinTokens = latinWord.findAll(main).map { it.value.lowercase() }.toList()
-        val subLatinTokens = latinWord.findAll(candidate).map { it.value.lowercase() }.toList()
-        val hasMixedLatinHan = subCounts.han > 0 && subLatinTokens.isNotEmpty()
-        val mirroredLatin = hasMixedLatinHan && mainLatinTokens.isNotEmpty() &&
-            subLatinTokens.all { it in mainLatinTokens }
+        var hasMixedLatinHan = false
+        var mirroredLatin = false
+        if (subCounts.han > 0 && subCounts.latin > 0) {
+            val subLatin = latinWord.findAll(candidate)
+            val iter = subLatin.iterator()
+            if (iter.hasNext()) {
+                hasMixedLatinHan = true
+                val mainLatin = main.latinTokens
+                if (mainLatin.isNotEmpty()) {
+                    mirroredLatin = true
+                    while (iter.hasNext()) {
+                        if (iter.next().value.lowercase() !in mainLatin) {
+                            mirroredLatin = false
+                            break
+                        }
+                    }
+                }
+            }
+        }
 
         var exactGroupCountMatch = false
         var syllableAligned = false
@@ -196,18 +236,18 @@ internal object ChineseTranslation {
                 }
             } else if (subGroups.size >= 4 &&
                 kotlin.math.abs(subGroups.size - mainGroups.size) <= 1 &&
-                subHanOnlyGroups.size >= 2 && avgHanGroupLen <= 2.2
+                subHanOnlyCount >= 2 && avgHanGroupLen <= 2.2
             ) {
                 score += 1.0
             }
         }
 
         val fragmentedHan = when {
-            subHanOnlyGroups.size >= 4 && avgHanGroupLen <= 1.8 -> {
+            subHanOnlyCount >= 4 && avgHanGroupLen <= 1.8 -> {
                 score += 1.5
                 true
             }
-            subHanOnlyGroups.size >= 3 && shortHanRatio >= 0.75 -> {
+            subHanOnlyCount >= 3 && shortHanRatio >= 0.75 -> {
                 score += 1.0
                 false
             }
@@ -218,7 +258,7 @@ internal object ChineseTranslation {
             else -> false
         }
 
-        if (mirroredLatin && (hasMultiSpace || subGroups.size >= 4 || (subHanOnlyGroups.size >= 3 && shortHanRatio >= 0.75))) {
+        if (mirroredLatin && (hasMultiSpace || subGroups.size >= 4 || (subHanOnlyCount >= 3 && shortHanRatio >= 0.75))) {
             score += 1.0
         }
         if (hasMixedLatinHan && hasMultiSpace) {
@@ -246,20 +286,30 @@ internal object ChineseTranslation {
         )
     }
 
-    private fun splitMeaningfulGroups(text: String): List<String> =
-        text.trim().split(whitespaceRuns).filter { token ->
-            token.isNotBlank() && scriptCounts(token).let { it.han + it.hangul + it.kana + it.latin > 0 }
+    private fun splitMeaningfulGroups(text: String): List<MeaningfulGroup> {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val tokens = trimmed.split(whitespaceRuns)
+        val result = ArrayList<MeaningfulGroup>(tokens.size)
+        for (token in tokens) {
+            if (token.isEmpty()) continue
+            val counts = scriptCounts(token)
+            if (counts.han + counts.hangul + counts.kana + counts.latin > 0) {
+                result.add(MeaningfulGroup(token, counts))
+            }
         }
+        return result
+    }
 
-    private fun measureGroupAlignment(mainGroups: List<String>, subGroups: List<String>): GroupAlignment {
+    private fun measureGroupAlignment(mainGroups: List<MeaningfulGroup>, subGroups: List<MeaningfulGroup>): GroupAlignment {
         var compared = 0
         var exact = 0
         var near = 0
         for (i in mainGroups.indices) {
             val mainGroup = mainGroups[i]
             val subGroup = subGroups[i]
-            val mainC = scriptCounts(mainGroup)
-            val subC = scriptCounts(subGroup)
+            val mainC = mainGroup.counts
+            val subC = subGroup.counts
             when {
                 mainC.hangul > 0 && mainC.latin == 0 && subC.han > 0 && subC.latin == 0 -> {
                     compared++
@@ -269,8 +319,8 @@ internal object ChineseTranslation {
                 }
                 mainC.latin > 0 && mainC.hangul == 0 && subC.latin > 0 && subC.han == 0 -> {
                     compared++
-                    val mainWords = latinWord.findAll(mainGroup).joinToString(" ") { it.value.lowercase() }
-                    val subWords = latinWord.findAll(subGroup).joinToString(" ") { it.value.lowercase() }
+                    val mainWords = latinWord.findAll(mainGroup.text).joinToString(" ") { it.value.lowercase() }
+                    val subWords = latinWord.findAll(subGroup.text).joinToString(" ") { it.value.lowercase() }
                     if (mainWords == subWords) {
                         exact++
                         near++
@@ -302,6 +352,7 @@ internal object ChineseTranslation {
         return ScriptCounts(han, hangul, kana, latin)
     }
 
+    private class MeaningfulGroup(val text: String, val counts: ScriptCounts)
     private data class ScriptCounts(val han: Int, val hangul: Int, val kana: Int, val latin: Int)
     private data class GroupAlignment(val exactRatio: Double, val nearRatio: Double)
     private data class RowAnalysis(

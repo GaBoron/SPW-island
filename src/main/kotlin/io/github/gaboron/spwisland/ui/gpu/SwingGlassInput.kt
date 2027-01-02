@@ -2,7 +2,6 @@
 package io.github.gaboron.spwisland.ui.gpu
 
 import java.awt.Component
-import java.awt.Cursor
 import java.awt.Window
 import java.awt.KeyEventPostProcessor
 import java.awt.KeyboardFocusManager
@@ -27,7 +26,9 @@ internal class SwingGlassInput(private val sources: List<Component>, private val
         false
     }
     private val focusChanged = PropertyChangeListener { e ->
-        if (listOf(e.oldValue, e.newValue).any { it is Component && SwingUtilities.getWindowAncestor(it) === owner })
+        val oldInOwner = e.oldValue is Component && SwingUtilities.getWindowAncestor(e.oldValue as Component) === owner
+        val newInOwner = e.newValue is Component && SwingUtilities.getWindowAncestor(e.newValue as Component) === owner
+        if (oldInOwner || newInOwner)
             SwingUtilities.invokeLater { if (!closed) changed() }
     }
     private val listener = object : MouseAdapter() {
@@ -63,12 +64,9 @@ internal class SwingGlassInput(private val sources: List<Component>, private val
         override fun mouseWheelMoved(e: MouseWheelEvent) {
             if (closed) return
             var target = deepest(e)
-            while (target != null && target.mouseWheelListeners.isEmpty()) target = target.parent
-            target?.let {
-                val p = SwingUtilities.convertPoint(e.component, e.point, it)
-                it.dispatchEvent(MouseWheelEvent(it, e.id, e.`when`, e.modifiersEx, p.x, p.y,
-                    e.xOnScreen, e.yOnScreen, e.clickCount, e.isPopupTrigger, e.scrollType,
-                    e.scrollAmount, e.wheelRotation, e.preciseWheelRotation))
+            while (target != null && target !== content && target.mouseWheelListeners.isEmpty()) target = target.parent
+            if (target != null && target.mouseWheelListeners.isNotEmpty()) {
+                forwardWheelEvent(e.component, target, e)
             }
             changed()
         }
@@ -100,23 +98,17 @@ internal class SwingGlassInput(private val sources: List<Component>, private val
         if (closed) return
         val next = target(e)
         if (next !== hovered) {
-            hovered?.let { send(it, e, MouseEvent.MOUSE_EXITED) }
-            next?.let { send(it, e, MouseEvent.MOUSE_ENTERED) }
+            hovered?.let { forwardMouseEvent(e.component, it, e, MouseEvent.MOUSE_EXITED) }
+            next?.let { forwardMouseEvent(e.component, it, e, MouseEvent.MOUSE_ENTERED) }
             hovered = next
             changed()
         }
-        next?.let { send(it, e, MouseEvent.MOUSE_MOVED) }
-        sources.forEach { source ->
-            source.cursor = next?.cursor ?: Cursor.getDefaultCursor()
-            (source as? JComponent)?.toolTipText = (next as? JComponent)?.toolTipText
-        }
+        next?.let { forwardMouseEvent(e.component, it, e, MouseEvent.MOUSE_MOVED) }
+        sources.forEach { source -> syncCursorAndTooltip(source, source as? JComponent, next) }
     }
 
-    private fun send(target: Component, e: MouseEvent, id: Int = e.id) {
-        val p = SwingUtilities.convertPoint(e.component, e.point, target)
-        target.dispatchEvent(MouseEvent(target, id, e.`when`, e.modifiersEx, p.x, p.y,
-            e.xOnScreen, e.yOnScreen, e.clickCount, e.isPopupTrigger, e.button))
-    }
+    private fun send(target: Component, e: MouseEvent, id: Int = e.id) =
+        forwardMouseEvent(e.component, target, e, id)
 
     override fun close() {
         closed = true
@@ -124,8 +116,7 @@ internal class SwingGlassInput(private val sources: List<Component>, private val
             source.removeMouseListener(listener)
             source.removeMouseMotionListener(listener)
             source.removeMouseWheelListener(listener)
-            source.cursor = Cursor.getDefaultCursor()
-            (source as? JComponent)?.toolTipText = null
+            syncCursorAndTooltip(source, source as? JComponent, null)
         }
         focus.removeKeyEventPostProcessor(keyboard)
         focus.removePropertyChangeListener("focusOwner", focusChanged)

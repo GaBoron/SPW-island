@@ -17,16 +17,20 @@ import org.xml.sax.helpers.DefaultHandler
 internal object TtmlTimingReader {
     data class Row(val line: LyricLine, val hasTranslations: Boolean)
 
+    private val documentFactory: DocumentBuilderFactory by lazy {
+        DocumentBuilderFactory.newDefaultInstance().apply {
+            isNamespaceAware = true
+            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+            setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
+            setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
+            setAttribute("http://www.oracle.com/xml/jaxp/properties/maxElementDepth", "64")
+        }
+    }
+
     fun read(xml: String): List<Row> {
         if (xml.isBlank() || xml.length > 4_000_000) return emptyList()
         return try {
-            val builder = DocumentBuilderFactory.newDefaultInstance().apply {
-                isNamespaceAware = true
-                setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-                setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
-                setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
-                setAttribute("http://www.oracle.com/xml/jaxp/properties/maxElementDepth", "64")
-            }.newDocumentBuilder()
+            val builder = documentFactory.newDocumentBuilder()
             builder.setErrorHandler(DefaultHandler())
             val body = builder.parse(InputSource(StringReader(xml))).getElementsByTagNameNS("*", "body")
                 .item(0) as? Element ?: return emptyList()
@@ -41,19 +45,23 @@ internal object TtmlTimingReader {
                     linked.getOrPut(key) { Translation() }.add(text, track.language())
                 }
             }
+            val paragraphCount = minOf(paragraphs.length, 20_000)
+            val roles = arrayOfNulls<String>(paragraphCount)
             val byTime = mutableMapOf<Long, Translation>()
-            for (i in 0 until minOf(paragraphs.length, 20_000)) {
+            for (i in 0 until paragraphCount) {
                 val p = paragraphs.item(i) as Element
-                if (p.role() in translationRoles) {
+                val role = p.role()
+                roles[i] = role
+                if (role in translationRoles) {
                     val start = time(p.getAttribute("begin")) ?: continue
                     byTime.getOrPut(start) { Translation() }.add(p)
                 }
             }
             buildList {
-                for (i in 0 until minOf(paragraphs.length, 20_000)) {
-                    val p = paragraphs.item(i) as Element
-                    if (p.role() !in translationRoles && p.role() !in romanRoles)
-                        collect(p, this, linked, byTime)
+                for (i in 0 until paragraphCount) {
+                    val role = roles[i]
+                    if (role !in translationRoles && role !in romanRoles)
+                        collect(paragraphs.item(i) as Element, this, linked, byTime)
                 }
             }
         } catch (_: Exception) {
@@ -129,11 +137,14 @@ internal object TtmlTimingReader {
         if (end < start || text.isBlank()) return
         val key = row.getAttributeNS("http://music.apple.com/lyric-ttml-internal", "key")
             .ifBlank { row.getAttributeNS("http://lrc.red/lyric-ttml-internal", "key") }
-        val translation = listOfNotNull(inline, linked[key], byTime[start]).maxByOrNull { it.priority }
+        var translation = inline
+        linked[key]?.let { if (translation == null || it.priority > translation.priority) translation = it }
+        byTime[start]?.let { if (translation == null || it.priority > translation.priority) translation = it }
         output += Row(LyricLine(start, end, text.toString().trim(), translation?.text, words), translation != null)
     }
 
     private fun time(value: String): Long? {
+        if (value.isEmpty()) return null
         val ms = when {
             value.endsWith("ms") -> value.dropLast(2).toDoubleOrNull()
             value.endsWith("s") -> value.dropLast(1).toDoubleOrNull()?.times(1000)

@@ -10,6 +10,7 @@ import io.github.gaboron.spwisland.ui.gpu.ShapeCommands
 import org.jetbrains.skia.*
 import java.awt.Rectangle
 import java.nio.ByteBuffer
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Worker-confined playback view. No AWT peer, desktop sampling or input state. */
@@ -40,6 +41,8 @@ internal class ObsCanvas(nanoTime: () -> Long = System::nanoTime) : AutoCloseabl
         val factor = presentation.sizeFactor(dt, instant)
         width += (size.width - width) * factor
         height += (size.height - height) * factor
+        if (abs(width - size.width) < .01) width = size.width.toDouble()
+        if (abs(height - size.height) < .01) height = size.height.toDouble()
         val w = width.roundToInt()
         val h = height.roundToInt()
         val content = IslandContentGeometry.from(Rectangle(w, h), width, height,

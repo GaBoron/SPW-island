@@ -32,13 +32,7 @@ internal class DialogButton(text: String, private val colors: DialogButtonColors
         preferredSize = size
         minimumSize = size
         maximumSize = size
-        isOpaque = false
-        isContentAreaFilled = false
-        isBorderPainted = false
-        isFocusPainted = false
         isRolloverEnabled = true
-        border = EmptyBorder(0, 0, 0, 0)
-        font = SystemUiFont.derive(Font.PLAIN, 12f)
         foreground = colors.text
         cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
         if (closeIcon) toolTipText = text

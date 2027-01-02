@@ -141,7 +141,7 @@ internal object IslandGlassShaders {
     const val SEGMENTS_PER_BATCH = GROUPS * GROUP_SIZE
     const val SEGMENT_DISTANCE = """
         uniform float4 segments[$SEGMENTS_PER_BATCH];
-        uniform float2 xRanges[$GROUPS];
+        uniform float4 groupBounds[$GROUPS];
 
         float distanceSquared(float2 coord, float4 segment) {
             float2 edge = segment.zw - segment.xy;
@@ -154,7 +154,8 @@ internal object IslandGlassShaders {
         half4 main(float2 coord) {
             float best = $DISTANCE_RANGE * $DISTANCE_RANGE;
             for (int g = 0; g < $GROUPS; ++g) {
-                if (coord.x >= xRanges[g].x && coord.x <= xRanges[g].y) {
+                float4 box = groupBounds[g];
+                if (coord.x >= box.x && coord.x <= box.z && coord.y >= box.y && coord.y <= box.w) {
                     for (int i = 0; i < $GROUP_SIZE; ++i) {
                         best = min(best, distanceSquared(coord, segments[g * $GROUP_SIZE + i]));
                     }

@@ -12,6 +12,16 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
     private val presentation = IslandLyricPresentation()
     private val placementCache = LyricTextPlacement()
     private val hsb = FloatArray(3)
+    private var glowSourceSet = false
+    private var glowSourceRgb = 0
+    private var glowColor = 0
+    private var clipRect: Rect? = null
+    private var clipX = Float.NaN
+    private var clipBaseline = Float.NaN
+    private var clipAvailable = Float.NaN
+    private var clipSize = Float.NaN
+    private var clipAscent = Float.NaN
+    private var clipDescent = Float.NaN
 
     fun rows(canvas: Canvas, frame: IslandGpuFrame, width: Float, height: Float, inset: Float) {
         presentation.rows(frame.lyrics, frame.snapshot, frame.transition).forEach { pose ->
@@ -31,7 +41,7 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
                     palette.colors(palette.lyric, frame.nativeBlur), pose.opacity, block.longTones, adaptive = true)
                 block.shapedSub?.let { shaped -> line(canvas, shaped, block.sub.orEmpty(), emptyList(),
                     (time - (block.line?.startMs ?: 0)).coerceAtLeast(0), inset, pose.layout.subBaseline,
-                    width - inset * 2, block.subFont.size2D, false, false,
+                    width - inset * 2, block.subFontSize, false, false,
                     palette.colors(palette.theme.translation, frame.nativeBlur), pose.opacity, adaptive = true) }
             }
         }
@@ -46,8 +56,18 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
         val adaptiveLine = adaptive && adaptiveContrast.active
         val placement = placementCache.calculate(shaped, text, words, time, x, available, karaoke, detailed)
         canvas.scoped {
-            canvas.clipRect(Rect.makeXYWH(x - size * .16f, baseline - shaped.layout.ascent - size * .3f,
-                available + size * .32f, shaped.layout.ascent + shaped.layout.descent + size * .6f), ClipMode.INTERSECT, true)
+            val ascent = shaped.layout.ascent
+            val descent = shaped.layout.descent
+            val clip = if (clipRect != null && clipX == x && clipBaseline == baseline &&
+                clipAvailable == available && clipSize == size && clipAscent == ascent && clipDescent == descent) {
+                checkNotNull(clipRect)
+            } else {
+                clipX = x; clipBaseline = baseline; clipAvailable = available
+                clipSize = size; clipAscent = ascent; clipDescent = descent
+                Rect.makeXYWH(x - size * .16f, baseline - ascent - size * .3f,
+                    available + size * .32f, ascent + descent + size * .6f).also { clipRect = it }
+            }
+            canvas.clipRect(clip, ClipMode.INTERSECT, true)
             canvas.translate(placement.origin, baseline)
             if (adaptiveLine) adaptiveContrast.prepareLine(canvas,
                 maxOf(shaped.left, x - placement.origin), minOf(shaped.right, x + available - placement.origin),
@@ -70,11 +90,14 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
                         canvas.drawPath(path, resources.fill(color, alpha))
                     }
                 }
-                placement.geometry == null -> timed(canvas, shaped, words, time, size, colors, alpha, adaptiveLine,
-                    x - placement.origin - size * .16f, x - placement.origin + available + size * .16f)
-                else -> words(canvas, shaped, words, placement.geometry, time, size, colors, alpha,
-                    longTones, adaptiveLine, x - placement.origin - size * .16f,
-                    x - placement.origin + available + size * .16f)
+                else -> {
+                    val geometry = placement.geometry
+                    if (geometry == null) timed(canvas, shaped, words, time, size, colors, alpha, adaptiveLine,
+                        x - placement.origin - size * .16f, x - placement.origin + available + size * .16f)
+                    else words(canvas, shaped, words, geometry, time, size, colors, alpha,
+                        longTones, adaptiveLine, x - placement.origin - size * .16f,
+                        x - placement.origin + available + size * .16f)
+                }
             }
         }
     }
@@ -90,8 +113,14 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
             resources.stroke((colors.outline ?: IslandTheme.DARK.outline).rgb, (size * .09f).coerceAtLeast(1.5f), alpha)
         val color = colors.text
         if (batch.glowCount > 0) {
-            Color.RGBtoHSB(color.red, color.green, color.blue, hsb)
-            resources.glow.color = Color.HSBtoRGB(hsb[0], minOf(hsb[1], .18f), 1f)
+            val rgb = color.rgb
+            if (!glowSourceSet || glowSourceRgb != rgb) {
+                Color.RGBtoHSB(color.red, color.green, color.blue, hsb)
+                glowColor = Color.HSBtoRGB(hsb[0], minOf(hsb[1], .18f), 1f)
+                glowSourceRgb = rgb
+                glowSourceSet = true
+            }
+            resources.glow.color = glowColor
             run.drawGlow(canvas, size, left, right, resources.glow, alpha)
         }
         if (shader != null) outline?.shader = shader
@@ -108,20 +137,27 @@ internal class IslandGpuLyrics(private val resources: IslandGpuResources) {
                       colors: LyricColors, alpha: Float, adaptive: Boolean, left: Float, right: Float) {
         val source = resources.path(shaped.outline)
         outline(canvas, source, size, colors.outline, alpha, adaptive)
-        fun draw(run: TimedRun) {
-            NativeDraw.glyphs(canvas, resources.brushes, run.paths, run.bounds, run.timings, null, run.count,
-                time, size, left, right, shaped.layout.isLeftToRight, colors.text.rgb, colors.dim.rgb, alpha,
-                null, source, run.ink)
-        }
+        val ltr = shaped.layout.isLeftToRight
+        val textRgb = colors.text.rgb
+        val dimRgb = colors.dim.rgb
         if (words.size <= TimedRun.CAPACITY) {
-            draw(resources.timedRun(shaped, words, 0, 0))
+            drawTimedRun(canvas, resources.timedRun(shaped, words, 0, 0), time, size, left, right,
+                ltr, textRgb, dimRgb, alpha, source)
             return
         }
-        for (span in resources.timedLine(shaped, words).spans) {
+        val line = resources.timedLine(shaped, words)
+        for (span in line.spans) {
             // Match the two-pixel guard in NativeDraw.glyphs.
             if (span.right < left - 2f || span.left > right + 2f) continue
-            draw(resources.timedRun(shaped, words, span.first, span.start))
+            drawTimedRun(canvas, resources.timedRun(shaped, words, span.first, span.start, line.contours),
+                time, size, left, right, ltr, textRgb, dimRgb, alpha, source)
         }
+    }
+
+    private fun drawTimedRun(canvas: Canvas, run: TimedRun, time: Long, size: Float, left: Float, right: Float,
+                             ltr: Boolean, textRgb: Int, dimRgb: Int, alpha: Float, source: Path) {
+        NativeDraw.glyphs(canvas, resources.brushes, run.paths, run.bounds, run.timings, null, run.count,
+            time, size, left, right, ltr, textRgb, dimRgb, alpha, null, source, run.ink)
     }
 
     private fun outline(canvas: Canvas, path: Path, size: Float,

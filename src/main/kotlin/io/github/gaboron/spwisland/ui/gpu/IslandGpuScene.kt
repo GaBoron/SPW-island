@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.gaboron.spwisland.ui.gpu
 
-import io.github.gaboron.spwisland.core.*
+import io.github.gaboron.spwisland.core.performance
 import io.github.gaboron.spwisland.ui.*
 import org.jetbrains.skia.*
 import io.github.gaboron.spwisland.platform.WindowsDesktopBackdrop

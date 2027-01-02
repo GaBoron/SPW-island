@@ -6,8 +6,9 @@ import kotlinx.coroutines.channels.SendChannel
 import org.jetbrains.skia.*
 import org.jetbrains.skiko.SkiaLayer
 import org.jetbrains.skiko.SkiaLayerProperties
+import java.lang.invoke.MethodHandle
+import java.lang.invoke.MethodHandles
 import java.lang.reflect.Field
-import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Version-bound Skiko 0.150.1 access; no native object layouts or COM pointer offsets. */
@@ -35,11 +36,11 @@ internal class WindowsGpuTextureImport internal constructor(
     }
 
     private data class WakeAccess(val job: Job, val channel: SendChannel<Unit>)
-    private data class Access(val redrawer: Any, val lock: Any, val handler: Any, val context: Field,
+    private data class Access(val redrawer: Any, val lock: Any, val handler: Any, val context: MethodHandle,
                               val adapter: Adapter, val wake: WakeAccess?)
-    private var access: Access? = null
-    private var incompatible = false
-    var failure: String? = null
+    @Volatile private var access: Access? = null
+    @Volatile private var incompatible = false
+    @Volatile var failure: String? = null
         private set
 
     private fun find(): Access? {
@@ -55,12 +56,13 @@ internal class WindowsGpuTextureImport internal constructor(
                 val type = redrawer.javaClass
                 val lock = field(type, "drawLock").get(redrawer)
                 val handler = field(type, "contextHandler").get(redrawer)
-                val context = findField(handler.javaClass, "context")
+                val contextField = findField(handler.javaClass, "context")
                     ?: throw NoSuchFieldException("context")
+                val contextGetter = MethodHandles.lookup().unreflectGetter(contextField)
                 val name = type.getMethod("getAdapterName").invoke(redrawer) as String
                 val properties = field(type, "properties").get(redrawer) as SkiaLayerProperties
                 val wake = probeWake(redrawer)
-                Access(redrawer, lock, handler, context, Adapter(name, properties.adapterPriority.ordinal), wake)
+                Access(redrawer, lock, handler, contextGetter, Adapter(name, properties.adapterPriority.ordinal), wake)
                     .also { access = it; failure = null }
             }
         } catch (error: Throwable) {
@@ -106,18 +108,20 @@ internal class WindowsGpuTextureImport internal constructor(
     }
 
     /** Call only while holding this bridge's draw lock. */
-    val context: DirectContext? get() = find()?.let { it.context.get(it.handler) as? DirectContext }
+    val context: DirectContext? get() = find()?.let { it.context.invoke(it.handler) as? DirectContext }
 
-    fun <T> locked(block: () -> T): T {
-        val lock = find()?.lock ?: access?.lock ?: return block()
+    inline fun <T> locked(block: () -> T): T {
+        val lock = currentLock() ?: return block()
         return synchronized(lock, block)
     }
+
+    @PublishedApi internal fun currentLock(): Any? = find()?.lock ?: access?.lock
 
     fun image(resource: Long, width: Int, height: Int): Image? {
         val current = find() ?: error("Skiko Direct3D 导入接口不可用")
         return synchronized(current.lock) {
             // Stock Skiko creates its context on the first playback, after the first recording.
-            val context = current.context.get(current.handler) as? DirectContext ?: return@synchronized null
+            val context = current.context.invoke(current.handler) as? DirectContext ?: return@synchronized null
             check(!context.isClosed) { "Skiko Direct3D 上下文已释放" }
             BackendRenderTarget.makeDirect3D(width, height, resource, 87, 1, 1).use { target ->
                 checkNotNull(Surface.makeFromBackendRenderTarget(context, target, SurfaceOrigin.TOP_LEFT,
@@ -134,8 +138,8 @@ internal class WindowsGpuTextureImport internal constructor(
 
     companion object {
         private const val DIRECT3D_REDRAWER_CLASS = "org.jetbrains.skiko.redrawer.Direct3DRedrawer"
-        private val redrawerGetter: Method? = try {
-            SkiaLayer::class.java.getMethod("getRedrawer\$skiko")
+        private val redrawerGetter: MethodHandle? = try {
+            MethodHandles.lookup().unreflect(SkiaLayer::class.java.getMethod("getRedrawer\$skiko"))
         } catch (_: ReflectiveOperationException) {
             null
         }

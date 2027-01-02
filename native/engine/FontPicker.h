@@ -44,6 +44,7 @@ struct Drawing {
     ComPtr<IDWriteFactory> textFactory;
     ComPtr<ID2D1DCRenderTarget> target;
     ComPtr<ID2D1SolidColorBrush> brush;
+    ComPtr<ID2D1LinearGradientBrush> backgroundBrush;
     ComPtr<ID2D1Bitmap> image;
     std::array<ComPtr<IDWriteTextFormat>, 7> styles;
     Drawing();

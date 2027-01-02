@@ -44,6 +44,14 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
     private val blur = WindowsGaussianBlur(owner)
     private var inputSuppressed = false
     private var textureImport: WindowsGpuTextureImport? = null
+    private var inputRegionX = Int.MIN_VALUE
+    private var inputRegionY = Int.MIN_VALUE
+    private var inputRegionW = -1
+    private var inputRegionH = -1
+    private var inputMaskKey: Any? = null
+    private var inputScaleX = Double.NaN
+    private var inputScaleY = Double.NaN
+    private var inputRegionKey = Any()
     private val requiredRenderApi = GraphicsApi.DIRECT3D
     @Volatile var frames = 0L
         private set
@@ -98,11 +106,11 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
             created.isFocusable = false
             created.renderDelegate = SkikoRenderDelegate { canvas, _, _, _ ->
                 IslandLog.guard("IslandGpuRenderer", "SkikoRenderDelegate.callback_failed") {
-                    timing.sourceNs = null
+                    timing.setSource(null)
                     val started = System.nanoTime()
                     try {
-                        val paint = {
-                            IslandLog.guard("IslandGpuRenderer", "SkikoRenderDelegate.callback_failed") {
+                        surface.duringFrame {
+                            gpu.locked {
                                 checkRenderApi(created)
                                 val scale = owner.graphicsConfiguration.defaultTransform
                                 surface.drawOverlay(canvas, scale) {
@@ -111,12 +119,11 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                                         scale.scaleX.toFloat(), scale.scaleY.toFloat())
                                     painter.paint(canvas, frame, surface.hoverFrame(), sample, gpu.context)
                                     if (!painter.glassWaitingForCrop && painter.glassFailure == null)
-                                        timing.sourceNs = sample?.freshSourceNs
+                                        timing.setSource(sample?.freshSourceNs)
                                 }
                                 frames++
                             }
                         }
-                        surface.duringFrame { gpu.locked(paint) }
                         surface.frameProduced(started, created.renderApi.name)
                     } catch (error: Throwable) {
                         IslandLog.failure("IslandGpuRenderer", "caught.error", error);
@@ -166,8 +173,18 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
             if (owner.isDisplayable && current.isDisplayable) {
                 val settings = surface.island.settings
                 val scale = owner.graphicsConfiguration.defaultTransform
+                val hover = surface.hoverFrame()
                 input?.setInteractive(!inputSuppressed && surface.hoverPose.fullyShown)
-                nativeInput?.update(listOf(surface.island.bounds, surface.hoverFrame().maskKey, scale.scaleX, scale.scaleY),
+                val island = surface.island
+                if (inputRegionX != island.x || inputRegionY != island.y ||
+                    inputRegionW != island.width || inputRegionH != island.height ||
+                    inputMaskKey != hover.maskKey || inputScaleX != scale.scaleX || inputScaleY != scale.scaleY) {
+                    inputRegionX = island.x; inputRegionY = island.y
+                    inputRegionW = island.width; inputRegionH = island.height
+                    inputMaskKey = hover.maskKey; inputScaleX = scale.scaleX; inputScaleY = scale.scaleY
+                    inputRegionKey = Any()
+                }
+                nativeInput?.update(inputRegionKey,
                     inputSuppressed || settings.effectiveClickThrough ||
                         !surface.hoverPose.fullyShown, surface::inputRegion)
                 val style = settings.desktopBackdrop.takeIf { !surface.hoverPose.fullyHidden && owner.isVisible }
@@ -189,25 +206,25 @@ internal class IslandGpuRenderer(private val owner: Window, private val surface:
                     }
                     // Request the landing area at the first bulge, so capture can keep up with the drop.
                     // Keep the crop stable until it rejoins the main island.
-                    val bounds = surface.hoverFrame().shape.bounds2D
-                    surface.island.controlIsland?.let {
+                    val bounds = hover.shape.bounds2D
+                    island.controlIsland?.let {
                         bounds.add(0.0, 0.0)
                         bounds.add(it.panelWidth.toDouble(), it.panelHeight.toDouble())
                     }
                     val padding = IslandGlassShaders.CAPTURE_PADDING
-                    val left = (kotlin.math.floor((surface.island.x + bounds.minX - padding) * scale.scaleX / 32) * 32).toInt()
-                    val top = (kotlin.math.floor((surface.island.y + bounds.minY - padding) * scale.scaleY / 32) * 32).toInt()
-                    val right = (kotlin.math.ceil((surface.island.x + bounds.maxX + padding) * scale.scaleX / 32) * 32).toInt()
-                    val bottom = (kotlin.math.ceil((surface.island.y + bounds.maxY + padding) * scale.scaleY / 32) * 32).toInt()
-                    if (source.request(owner, nativeInput?.captureWindow, left, top, right - left, bottom - top)) {
+                    val left = (kotlin.math.floor((island.x + bounds.minX - padding) * scale.scaleX / 32) * 32).toInt()
+                    val top = (kotlin.math.floor((island.y + bounds.minY - padding) * scale.scaleY / 32) * 32).toInt()
+                    val right = (kotlin.math.ceil((island.x + bounds.maxX + padding) * scale.scaleX / 32) * 32).toInt()
+                    val bottom = (kotlin.math.ceil((island.y + bounds.maxY + padding) * scale.scaleY / 32) * 32).toInt()
+                    if (source.request(owner, nativeInput?.captureWindow, left, top, right - left, bottom - top,
+                            transform = scale)) {
                         cropRequests++
                     }
                 } else {
                     backdrop?.close(); backdrop = null
                     if (style == IslandBackgroundStyle.GAUSSIAN_BLUR) {
-                        val frame = surface.hoverFrame()
-                        blur.update(frame.shape, surface.island.x, surface.island.y,
-                            scale.scaleX.toFloat(), scale.scaleY.toFloat(), frame.opacity.toFloat())
+                        blur.update(hover.shape, island.x, island.y,
+                            scale.scaleX.toFloat(), scale.scaleY.toFloat(), hover.opacity.toFloat())
                     }
                 }
                 current.needRender()

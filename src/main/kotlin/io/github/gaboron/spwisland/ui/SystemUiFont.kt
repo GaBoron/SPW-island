@@ -12,6 +12,30 @@ import java.util.Locale
 /** Match Windows faces in DirectWrite. TextLayout only needs the selected AWT font. */
 internal object SystemUiFont {
     private data class GlyphKey(val text: String, val style: Int)
+    private data class DerivedKey(val style: Int, val size: Float)
+    private data class LyricKey(val family: String, val weight: Int, val size: Float)
+    private data class FallbackKey(val weight: Int, val size: Float)
+    private val ANCHORS = arrayOf(
+        100 to TextAttribute.WEIGHT_EXTRA_LIGHT,
+        300 to TextAttribute.WEIGHT_LIGHT,
+        350 to TextAttribute.WEIGHT_DEMILIGHT,
+        400 to TextAttribute.WEIGHT_REGULAR,
+        500 to TextAttribute.WEIGHT_MEDIUM,
+        700 to TextAttribute.WEIGHT_BOLD,
+        900 to TextAttribute.WEIGHT_HEAVY
+    )
+    private val derived = object : LinkedHashMap<DerivedKey, Font>(32, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<DerivedKey, Font>) = size > 64
+    }
+    private val glyphFallbacks = object : LinkedHashMap<DerivedKey, Font>(16, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<DerivedKey, Font>) = size > 64
+    }
+    private val lyricCache = object : LinkedHashMap<LyricKey, Font>(16, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<LyricKey, Font>) = size > 32
+    }
+    private val lyricFallbackCache = object : LinkedHashMap<FallbackKey, Font>(16, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<FallbackKey, Font>) = size > 32
+    }
     private val glyphFaces = object : LinkedHashMap<GlyphKey, Font?>(64, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<GlyphKey, Font?>) = size > 512
     }
@@ -19,12 +43,21 @@ internal object SystemUiFont {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<WindowsFont, Font?>) = size > 64
     }
 
-    fun derive(style: Int, size: Float): Font = bundledMiSans.deriveFont(style, size)
+    fun derive(style: Int, size: Float): Font {
+        val key = DerivedKey(style, size)
+        synchronized(derived) { derived[key]?.let { return it } }
+        val font = bundledMiSans.deriveFont(style, size)
+        return synchronized(derived) { derived.getOrPut(key) { font } }
+    }
 
     fun lyric(family: String, weight: LyricFontWeight, size: Float): Font {
-        if (family.isBlank()) return lyricFallback(weight, size)
-        return WindowsEngine.matchFont(family.trim(), weight.value, byGlyph = false, italic = false)
+        val trimmed = family.trim()
+        if (trimmed.isEmpty()) return lyricFallback(weight, size)
+        val key = LyricKey(trimmed, weight.value, size)
+        synchronized(lyricCache) { lyricCache[key]?.let { return it } }
+        val font = WindowsEngine.matchFont(trimmed, weight.value, byGlyph = false, italic = false)
             ?.load()?.deriveFont(size) ?: lyricFallback(weight, size)
+        return synchronized(lyricCache) { lyricCache.getOrPut(key) { font } }
     }
 
     private fun WindowsFont.load(): Font? {
@@ -49,27 +82,25 @@ internal object SystemUiFont {
     }
 
     fun lyricFallback(weight: LyricFontWeight, size: Float): Font {
-        val anchors = listOf(
-            100 to TextAttribute.WEIGHT_EXTRA_LIGHT,
-            300 to TextAttribute.WEIGHT_LIGHT,
-            350 to TextAttribute.WEIGHT_DEMILIGHT,
-            400 to TextAttribute.WEIGHT_REGULAR,
-            500 to TextAttribute.WEIGHT_MEDIUM,
-            700 to TextAttribute.WEIGHT_BOLD,
-            900 to TextAttribute.WEIGHT_HEAVY
-        )
-        val upper = anchors.indexOfFirst { it.first >= weight.value }.coerceAtLeast(0)
-        val high = anchors[upper]
-        val low = anchors[(upper - 1).coerceAtLeast(0)]
+        val key = FallbackKey(weight.value, size)
+        synchronized(lyricFallbackCache) { lyricFallbackCache[key]?.let { return it } }
+        val upper = ANCHORS.indexOfFirst { it.first >= weight.value }.coerceAtLeast(0)
+        val high = ANCHORS[upper]
+        val low = ANCHORS[(upper - 1).coerceAtLeast(0)]
         val fraction = if (high.first == low.first) 0f else
             (weight.value - low.first).toFloat() / (high.first - low.first)
         val awtWeight = low.second + (high.second - low.second) * fraction
-        return bundledMiSans.deriveFont(mapOf(TextAttribute.WEIGHT to awtWeight,
+        val font = bundledMiSans.deriveFont(mapOf(TextAttribute.WEIGHT to awtWeight,
             TextAttribute.SIZE to size))
+        return synchronized(lyricFallbackCache) { lyricFallbackCache.getOrPut(key) { font } }
     }
 
-    fun glyphFallback(reference: Font): Font =
-        Font(Font.SANS_SERIF, reference.style, 1).deriveFont(reference.size2D)
+    fun glyphFallback(reference: Font): Font {
+        val key = DerivedKey(reference.style, reference.size2D)
+        synchronized(glyphFallbacks) { glyphFallbacks[key]?.let { return it } }
+        val font = Font(Font.SANS_SERIF, reference.style, 1).deriveFont(reference.size2D)
+        return synchronized(glyphFallbacks) { glyphFallbacks.getOrPut(key) { font } }
+    }
 
     fun installedGlyphFallback(text: String, reference: Font): Font? {
         val key = GlyphKey(text, reference.style)

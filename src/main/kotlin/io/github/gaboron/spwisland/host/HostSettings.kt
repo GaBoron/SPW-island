@@ -15,7 +15,8 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
     private val config = IslandConfigFile(manager.getConfig("island.json").getConfigPath())
     private var closed = false
     private var saveInProgress = false
-    private var accepted: IslandSettings? = null
+    @Volatile private var accepted: IslandSettings = IslandSettings()
+    private var hasAccepted = false
     private var fingerprint: ByteArray? = null
     private val watcher = IslandConfigWatch(config.getConfigPath(), ::refresh) {
         IslandLog.failure("settings", "sync.failed", it)
@@ -26,12 +27,13 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
     init {
         loadSettings()
         accepted = decode()
-        SettingsDiagnostics.changed(null, checkNotNull(accepted), "initial")
+        hasAccepted = true
+        SettingsDiagnostics.changed(null, accepted, "initial")
         manager.addConfigChangeListener("island.json", listener)
         watcher.start()
     }
 
-    override fun read(): IslandSettings = synchronized(lock) { accepted ?: decode() }
+    override fun read(): IslandSettings = accepted
     private fun loadSettings() {
         // Native sliders use floating-point values. Persist whole-number settings as integers
         // so reopening SPW does not inherit noisy fractional values from the slider thumb.
@@ -39,30 +41,32 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
         val normalized = normalizeIntegerSettings() or normalizeBackgroundProgressSetting()
         if (normalized) saveConfig()
     }
-    private fun decode(): IslandSettings = readPosition().applyTo(IslandSettings(
+    private fun decode(): IslandSettings {
+        val current = if (hasAccepted) accepted else null
+        return readPosition().applyTo(IslandSettings(
         // An incomplete settings write must not change an accepted visibility policy.
-        enabled = config.get("enabled", accepted?.enabled ?: true), translation = config.get("translation", true),
+        enabled = config.get("enabled", current?.enabled ?: true), translation = config.get("translation", true),
         karaoke = config.get("karaoke", true),
         forceKaraoke = config.get("force_karaoke", false),
         experimentalMultiLine = config.get("experimental_multi_line", false),
-        hidePaused = config.get("hide_paused", accepted?.hidePaused ?: false),
-        hideFullscreen = config.get("hide_fullscreen", accepted?.hideFullscreen ?: true),
-        hideSpwPlayerForeground = config.get("hide_spw_player_foreground", accepted?.hideSpwPlayerForeground ?: false),
-        clickThrough = config.get("click_through", accepted?.clickThrough ?: false),
-        autoHideOnHover = config.get("auto_hide_on_hover", accepted?.autoHideOnHover ?: false),
+        hidePaused = config.get("hide_paused", current?.hidePaused ?: false),
+        hideFullscreen = config.get("hide_fullscreen", current?.hideFullscreen ?: true),
+        hideSpwPlayerForeground = config.get("hide_spw_player_foreground", current?.hideSpwPlayerForeground ?: false),
+        clickThrough = config.get("click_through", current?.clickThrough ?: false),
+        autoHideOnHover = config.get("auto_hide_on_hover", current?.autoHideOnHover ?: false),
         scrollVolume = config.get("scroll_volume", false),
         controlPlaybackQueue = config.get("control_playback_queue", false),
         // Keep the original key so existing users retain their enabled setting after the rename.
         lowPerformance = config.get("reduced_motion", false),
         obsEnabled = config.get("obs_enabled", false),
-        obsX = number("obs_x", 50, 0, 100),
-        obsY = number("obs_y", 0, 0, 100),
-        obsScale = number("obs_scale", 100, 25, 300),
-        obsFps = number("obs_fps", 30, 1, 60),
-        obsWidth = number("obs_width", 1920, 320, 7680),
-        obsHeight = number("obs_height", 1080, 180, 4320),
+        obsX = boundedNumber("obs_x", 50),
+        obsY = boundedNumber("obs_y", 0),
+        obsScale = boundedNumber("obs_scale", 100),
+        obsFps = boundedNumber("obs_fps", 30),
+        obsWidth = boundedNumber("obs_width", 1920),
+        obsHeight = boundedNumber("obs_height", 1080),
         notch = config.get("shape", "pill") == "notch",
-        cornerRoundness = number("corner_roundness", 95, 0, 100),
+        cornerRoundness = boundedNumber("corner_roundness", 95),
         coverColor = config.get("cover_color", false),
         backgroundStyle = IslandBackgroundStyle.fromStorage(config.get("background_style", "classic")),
         backgroundProgress = backgroundProgressMode(),
@@ -74,13 +78,12 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
             "none" -> SideContent.NONE
             else -> SideContent.COVER_SPECTRUM
         },
-        fontFamily = config.get("font_family", "").take(100).trim(),
-        fontWeight = LyricFontWeight.fromStorage(
-            config.primitive("font_weight").toString().toDoubleOrNull()?.toInt()?.toString() ?: "400"
-        ),
-        fontSize = number("font_size", 22, 12, 72), maxWidth = number("max_width", 640, 280, 1200),
-        opacity = number("opacity", 96, 35, 100), offsetMs = number("offset_ms", 0, -2000, 2000)
+        fontFamily = readFontFamily(),
+        fontWeight = readFontWeight(),
+        fontSize = boundedNumber("font_size", 22), maxWidth = boundedNumber("max_width", 640),
+        opacity = boundedNumber("opacity", 96), offsetMs = boundedNumber("offset_ms", 0)
     ))
+    }
 
     private fun readPosition(): PositionState {
         val screen = config.get("screen", "")
@@ -111,8 +114,8 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
             if (bytes.isEmpty()) return false
             if (fingerprint?.contentEquals(bytes) == true) return true
             // Failed/partial writes must not replace the last usable snapshot with defaults.
-            val retainedPosition = accepted?.positionState()
-            val retainedFont = accepted?.fontState()
+            val retainedPosition = if (hasAccepted) accepted.positionState() else null
+            val retainedFont = if (hasAccepted) accepted.fontState() else null
             if (!config.reload(bytes)) return false
             val value = decodePreservingPluginSettings(retainedPosition, retainedFont)
             val positionRestored = restorePosition(retainedPosition)
@@ -161,9 +164,17 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
 
     private fun IslandSettings.positionState() = PositionState(screen, positionX, positionY, positionAnchor)
 
+    private fun readFontFamily(): String = config.get("font_family", "").take(100).trim()
+
+    private fun readFontWeight(): LyricFontWeight = LyricFontWeight.fromStorage(
+        config.primitive("font_weight").toString().toDoubleOrNull()?.toInt()?.toString() ?: "400"
+    )
+
+    private fun readFont(): FontState = FontState(readFontFamily(), readFontWeight())
+
     /** The font picker owns these keys; SPW's settings form can save an older snapshot. */
     private fun restoreFont(retained: FontState?): Boolean {
-        if (retained == null || decode().fontState() == retained) return false
+        if (retained == null || readFont() == retained) return false
         config.set("font_family", retained.family)
         config.set("font_weight", retained.weight.storageName)
         return true
@@ -176,6 +187,11 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
         is String -> raw.trim().toDoubleOrNull()
         is Number -> raw.toDouble()
         else -> null
+    }
+
+    private fun boundedNumber(key: String, default: Int): Int {
+        val limits = INTEGER_SETTINGS.getValue(key)
+        return number(key, default, limits.first, limits.last)
     }
 
     private fun number(key: String, default: Int, min: Int, max: Int): Int =
@@ -249,8 +265,8 @@ class HostSettings(private val manager: ConfigManager, private val changed: () -
                        change: (ConfigHelper) -> Unit) {
         synchronized(lock) {
             if (closed) return
-            val retainedPosition = if (replacesPosition) null else accepted?.positionState()
-            val retainedFont = if (replacesFont) null else accepted?.fontState()
+            val retainedPosition = if (replacesPosition || !hasAccepted) null else accepted.positionState()
+            val retainedFont = if (replacesFont || !hasAccepted) null else accepted.fontState()
             // Brief truncation and concurrent edits are normal for SPW's form. Retry a complete
             // read/merge/save, rather than saving defaults or reporting a transient race as failure.
             var saved = false

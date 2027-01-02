@@ -53,7 +53,15 @@ class IslandLyricsLayout private constructor(snapshot: PlaybackSnapshot, private
         private data class Key(val lines: List<LyricLine>, val title: String?, val wordTiming: Boolean,
                                val translationsResolved: Boolean, val settings: IslandSettings) {
             // Avoid hashing every word on each frame. Equality still checks all rows and settings.
-            override fun hashCode() = 31 * (lines.firstOrNull()?.startMs.hashCode()) + title.hashCode()
+            override fun hashCode(): Int {
+                var result = lines.firstOrNull()?.startMs.hashCode()
+                result = 31 * result + lines.size
+                result = 31 * result + title.hashCode()
+                result = 31 * result + (if (wordTiming) 1231 else 1237)
+                result = 31 * result + (if (translationsResolved) 1231 else 1237)
+                result = 31 * result + settings.hashCode()
+                return result
+            }
         }
         private val cache = object : LinkedHashMap<Key, IslandLyricsLayout>(16, .75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, IslandLyricsLayout>) = size > 24

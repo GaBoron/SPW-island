@@ -33,7 +33,8 @@ internal class LineContrastCache : AutoCloseable {
     class Line : AutoCloseable {
         private var output: Surface? = null
         private var shader: Shader? = null
-        private var transform: FloatArray? = null
+        private val transform = FloatArray(9)
+        private var hasTransform = false
         private var left = 0f
         private var right = 0f
         private var ascent = 0f
@@ -50,17 +51,17 @@ internal class LineContrastCache : AutoCloseable {
             shader = null
         }
 
-        // The transform is a fresh matrix product. Compare the exact sampling
-        // uniforms so even subpixel scrolling takes the original rendering path.
+        // Compare the exact sampling uniforms so even subpixel scrolling takes the original rendering path.
         inline fun resolve(matrix: FloatArray, left: Float, right: Float, ascent: Float, descent: Float,
                            color: Int, render: () -> Shader): Shader {
             val cached = shader
             val rgb = color and 0xffffff
-            if (cached != null && this.left == left && this.right == right &&
+            if (cached != null && hasTransform && this.left == left && this.right == right &&
                 this.ascent == ascent && this.descent == descent && this.rgb == rgb &&
                 transform.contentEquals(matrix)) return cached
             invalidate()
-            transform = matrix
+            matrix.copyInto(transform)
+            hasTransform = true
             this.left = left
             this.right = right
             this.ascent = ascent
@@ -71,6 +72,7 @@ internal class LineContrastCache : AutoCloseable {
 
         override fun close() {
             invalidate()
+            hasTransform = false
             output?.close()
             output = null
         }

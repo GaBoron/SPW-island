@@ -11,32 +11,35 @@ internal class WindowsSystemUi(private val changed: () -> Unit) : AutoCloseable 
     private external fun next(handle: Long): Int
     private external fun release(handle: Long)
 
-    private var enabled = false
-    private var closed = false
+    @Volatile private var enabled = false
+    @Volatile private var closed = false
     private var worker: Thread? = null
     private var handle = 0L
     private var generation = 0L
-    private var nextCheck = 0L
+    @Volatile private var nextCheck = 0L
     @Volatile var hiddenReason: String? = null
         private set
 
     init { WindowsEngine.ensureLoaded() }
 
-    @Synchronized fun update(active: Boolean, profile: PerformanceProfile) {
+    fun update(active: Boolean, profile: PerformanceProfile, now: Long = System.nanoTime()) {
         if (closed) return
-        val toggled = enabled != active
-        if (toggled) {
-            enabled = active
-            generation++
-            hiddenReason = if (active) "system_ui_pending" else null
-        }
-        val now = System.nanoTime()
-        if (toggled || active && now >= nextCheck) {
-            if (active && worker == null) {
-                worker = IslandLog.thread("SPW Island system UI") { observe() }.apply { isDaemon = true; start() }
+        if (enabled == active && (!active || now < nextCheck)) return
+        synchronized(this) {
+            if (closed) return
+            val toggled = enabled != active
+            if (toggled) {
+                enabled = active
+                generation++
+                hiddenReason = if (active) "system_ui_pending" else null
             }
-            nextCheck = now + profile.visibilityCheckIntervalMs * 1_000_000
-            request()
+            if (toggled || active && now >= nextCheck) {
+                if (active && worker == null) {
+                    worker = IslandLog.thread("SPW Island system UI") { observe() }.apply { isDaemon = true; start() }
+                }
+                nextCheck = now + profile.visibilityCheckIntervalMs * 1_000_000
+                request()
+            }
         }
     }
 

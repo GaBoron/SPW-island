@@ -13,7 +13,10 @@ internal object DiagnosticPrivacy {
     private val slashPath = Regex("(?<![\\w:])/(?!/)[^\\s\"<>)]*")
 
     fun text(value: Any?): String {
-        val raw = value?.toString().orEmpty()
+        if (value == null) return ""
+        if (value is Number || value is Boolean) return value.toString()
+        val raw = value.toString()
+        if (raw.isEmpty()) return ""
         var text = if (raw.length > 32_768) raw.take(24_576) + "\n<middle truncated>\n" + raw.takeLast(8192) else raw
         // Keep absolute paths recognizable until their complete suffix has been removed.
         text = slashPath.replace(windowsPath.replace(text, "<path>"), "<path>")

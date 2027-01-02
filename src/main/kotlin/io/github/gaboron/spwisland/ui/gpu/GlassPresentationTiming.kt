@@ -14,23 +14,36 @@ import org.jetbrains.skiko.SkiaLayerAnalytics
 internal class GlassPresentationTiming : SkiaLayerAnalytics, SkiaLayerAnalytics.DeviceAnalytics, AutoCloseable {
     private val latency = DiagnosticLatency("capture.source_to_present_return")
     private val interval = DiagnosticLatency("capture.fresh_present_interval")
-    private var previousNs: Long? = null
-    var sourceNs: Long? = null
+    private var hasPrevious = false
+    private var previousNs = 0L
+    private var hasSource = false
+    private var sourceNs = 0L
+
+    fun setSource(value: Long?) {
+        if (value == null) {
+            hasSource = false
+        } else {
+            sourceNs = value
+            hasSource = true
+        }
+    }
 
     override fun device(skikoVersion: String, os: OS, api: GraphicsApi, deviceName: String?) = this
 
     override fun afterFrameRender() {
-        val source = sourceNs ?: return
-        sourceNs = null
+        if (!hasSource) return
+        val source = sourceNs
+        hasSource = false
         val now = System.nanoTime()
         latency.record(now - source, 0, PerformanceProfile.STANDARD)
-        previousNs?.let { interval.record(now - it, 0, PerformanceProfile.STANDARD) }
+        if (hasPrevious) interval.record(now - previousNs, 0, PerformanceProfile.STANDARD)
         previousNs = now
+        hasPrevious = true
     }
 
     fun resetInterval() {
-        previousNs = null
-        sourceNs = null
+        hasPrevious = false
+        hasSource = false
     }
 
     override fun close() {

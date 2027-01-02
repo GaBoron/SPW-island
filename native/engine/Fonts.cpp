@@ -27,7 +27,7 @@ std::wstring localized(IDWriteLocalizedStrings* names, const wchar_t* locale) {
     return text;
 }
 
-std::wstring fontPath(IDWriteFont* font, Face& item) {
+std::wstring fontPath(IDWriteFont* font, Face& item, bool loadCoverage) {
     ComPtr<IDWriteFontFace> face;
     ComPtr<IDWriteFontFile> file;
     ComPtr<IDWriteFontFileLoader> loader;
@@ -36,13 +36,15 @@ std::wstring fontPath(IDWriteFont* font, Face& item) {
     const void* key = nullptr;
     if (FAILED(font->CreateFontFace(&face))) return {};
     item.index = face->GetIndex();
-    ComPtr<IDWriteFontFace1> extended;
-    if (SUCCEEDED(face.As(&extended))) {
-        UINT32 size{};
-        extended->GetUnicodeRanges(0, nullptr, &size);
-        if (size) {
-            item.coverage.resize(size);
-            if (FAILED(extended->GetUnicodeRanges(size, item.coverage.data(), &size))) item.coverage.clear();
+    if (loadCoverage) {
+        ComPtr<IDWriteFontFace1> extended;
+        if (SUCCEEDED(face.As(&extended))) {
+            UINT32 size{};
+            extended->GetUnicodeRanges(0, nullptr, &size);
+            if (size) {
+                item.coverage.resize(size);
+                if (FAILED(extended->GetUnicodeRanges(size, item.coverage.data(), &size))) item.coverage.clear();
+            }
         }
     }
     if (FAILED(face->GetFiles(&count, file.GetAddressOf())) ||
@@ -124,7 +126,7 @@ std::shared_ptr<Catalog> enumerate(bool refresh, const std::wstring* requested =
             const auto weight = std::clamp(static_cast<int>(font->GetWeight()), 100, 900);
             if (item.faces.empty()) item.category = category(font.Get());
             Face face{std::move(name), std::move(label), {}, weight, font->GetStyle() != DWRITE_FONT_STYLE_NORMAL};
-            face.path = fontPath(font.Get(), face);
+            face.path = fontPath(font.Get(), face, requested == nullptr);
             face.localizedName = localized(full.Get(), locale);
             face.postscript = localized(postscript.Get(), L"en-us");
             item.faces.push_back(std::move(face));

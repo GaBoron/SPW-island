@@ -51,15 +51,21 @@ internal class WindowsGpuInput(private val owner: Window) : AutoCloseable {
 
     fun update(key: Any, clickThrough: Boolean, shape: () -> Shape) {
         if (clickThrough || !owner.isVisible) {
-            window.isVisible = false
+            if (window.isVisible) window.isVisible = false
             return
         }
-        if (window.bounds != owner.bounds) window.bounds = owner.bounds
+        val x = owner.x
+        val y = owner.y
+        val width = owner.width
+        val height = owner.height
+        if (window.x != x || window.y != y || window.width != width || window.height != height) {
+            window.setBounds(x, y, width, height)
+        }
         if (regionKey != key) { window.shape = shape(); regionKey = key }
         if (!window.isVisible) window.isVisible = true
     }
 
-    fun hide() { window.isVisible = false }
+    fun hide() { if (window.isVisible) window.isVisible = false }
 
     fun verifyNativeState() {
         if (owner.isVisible && window.isVisible) {

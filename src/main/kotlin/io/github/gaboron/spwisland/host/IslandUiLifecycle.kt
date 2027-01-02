@@ -56,10 +56,10 @@ internal class IslandUiLifecycle(
     }
 
     private fun dispose() {
-        val previous = window
+        val previous = window ?: return
         window = null
         val operation = IslandLog.operation("window", "dispose")
-        try { IslandLog.timed("window.dispose.edt") { previous?.close() }; operation.close() } catch (error: Throwable) {
+        try { IslandLog.timed("window.dispose.edt") { previous.close() }; operation.close() } catch (error: Throwable) {
             operation.failed(error); report(error)
         }
     }

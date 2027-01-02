@@ -28,6 +28,7 @@ internal class HostPlayerVisibility(
     private val settings: () -> IslandSettings,
     private val changed: () -> Unit
 ) : AutoCloseable {
+    private val stateLock = Any()
     private val worker = DiagnosticExecutors.scheduled(IslandLog.threads("SPW Island player visibility"))
     private val generation = AtomicLong()
     @Volatile private var closed = false
@@ -69,8 +70,12 @@ internal class HostPlayerVisibility(
                 unavailable("无法读取播放页观察权限；词岛保持显示。")
             }
         } finally {
-            if (!closed && wanted()) pending = worker.schedule(::reconcile,
-                settings().performance.visibilityCheckIntervalMs, TimeUnit.MILLISECONDS)
+            if (!closed && wanted()) try {
+                pending = worker.schedule(::reconcile,
+                    settings().performance.visibilityCheckIntervalMs, TimeUnit.MILLISECONDS)
+            } catch (error: RejectedExecutionException) {
+                if (!closed) throw error
+            }
         }
     }
 
@@ -102,8 +107,10 @@ internal class HostPlayerVisibility(
                         if (valid(token)) {
                             observation = prepared
                             prepared.install()
-                            if (!valid(token)) prepared.close()
-                            else submit {
+                            if (!valid(token)) {
+                                if (observation === prepared) observation = null
+                                prepared.close()
+                            } else submit {
                                 if (valid(token)) {
                                     retriedAfterCacheMiss = false
                                     notified = null
@@ -120,9 +127,15 @@ internal class HostPlayerVisibility(
     private fun valid(token: Long): Boolean = generation.get() == token && wanted() &&
         WorkshopApi.manager.isPermissionGranted(PluginPermission.CLASS_TRANSFORM)
 
-    private fun publish(value: Boolean) {
-        if (hidden != value) {
-            hidden = value
+    private fun publish(value: Boolean, expectedToken: Long? = null) {
+        val notify = synchronized(stateLock) {
+            if (expectedToken != null && !valid(expectedToken)) return
+            if (hidden == value) false else {
+                hidden = value
+                true
+            }
+        }
+        if (notify) {
             IslandLog.state("window", "host_player_foreground", value.toString())
             changed()
         }
@@ -188,7 +201,7 @@ internal class HostPlayerVisibility(
             val constructor = bridge.getConstructor(Any::class.java, String::class.java, String::class.java,
                 String::class.java, List::class.java, Any::class.java, Method::class.java,
                 Consumer::class.java, Consumer::class.java)
-            val changed = Consumer<Boolean> { value -> submit { if (valid(token)) publish(value) } }
+            val changed = Consumer<Boolean> { value -> submit { publish(value, token) } }
             val failure = Consumer<Throwable> { error -> failed(token, error) }
             handle = constructor.newInstance(WorkshopApi.hookRegistrar, site.owner.replace('/', '.'), site.name,
                 caller, parameters, sheetLocal.invoke(null), expanded, changed, failure) as AutoCloseable

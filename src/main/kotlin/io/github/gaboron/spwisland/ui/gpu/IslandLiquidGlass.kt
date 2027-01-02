@@ -19,8 +19,10 @@ internal class IslandLiquidGlass : AutoCloseable {
     private var paint: Paint? = null
     private var materialEffect: RuntimeEffect? = null
     private var materialBuilder: RuntimeShaderBuilder? = null
-    private data class MaterialKey(val opacity: Int, val progress: Float, val shade: Int, val tint: Int)
-    private var materialKey: MaterialKey? = null
+    private var materialValid = false
+    private var lastOpacity = 0
+    private var lastProgressX = 0f
+    private var lastShade = 0
     var materialShader: Shader? = null
         private set
     private var contourGeneration = -1L
@@ -33,8 +35,7 @@ internal class IslandLiquidGlass : AutoCloseable {
 
     fun draw(canvas: Canvas, path: Path, shape: Shape, geometry: Any, nominalSize: Float,
              sample: WindowsDesktopBackdrop.Sample, opacity: Int, progress: Float,
-             progressOpacity: Float, width: Int, surfaceColor: Int = 0xff000000.toInt(),
-             context: DirectContext? = null): Boolean {
+             progressOpacity: Float, width: Int, context: DirectContext? = null): Boolean {
         if (failure != null) return false
         val bounds = path.bounds
         if (!sample.covers(bounds.left, bounds.top, bounds.right, bounds.bottom,
@@ -46,10 +47,7 @@ internal class IslandLiquidGlass : AutoCloseable {
                 RuntimeShaderBuilder(compiled).also { builder = it }
             }
             contour.update(path, shape, geometry, sample.scaleX, sample.scaleY, context)
-            if (context == null) background.update(sample)
-            else background.update(sample, bounds) { w, h ->
-                Surface.makeRenderTarget(context, true, ImageInfo(w, h, ColorType.BGRA_8888, ColorAlphaType.PREMUL))
-            }
+            background.update(sample, bounds, context)
             val geometryChanged = contourGeneration != contour.generation || lensSize != nominalSize
             val target = paint ?: Paint().apply { isAntiAlias = true }.also { paint = it }
             if (geometryChanged) {
@@ -75,36 +73,36 @@ internal class IslandLiquidGlass : AutoCloseable {
                 val next = program.makeShader()
                 shader?.close()
                 shader = next
-                materialKey = null
+                materialValid = false
             }
             direct = context
             deviceScale = sample.scaleY
-            target.shader = material(opacity, progress, progressOpacity, width, surfaceColor)
+            target.shader = material(opacity, progress, progressOpacity, width)
             canvas.drawPath(path, target)
             true
         } catch (error: Throwable) {
             IslandLog.failure("IslandLiquidGlass", "caught.error", error); disable(error); false }
     }
 
-    private fun material(opacity: Int, progress: Float, progressOpacity: Float, width: Int, surfaceColor: Int): Shader {
+    private fun material(opacity: Int, progress: Float, progressOpacity: Float, width: Int): Shader {
         // With no visible fill, playback time does not change any material pixel.
         val shade = (25.5f * progressOpacity).roundToInt().coerceIn(0, 255)
         val progressX = if (shade == 0) 0f else width * progress
-        val nextKey = MaterialKey(opacity, progressX, shade, surfaceColor)
-        if (materialKey == nextKey) return checkNotNull(materialShader)
+        if (materialValid && lastOpacity == opacity && lastProgressX == progressX && lastShade == shade) {
+            return checkNotNull(materialShader)
+        }
         val program = materialBuilder ?: run {
             val compiled = RuntimeEffect.makeForShader(IslandGlassShaders.MATERIAL)
             materialEffect = compiled
-            RuntimeShaderBuilder(compiled).also { materialBuilder = it }
+            RuntimeShaderBuilder(compiled).apply { uniform("surfaceTint", 0f, 0f, 0f) }.also { materialBuilder = it }
         }
         program.child("lens", checkNotNull(shader))
         program.uniform("surfaceAlpha", (.5f * opacity / 100f * 255f).roundToInt().coerceIn(0, 255) / 255f)
-        program.uniform("surfaceTint", (surfaceColor ushr 16 and 255) / 255f,
-            (surfaceColor ushr 8 and 255) / 255f, (surfaceColor and 255) / 255f)
         program.uniform("progressX", progressX)
         program.uniform("progressShade", shade / 255f)
         val next = program.makeShader()
-        materialShader?.close(); materialShader = next; materialKey = nextKey
+        materialShader?.close(); materialShader = next
+        lastOpacity = opacity; lastProgressX = progressX; lastShade = shade; materialValid = true
         return next
     }
 
@@ -128,7 +126,7 @@ internal class IslandLiquidGlass : AutoCloseable {
         paint?.close(); paint = null
         materialShader?.close(); materialShader = null
         materialBuilder?.close(); materialBuilder = null
-        materialEffect?.close(); materialEffect = null; materialKey = null
+        materialEffect?.close(); materialEffect = null; materialValid = false
         shader?.close(); shader = null
         highlight?.close(); highlight = null
         contour.close(); background.close()

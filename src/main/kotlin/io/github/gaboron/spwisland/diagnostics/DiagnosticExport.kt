@@ -33,41 +33,48 @@ internal object DiagnosticExport {
             val destination = directory.parent.resolve("diagnostics-${java.time.LocalDateTime.now()
                 .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))}-${java.util.UUID.randomUUID().toString().take(8)}.zip")
             val partial = destination.resolveSibling("${destination.fileName}.partial")
-            ZipOutputStream(Files.newOutputStream(partial, CREATE_NEW)).use { zip ->
-                zip.putNextEntry(ZipEntry("environment.json"))
-                zip.write(GsonBuilder().setPrettyPrinting().create().toJson(IslandLog.environment() +
-                    mapOf("session" to IslandLog.session, "hostLogFlushed" to flushed,
-                        "notice" to "Inspect exception stacks before sharing; no automatic upload.")).toByteArray(Charsets.UTF_8))
-                zip.closeEntry()
-                zip.putNextEntry(ZipEntry("latest-state.json"))
-                zip.write(GsonBuilder().setPrettyPrinting().create().toJson(snapshot + mapOf(
-                    "notice" to "Latest recorded observations with age; no fresh UI query. Frame production and OS visibility do not verify compositor output."
-                )).toByteArray(Charsets.UTF_8))
-                zip.closeEntry()
-                val deadline = java.time.Instant.now().minus(10, java.time.temporal.ChronoUnit.DAYS)
-                for (file in DiagnosticStorage(directory).files()) {
-                    val channel = try {
-                        if (!Files.isRegularFile(file, NOFOLLOW_LINKS) || Files.getLastModifiedTime(file).toInstant() < deadline) continue
-                        java.nio.channels.FileChannel.open(file, java.nio.file.StandardOpenOption.READ, NOFOLLOW_LINKS)
-                    } catch (_: java.nio.file.NoSuchFileException) {
-                        IslandLog.warn("diagnostics", "export.file_rotated", mapOf("file" to file.fileName)); continue
-                    }
-                    channel.use {
-                        zip.putNextEntry(ZipEntry("logs/${file.fileName}"))
-                        // Snapshot the open file descriptor: retention may unlink its directory entry.
-                        var remaining = channel.size().coerceAtMost(5L * 1_048_576)
-                        val input = java.nio.channels.Channels.newInputStream(channel)
-                        val buffer = ByteArray(8192)
-                        while (remaining > 0) {
-                            val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
-                            if (read < 0) break
-                            zip.write(buffer, 0, read); remaining -= read
+            try {
+                val prettyGson = GsonBuilder().setPrettyPrinting().create()
+                val buffer = ByteArray(8192)
+                ZipOutputStream(Files.newOutputStream(partial, CREATE_NEW)).use { zip ->
+                    zip.putNextEntry(ZipEntry("environment.json"))
+                    zip.write(prettyGson.toJson(IslandLog.environment() +
+                        mapOf("session" to IslandLog.session, "hostLogFlushed" to flushed,
+                            "notice" to "Inspect exception stacks before sharing; no automatic upload.")).toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                    zip.putNextEntry(ZipEntry("latest-state.json"))
+                    zip.write(prettyGson.toJson(snapshot + mapOf(
+                        "notice" to "Latest recorded observations with age; no fresh UI query. Frame production and OS visibility do not verify compositor output."
+                    )).toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                    val deadline = java.time.Instant.now().minus(10, java.time.temporal.ChronoUnit.DAYS)
+                    for (file in DiagnosticStorage(directory).files()) {
+                        val channel = try {
+                            if (!Files.isRegularFile(file, NOFOLLOW_LINKS) ||
+                                Files.getLastModifiedTime(file, NOFOLLOW_LINKS).toInstant() < deadline) continue
+                            java.nio.channels.FileChannel.open(file, java.nio.file.StandardOpenOption.READ, NOFOLLOW_LINKS)
+                        } catch (_: java.nio.file.NoSuchFileException) {
+                            IslandLog.warn("diagnostics", "export.file_rotated", mapOf("file" to file.fileName)); continue
                         }
-                        zip.closeEntry()
+                        channel.use {
+                            zip.putNextEntry(ZipEntry("logs/${file.fileName}"))
+                            // Snapshot the open file descriptor: retention may unlink its directory entry.
+                            var remaining = channel.size().coerceAtMost(5L * 1_048_576)
+                            val input = java.nio.channels.Channels.newInputStream(channel)
+                            while (remaining > 0) {
+                                val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                                if (read < 0) break
+                                zip.write(buffer, 0, read); remaining -= read
+                            }
+                            zip.closeEntry()
+                        }
                     }
                 }
+                Files.move(partial, destination)
+            } catch (error: Throwable) {
+                runCatching { Files.deleteIfExists(partial) }
+                throw error
             }
-            Files.move(partial, destination)
             operation.close()
             return destination
         } catch (error: Throwable) { operation.failed(error); throw error }

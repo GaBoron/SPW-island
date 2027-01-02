@@ -7,6 +7,7 @@
 namespace skiko {
 struct Api {
     jfieldID pointer{};
+    jclass canvasClass{}, paintClass{}, shaderClass{}, pathBuilderClass{}, managedClass{};
     jlong paintFinalizer{}, shaderFinalizer{};
     jlong (JNICALL *makePaint)(JNIEnv*, jclass);
     void (JNICALL *release)(JNIEnv*, jclass, jlong, jlong);

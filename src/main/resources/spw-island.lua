@@ -160,6 +160,7 @@ local function upload(d, w, h)
     gs.gs_texture_set_image(d.texture,d.buffer,w*4,false)
     if not d.filter then return true end
     d.target = d.target or obs.gs_texrender_create(obs.GS_RGBA,obs.GS_ZS_NONE)
+    if d.target == nil then return false end
     obs.gs_texrender_reset(d.target)
     if not obs.gs_texrender_begin(d.target,w,h) then return false end
     obs.gs_ortho(0,w,0,h,-100,100)
@@ -188,7 +189,9 @@ local function receive(d)
     if seq == d.sequence or seq%2 == 1 then return d.ready end
     local w,h,mode,x,y,cw,ch,scale = a[3],a[4],a[5],a[6],a[7],a[8],a[9],a[10]
     if w < 1 or h < 1 or w > 3600 or h > 1024 or mode > 2 or x > 100 or y > 100
-        or cw < 320 or cw > 7680 or ch < 180 or ch > 4320 or scale < 25 or scale > 300 then return false end
+        or cw < 320 or cw > 7680 or ch < 180 or ch > 4320 or scale < 25 or scale > 300 then
+        return seq ~= a[1] and d.ready or false
+    end
     local rows = d.filter and mode > 0 and h*2 or h
     local count = w*rows*4
     if not d.buffer or ffi.sizeof(d.buffer) < count then d.buffer = ffi.new("uint8_t[?]",count) end
@@ -220,10 +223,11 @@ local function render_source(d)
     obs.gs_blend_state_pop()
 end
 
+local pair_vec
 local function pair(param,x,y)
-    local vec = obs.vec2()
-    obs.vec2_set(vec,x,y)
-    obs.gs_effect_set_vec2(param,vec)
+    pair_vec = pair_vec or obs.vec2()
+    obs.vec2_set(pair_vec,x,y)
+    obs.gs_effect_set_vec2(param,pair_vec)
 end
 
 local function ensure_effect(d)

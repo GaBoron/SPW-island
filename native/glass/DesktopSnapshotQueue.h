@@ -92,9 +92,8 @@ public:
     void prepareNext() noexcept {
         // Only pre-create a placed resource for a stable crop. Committed
         // allocations have no page budget and stay strictly demand-driven.
-        if (!capacity || prepared) return;
+        if (!capacity || prepared || !stableSize) return;
         if (!page && FAILED(newPage())) return;
-        if (!stableSize) return;
         try {
             prepared = allocate(previous);
         } catch (...) {

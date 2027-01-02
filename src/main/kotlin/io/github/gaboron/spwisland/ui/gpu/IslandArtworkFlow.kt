@@ -9,7 +9,12 @@ import org.jetbrains.skia.*
 /** The island's existing render loop drives the flow. Only a new cover needs a blurred texture. */
 internal class IslandArtworkFlow(private val resources: IslandGpuResources) : AutoCloseable {
     private class Texture(val image: Image) : AutoCloseable {
-        val shader = image.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR)
+        val shader = try {
+            image.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR)
+        } catch (error: Throwable) {
+            image.close()
+            throw error
+        }
 
         override fun close() {
             shader.close()
@@ -23,17 +28,27 @@ internal class IslandArtworkFlow(private val resources: IslandGpuResources) : Au
     private var incoming: Texture? = null
     private var outgoing: Texture? = null
     private var artwork: CoverArtwork? = null
-    private var missingSince: Long? = null
+    private var hasMissingSince = false
+    private var missingSince = 0L
     private var transitionStart = 0L
-    private var origin: Long? = null
+    private var hasOrigin = false
+    private var origin = 0L
 
     fun draw(canvas: Canvas, path: Path, frame: IslandGpuFrame, fill: Float, now: Long) {
-        val start = origin ?: now.also { origin = it }
+        if (!hasOrigin) {
+            origin = now
+            hasOrigin = true
+        }
+        val start = origin
         val cover = frame.snapshot.metadata.cover
         // Metadata can arrive after the track change. Keep the previous artwork during that gap.
-        if (cover != null || artwork == null) missingSince = null
-        else if (missingSince == null) missingSince = now
-        val pending = missingSince?.let { now - it < 450_000_000L } == true
+        if (cover != null || artwork == null) {
+            hasMissingSince = false
+        } else if (!hasMissingSince) {
+            missingSince = now
+            hasMissingSince = true
+        }
+        val pending = hasMissingSince && now - missingSince < 450_000_000L
         if (incoming == null || (artwork !== cover && !pending)) retarget(cover, now)
         val blend = transition(now)
         if (outgoing != null && blend >= 1f) {

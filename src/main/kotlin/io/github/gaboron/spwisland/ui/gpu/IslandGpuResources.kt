@@ -3,6 +3,7 @@ package io.github.gaboron.spwisland.ui.gpu
 
 import io.github.gaboron.spwisland.core.CoverArtwork
 import io.github.gaboron.spwisland.core.Word
+import io.github.gaboron.spwisland.ui.LyricGlyphOutline
 import io.github.gaboron.spwisland.ui.ShapedText
 import io.github.gaboron.spwisland.ui.WordGeometry
 import org.jetbrains.skia.*
@@ -25,20 +26,30 @@ internal class IslandGpuResources : AutoCloseable {
     }
     val glow = NativePaint()
     private val opacity = NativePaint()
-    var brushes = run {
+    var brushes = try {
         NativeDraw.ensureBound()
         NativeDraw.createBrushes().also { check(it != 0L) { "无法创建歌词画笔" } }
+    } catch (error: Throwable) {
+        fill.close(); stroke.close(); glow.close(); opacity.close()
+        throw error
     }
         private set
-    private var fillColor: Int? = null
+    private var fillColorSet = false
+    private var fillColor = 0
     private var fillAlpha = Float.NaN
     private var fillBlend: BlendMode? = null
-    private var strokeColor: Int? = null
+    private var strokeColorSet = false
+    private var strokeColor = 0
     private var strokeAlpha = Float.NaN
     private var strokeSize = Float.NaN
 
     fun fill(color: Int, alpha: Float = 1f, blend: BlendMode = BlendMode.SRC_OVER): NativePaint {
-        if (fillColor != color) { fill.color = color; fillColor = color; fillAlpha = Float.NaN }
+        if (!fillColorSet || fillColor != color) {
+            fill.color = color
+            fillColor = color
+            fillColorSet = true
+            fillAlpha = (color ushr 24) / 255f
+        }
         val combined = (color ushr 24) / 255f * alpha
         if (fillAlpha != combined) { fill.setAlphaf(combined); fillAlpha = combined }
         if (fillBlend != blend) { fill.blendMode = blend; fillBlend = blend }
@@ -46,7 +57,12 @@ internal class IslandGpuResources : AutoCloseable {
     }
 
     fun stroke(color: Int, width: Float, alpha: Float = 1f): NativePaint {
-        if (strokeColor != color) { stroke.color = color; strokeColor = color; strokeAlpha = Float.NaN }
+        if (!strokeColorSet || strokeColor != color) {
+            stroke.color = color
+            strokeColor = color
+            strokeColorSet = true
+            strokeAlpha = (color ushr 24) / 255f
+        }
         val combined = (color ushr 24) / 255f * alpha
         if (strokeAlpha != combined) { stroke.setAlphaf(combined); strokeAlpha = combined }
         if (strokeSize != width) { stroke.strokeWidth = width; strokeSize = width }
@@ -83,10 +99,11 @@ internal class IslandGpuResources : AutoCloseable {
         return line
     }
 
-    fun timedRun(shaped: ShapedText, words: List<Word>, first: Int, start: Int): TimedRun {
+    fun timedRun(shaped: ShapedText, words: List<Word>, first: Int, start: Int,
+                 contours: LyricGlyphOutline? = null): TimedRun {
         val index = timed.indexOfFirst { it.shaped === shaped && it.words === words && it.first == first }
         if (index == 0) return timed[0]
-        val run = if (index < 0) TimedRun(shaped, words, first, start, commands) else timed.removeAt(index)
+        val run = if (index < 0) TimedRun(shaped, words, first, start, commands, contours) else timed.removeAt(index)
         timed.add(0, run)
         if (timed.size > 4) timed.removeLast().close()
         return run

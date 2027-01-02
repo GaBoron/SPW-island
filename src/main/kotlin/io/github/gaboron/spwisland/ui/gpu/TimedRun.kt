@@ -4,7 +4,6 @@ package io.github.gaboron.spwisland.ui.gpu
 import io.github.gaboron.spwisland.core.Word
 import io.github.gaboron.spwisland.ui.ShapedText
 import io.github.gaboron.spwisland.ui.LyricGlyphOutline
-import io.github.gaboron.spwisland.ui.WordGeometry
 import org.jetbrains.skia.Path
 import java.awt.geom.Rectangle2D
 import java.nio.ByteBuffer
@@ -14,6 +13,8 @@ import java.nio.ByteOrder
  * Bidi selections need not be ordered by x, so use the union of actual word bounds. */
 internal class TimedLine(val shaped: ShapedText, val words: List<Word>) {
     class Span(val first: Int, val start: Int, val left: Double, val right: Double)
+
+    val contours: LyricGlyphOutline? by lazy { LyricGlyphOutline.from(shaped.outline) }
 
     val spans: List<Span> = buildList {
         var offset = 0
@@ -36,7 +37,7 @@ internal class TimedLine(val shaped: ShapedText, val words: List<Word>) {
 
 /** Logical selection paths preserve bidi shaping while individual glyphs are being prepared. */
 internal class TimedRun(val shaped: ShapedText, val words: List<Word>, val first: Int, start: Int,
-                        commands: ShapeCommands) : AutoCloseable {
+                        commands: ShapeCommands, sharedContours: LyricGlyphOutline? = null) : AutoCloseable {
     companion object {
         const val CAPACITY = 128
     }
@@ -51,7 +52,9 @@ internal class TimedRun(val shaped: ShapedText, val words: List<Word>, val first
 
     init {
         val clips = ArrayList<Path>(count)
-        val contours = if (words.size <= WordGeometry.MAX_CELLS) LyricGlyphOutline.from(shaped.outline) else null
+        // LyricGlyphOutline.from and Budget bound total work independently of word count.
+        val contours = sharedContours ?: LyricGlyphOutline.from(shaped.outline)
+        val budget = LyricGlyphOutline.Budget()
         var offset = start
         try {
             for (i in first until first + count) {
@@ -65,7 +68,7 @@ internal class TimedRun(val shaped: ShapedText, val words: List<Word>, val first
                 // Select whole contours, including ink crossing the selection boundary.
                 // Skia still clips each fill against the original bidi selection.
                 val area = Rectangle2D.Double(box.x - 2, box.y - 2, box.width + 4, box.height + 4)
-                ink[i - first] = contours?.nearby(area)?.let(commands::path)
+                ink[i - first] = contours?.nearby(area, budget)?.let(commands::path)
                 offset = next
             }
             paths = clips.toTypedArray()

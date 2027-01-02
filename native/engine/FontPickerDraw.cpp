@@ -61,14 +61,17 @@ void Drawing::fill(Rect bounds, UINT32 color, float radius, UINT32 border) {
 }
 
 void Drawing::background(float w, float h) {
-    D2D1_GRADIENT_STOP stops[] = {{0, D2D1::ColorF(0x303547u)}, {.5f, D2D1::ColorF(0x181d27u)},
-                                 {1, D2D1::ColorF(0x28232eu)}};
-    ComPtr<ID2D1GradientStopCollection> colors;
-    ComPtr<ID2D1LinearGradientBrush> gradient;
-    require(SUCCEEDED(target->CreateGradientStopCollection(stops, 3, &colors)));
-    require(SUCCEEDED(target->CreateLinearGradientBrush(
-        D2D1::LinearGradientBrushProperties({0, 0}, {w, h}), colors.Get(), &gradient)));
-    target->FillRectangle({0, 0, w, h}, gradient.Get());
+    if (!backgroundBrush) {
+        D2D1_GRADIENT_STOP stops[] = {{0, D2D1::ColorF(0x303547u)}, {.5f, D2D1::ColorF(0x181d27u)},
+                                     {1, D2D1::ColorF(0x28232eu)}};
+        ComPtr<ID2D1GradientStopCollection> colors;
+        require(SUCCEEDED(target->CreateGradientStopCollection(stops, 3, &colors)));
+        require(SUCCEEDED(target->CreateLinearGradientBrush(
+            D2D1::LinearGradientBrushProperties({0, 0}, {w, h}), colors.Get(), &backgroundBrush)));
+    } else {
+        backgroundBrush->SetEndPoint({w, h});
+    }
+    target->FillRectangle({0, 0, w, h}, backgroundBrush.Get());
 }
 
 void Picker::button(Rect box, const std::wstring& label, Action action, size_t value, bool active) {
@@ -181,7 +184,7 @@ void Picker::render() {
             button({width - 116, y, width - 22, y + 38}, L"确定", Action::accept, 0, true);
             const auto result = draw.target->EndDraw();
             if (result == D2DERR_RECREATE_TARGET) {
-                draw.image.Reset(); draw.brush.Reset(); draw.target.Reset();
+                draw.image.Reset(); draw.backgroundBrush.Reset(); draw.brush.Reset(); draw.target.Reset();
                 InvalidateRect(window, nullptr, FALSE);
             } else require(SUCCEEDED(result));
         } catch (...) {

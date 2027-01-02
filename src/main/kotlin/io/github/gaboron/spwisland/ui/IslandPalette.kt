@@ -40,15 +40,33 @@ internal data class IslandPalette(val theme: IslandTheme, val lyric: Color, val 
     fun colors(text: Color, forceOutline: Boolean = false) =
         LyricColors(text, theme.dim, theme.outline.takeIf { lyricOutline || forceOutline })
 
-    /** Replace the base tint at the same opacity. */
-    fun progressFill(alpha: Int, amount: Double, base: Color = background): Color {
+    private val backgroundFillTarget by lazy(LazyThreadSafetyMode.PUBLICATION) { progressTargetRgb(background) }
+    private val blackFillTarget by lazy(LazyThreadSafetyMode.PUBLICATION) { progressTargetRgb(Color.BLACK) }
+
+    private fun progressTargetRgb(base: Color): Int {
         val hsb = Color.RGBtoHSB(base.red, base.green, base.blue, null)
         val brightness = if (theme.light) hsb[2] - .10f
             else (hsb[2] + .10f).coerceAtMost(maxOf(lyric.red, lyric.green, lyric.blue) / 255f * .35f)
-        val filled = Color.getHSBColor(hsb[0], hsb[1] * .82f, brightness)
-        fun mix(a: Int, b: Int) = (a + (b - a) * amount).roundToInt().coerceIn(0, 255)
-        return Color(mix(base.red, filled.red), mix(base.green, filled.green), mix(base.blue, filled.blue), alpha)
+        return Color.HSBtoRGB(hsb[0], hsb[1] * .82f, brightness)
     }
+
+    /** Replace the base tint at the same opacity without allocating Color/HSB objects per frame. */
+    fun progressFillRgb(alpha: Int, amount: Double, base: Color = background): Int {
+        val filled = when {
+            base === background -> backgroundFillTarget
+            base === Color.BLACK -> blackFillTarget
+            else -> progressTargetRgb(base)
+        }
+        fun mix(a: Int, b: Int) = (a + (b - a) * amount).roundToInt().coerceIn(0, 255)
+        val r = mix(base.red, filled ushr 16 and 255)
+        val g = mix(base.green, filled ushr 8 and 255)
+        val b = mix(base.blue, filled and 255)
+        return ((alpha and 255) shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    /** Replace the base tint at the same opacity. */
+    fun progressFill(alpha: Int, amount: Double, base: Color = background): Color =
+        Color(progressFillRgb(alpha, amount, base), true)
 
     companion object {
         private val FLOW_BACKGROUND = Color(31, 41, 67)

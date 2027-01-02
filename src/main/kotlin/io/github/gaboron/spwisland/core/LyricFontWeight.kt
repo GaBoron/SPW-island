@@ -7,14 +7,8 @@ data class LyricFontWeight(val value: Int) : java.io.Serializable {
     val storageName: String get() = value.toString()
 
     companion object {
-        val THIN = LyricFontWeight(100)
-        val LIGHT = LyricFontWeight(300)
-        val DEMI_LIGHT = LyricFontWeight(350)
         val REGULAR = LyricFontWeight(400)
-        val MEDIUM = LyricFontWeight(500)
         val BOLD = LyricFontWeight(700)
-        val BLACK = LyricFontWeight(900)
-        val entries = listOf(THIN, LIGHT, DEMI_LIGHT, REGULAR, MEDIUM, BOLD, BLACK)
 
         fun fromStorage(value: String): LyricFontWeight =
             value.toIntOrNull()?.takeIf { it in 100..900 }?.let(::LyricFontWeight) ?: REGULAR

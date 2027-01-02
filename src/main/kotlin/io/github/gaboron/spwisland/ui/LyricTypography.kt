@@ -13,17 +13,18 @@ import java.util.Locale
 /** Shared shaping from the bundled font for identical measurement and drawing. */
 object LyricTypography {
     val context = FontRenderContext(AffineTransform(), true, true)
-    private data class Key(val text: String, val font: Font, val fallbackFont: Font, val glyphFallbackFont: Font)
+    private data class Key(val text: String, val font: Font, val fallbackFont: Font)
     private val layouts = object : LinkedHashMap<Key, ShapedText>(64, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, ShapedText>) = size > 96
     }
 
     fun shape(text: String, font: Font,
-              fallbackFont: Font = SystemUiFont.derive(font.style, font.size2D)): ShapedText {
-        val glyphFallbackFont = SystemUiFont.glyphFallback(fallbackFont)
-        val key = Key(text, font, fallbackFont, glyphFallbackFont)
-        synchronized(layouts) { layouts[key]?.let { return it } }
+              fallbackFont: Font = SystemUiFont.derive(font.style, font.size2D),
+              cache: Boolean = true): ShapedText {
+        val key = if (cache) Key(text, font, fallbackFont) else null
+        if (key != null) synchronized(layouts) { layouts[key]?.let { return it } }
         require(text.isNotEmpty())
+        val glyphFallbackFont = SystemUiFont.glyphFallback(fallbackFont)
         val attributed = AttributedString(text)
         val breaks = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(text) }
         var start = breaks.first()
@@ -41,17 +42,25 @@ object LyricTypography {
             end = breaks.next()
         }
         val shaped = ShapedText(TextLayout(attributed.iterator, context))
-        return synchronized(layouts) { layouts.getOrPut(key) { shaped } }
+        return if (key != null) synchronized(layouts) { layouts.getOrPut(key) { shaped } } else shaped
     }
 }
 
 class ShapedText(val layout: TextLayout) {
     val outline by lazy { layout.getOutline(null) }
     // Include ink overhangs as well as advances; ceil is applied only at the window boundary.
-    val left = minOf(0f, layout.bounds.minX.toFloat())
-    val right = maxOf(layout.advance, layout.bounds.maxX.toFloat())
-    val width = right - left
-    val top = layout.bounds.minY.toFloat()
-    val bottom = layout.bounds.maxY.toFloat()
-    val height = bottom - top
+    val left: Float
+    val right: Float
+    val width: Float
+    val top: Float
+    val height: Float
+
+    init {
+        val bounds = layout.bounds
+        left = minOf(0f, bounds.minX.toFloat())
+        right = maxOf(layout.advance, bounds.maxX.toFloat())
+        width = right - left
+        top = bounds.minY.toFloat()
+        height = bounds.maxY.toFloat() - top
+    }
 }

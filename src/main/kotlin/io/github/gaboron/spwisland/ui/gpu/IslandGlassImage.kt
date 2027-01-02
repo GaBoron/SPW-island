@@ -8,8 +8,13 @@ import kotlin.math.floor
 
 /** Clear-rim, transition and soft-center filters of the same crop, cached per desktop frame and DPI. */
 internal class IslandGlassImage : AutoCloseable {
-    private var region: IRect? = null
+    private var hasRegion = false
+    private var regionLeft = 0
+    private var regionTop = 0
+    private var regionRight = 0
+    private var regionBottom = 0
     private val sampling = FilterMipmap(FilterMode.LINEAR, MipmapMode.NONE)
+    private val paint = Paint()
     private var source: WindowsDesktopBackdrop.Pixels? = null
     private var scaleX = 0f
     private var scaleY = 0f
@@ -23,37 +28,66 @@ internal class IslandGlassImage : AutoCloseable {
     var generation = 0L
         private set
 
-    // The native crop includes spare tiles for window motion. Bound only the output:
-    // Skia still reads the full desktop image for blur taps outside this rectangle.
-    private fun filterRegion(sample: WindowsDesktopBackdrop.Sample, bounds: Rect): IRect {
-        val pixels = sample.pixels
-        val x = sample.islandX - pixels.x
-        val y = sample.islandY - pixels.y
-        val pad = IslandGlassShaders.FILTER_OUTPUT_PADDING
-        fun start(value: Float) = maxOf(0, floor(value / 32).toInt() * 32)
-        fun end(value: Float, limit: Int) = minOf(limit, ceil(value / 32).toInt() * 32)
-        return IRect.makeLTRB(
-            start(x + (bounds.left - pad) * sample.scaleX),
-            start(y + (bounds.top - pad) * sample.scaleY),
-            end(x + (bounds.right + pad) * sample.scaleX, pixels.width),
-            end(y + (bounds.bottom + pad) * sample.scaleY, pixels.height)
-        )
+    private fun startTile(value: Float) = maxOf(0, floor(value / 32).toInt() * 32)
+    private fun endTile(value: Float, limit: Int) = minOf(limit, ceil(value / 32).toInt() * 32)
+
+    fun update(sample: WindowsDesktopBackdrop.Sample, bounds: Rect, context: DirectContext?) {
+        if (context == null) {
+            update(sample)
+            return
+        }
+        updateRegion(sample, bounds) { w, h ->
+            Surface.makeRenderTarget(context, true, ImageInfo(w, h, ColorType.BGRA_8888, ColorAlphaType.PREMUL))
+        }
     }
 
     fun update(sample: WindowsDesktopBackdrop.Sample, bounds: Rect? = null,
                target: ((Int, Int) -> Surface?)? = null) {
+        if (bounds != null && target != null) {
+            updateRegion(sample, bounds, target)
+            return
+        }
         val pixels = sample.pixels
-        val output = if (bounds != null && target != null) filterRegion(sample, bounds) else null
-        val nextX = sample.islandX - pixels.x - (output?.left ?: 0)
-        val nextY = sample.islandY - pixels.y - (output?.top ?: 0)
+        val nextX = sample.islandX - pixels.x
+        val nextY = sample.islandY - pixels.y
         val dpiChanged = scaleX != sample.scaleX || scaleY != sample.scaleY
-        if (source !== pixels || dpiChanged || region != output) {
+        if (source !== pixels || dpiChanged || hasRegion) {
             if (dpiChanged) releaseFilters()
-            val surface = output?.let { target?.invoke(it.width, it.height) }
-            surface.use { upload(sample, it, output) }
+            upload(sample, null, 0, 0, 0, 0, bounded = false)
             scaleX = sample.scaleX
             scaleY = sample.scaleY
-            region = output
+            hasRegion = false
+        } else if (offsetX == nextX && offsetY == nextY) return
+        offsetX = nextX
+        offsetY = nextY
+        generation++
+    }
+
+    // The native crop includes spare tiles for window motion. Bound only the output:
+    // Skia still reads the full desktop image for blur taps outside this rectangle.
+    private inline fun updateRegion(sample: WindowsDesktopBackdrop.Sample, bounds: Rect,
+                                    target: (Int, Int) -> Surface?) {
+        val pixels = sample.pixels
+        val x = sample.islandX - pixels.x
+        val y = sample.islandY - pixels.y
+        val pad = IslandGlassShaders.FILTER_OUTPUT_PADDING
+        val left = startTile(x + (bounds.left - pad) * sample.scaleX)
+        val top = startTile(y + (bounds.top - pad) * sample.scaleY)
+        val right = endTile(x + (bounds.right + pad) * sample.scaleX, pixels.width)
+        val bottom = endTile(y + (bounds.bottom + pad) * sample.scaleY, pixels.height)
+        val nextX = x - left
+        val nextY = y - top
+        val dpiChanged = scaleX != sample.scaleX || scaleY != sample.scaleY
+        val regionChanged = !hasRegion || regionLeft != left || regionTop != top ||
+            regionRight != right || regionBottom != bottom
+        if (source !== pixels || dpiChanged || regionChanged) {
+            if (dpiChanged) releaseFilters()
+            val surface = target(right - left, bottom - top)
+            surface.use { upload(sample, it, left, top, right - left, bottom - top, bounded = true) }
+            scaleX = sample.scaleX
+            scaleY = sample.scaleY
+            hasRegion = true
+            regionLeft = left; regionTop = top; regionRight = right; regionBottom = bottom
         } else if (offsetX == nextX && offsetY == nextY) return
         offsetX = nextX
         offsetY = nextY
@@ -70,19 +104,20 @@ internal class IslandGlassImage : AutoCloseable {
         program.uniform("captureOffset", offsetX, offsetY)
     }
 
-    private fun upload(sample: WindowsDesktopBackdrop.Sample, surface: Surface?, output: IRect?) {
+    private fun upload(sample: WindowsDesktopBackdrop.Sample, surface: Surface?,
+                       left: Int, top: Int, width: Int, height: Int, bounded: Boolean) {
         val pixels = sample.pixels
         val owned = if (pixels.texture == null) Image.makeRaster(ImageInfo(pixels.width, pixels.height,
             ColorType.BGRA_8888, ColorAlphaType.OPAQUE), checkNotNull(pixels.data), pixels.width * 4) else null
         val nextImage = pixels.texture ?: checkNotNull(owned)
         val nextShader = try {
-            filter(nextImage, sample, surface, output, IslandGlassShaders.CENTER_BLUR_SIGMA)
+            filter(nextImage, sample, surface, left, top, width, height, bounded, IslandGlassShaders.CENTER_BLUR_SIGMA)
         } catch (error: Throwable) { owned?.close(); throw error }
         val nextTransition = try {
-            filter(nextImage, sample, surface, output, IslandGlassShaders.TRANSITION_BLUR_SIGMA)
+            filter(nextImage, sample, surface, left, top, width, height, bounded, IslandGlassShaders.TRANSITION_BLUR_SIGMA)
         } catch (error: Throwable) { nextShader.close(); owned?.close(); throw error }
         val nextEdge = try {
-            filter(nextImage, sample, surface, output, IslandGlassShaders.EDGE_BLUR_SIGMA)
+            filter(nextImage, sample, surface, left, top, width, height, bounded, IslandGlassShaders.EDGE_BLUR_SIGMA)
         } catch (error: Throwable) { nextTransition.close(); nextShader.close(); owned?.close(); throw error }
         filtered?.close(); filteredTransition?.close(); filteredEdge?.close(); image?.close()
         filteredTransition = nextTransition
@@ -91,28 +126,32 @@ internal class IslandGlassImage : AutoCloseable {
     }
 
     private fun filter(image: Image, sample: WindowsDesktopBackdrop.Sample, surface: Surface?,
-                       output: IRect?, sigma: Float): Shader = Paint().use { paint ->
+                       left: Int, top: Int, width: Int, height: Int, bounded: Boolean, sigma: Float): Shader {
         paint.imageFilter = blurFilters.getOrPut(sigma) { blurFilter(sigma, sample) }
-        fun draw(canvas: Canvas) {
-            canvas.drawImage(image, -(output?.left ?: 0).toFloat(), -(output?.top ?: 0).toFloat(), paint)
-        }
-        if (surface != null) {
-            // A full clear lets Skia discard the previous backing store without copying it.
-            // Each immutable snapshot is shared by line contrast and the visible lens.
-            surface.canvas.clear(Color.TRANSPARENT)
-            draw(surface.canvas)
-            surface.makeImageSnapshot().use {
-                it.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, sampling)
-            }
-        } else {
-            PictureRecorder().use { recorder ->
-                val width = output?.width ?: image.width
-                val height = output?.height ?: image.height
-                draw(recorder.beginRecording(Rect.makeWH(width.toFloat(), height.toFloat())))
-                recorder.finishRecordingAsPicture().use {
-                    it.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, FilterMode.LINEAR)
+        val drawX = if (bounded) -left.toFloat() else 0f
+        val drawY = if (bounded) -top.toFloat() else 0f
+        return try {
+            if (surface != null) {
+                // A full clear lets Skia discard the previous backing store without copying it.
+                // Each immutable snapshot is shared by line contrast and the visible lens.
+                surface.canvas.clear(Color.TRANSPARENT)
+                surface.canvas.drawImage(image, drawX, drawY, paint)
+                surface.makeImageSnapshot().use {
+                    it.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, sampling)
+                }
+            } else {
+                PictureRecorder().use { recorder ->
+                    val w = if (bounded) width else image.width
+                    val h = if (bounded) height else image.height
+                    recorder.beginRecording(Rect.makeWH(w.toFloat(), h.toFloat()))
+                        .drawImage(image, drawX, drawY, paint)
+                    recorder.finishRecordingAsPicture().use {
+                        it.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, FilterMode.LINEAR)
+                    }
                 }
             }
+        } finally {
+            paint.imageFilter = null
         }
     }
 
@@ -135,11 +174,12 @@ internal class IslandGlassImage : AutoCloseable {
     }
 
     override fun close() {
+        paint.close()
         filtered?.close(); filtered = null
         filteredTransition?.close(); filteredTransition = null
         filteredEdge?.close(); filteredEdge = null
         releaseFilters()
         image?.close(); image = null; source = null
-        region = null
+        hasRegion = false
     }
 }

@@ -39,6 +39,7 @@ internal class DiagnosticWriter(val directory: Path, val session: String, privat
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, State>) = size > 256
     }
     private val repeated = LinkedHashMap<String, Repeated>()
+    private var hasPendingRepeats = false
     @Volatile private var closed = false
     private var output: BufferedWriter? = null
     private var outputLease: DiagnosticFileLease? = null
@@ -76,11 +77,12 @@ internal class DiagnosticWriter(val directory: Path, val session: String, privat
         if (closed) return
         val observedAt = Instant.now()
         val now = System.nanoTime()
+        val id = "$module/$key"
         val changed = synchronized(states) {
-            val previous = states["$module/$key"]
+            val previous = states[id]
             val changed = previous?.value != value
             // Refresh sampled details without turning every sample or frame counter into a log event.
-            states["$module/$key"] = State(module, key, value, context.toMap(), observedAt,
+            states[id] = State(module, key, value, context.toMap(), observedAt,
                 if (changed) observedAt else checkNotNull(previous).changedAt, now)
             changed
         }
@@ -128,15 +130,23 @@ internal class DiagnosticWriter(val directory: Path, val session: String, privat
                     }
                     if (value is DiagnosticEvent) accept(value)
                     overflow.getAndSet(null)?.let(::accept)
-                    repeated.values.forEach { repeat ->
-                        if (repeat.count > 1 && (value is FutureTask<*> || now - repeat.reported >= 60_000_000_000L)) {
-                            summary(repeat); repeat.count = 1; repeat.reported = now
+                    if (hasPendingRepeats) {
+                        var stillPending = false
+                        repeated.values.forEach { repeat ->
+                            if (repeat.count > 1) {
+                                if (value is FutureTask<*> || now - repeat.reported >= 60_000_000_000L) {
+                                    summary(repeat); repeat.count = 1; repeat.reported = now
+                                } else {
+                                    stillPending = true
+                                }
+                            }
                         }
+                        hasPendingRepeats = stillPending
                     }
                     val dropped = lost.getAndSet(0)
                     if (dropped > 0) write(DiagnosticEvent(java.time.Instant.now().toString(), now, "WARN",
                         "diagnostics", "queue.entries_lost", worker.name, mapOf("count" to dropped)))
-                    output?.flush()
+                    if (value is FutureTask<*> || queue.isEmpty()) output?.flush()
                     if (value is FutureTask<*>) {
                         // Include pending repeat summaries, overflow evidence and loss counts in the export barrier.
                         if (output != null) value.run() else value.cancel(false)
@@ -185,7 +195,7 @@ internal class DiagnosticWriter(val directory: Path, val session: String, privat
         if (previous != null) {
             if (previous.count == 1L && System.nanoTime() - previous.reported >= 60_000_000_000L) {
                 write(event); repeated[signature] = Repeated(event, 1, event.time, System.nanoTime())
-            } else { previous.count++; previous.last = event.time }
+            } else { previous.count++; previous.last = event.time; hasPendingRepeats = true }
             return
         }
         if (repeated.size >= 256) {
@@ -226,7 +236,31 @@ internal class DiagnosticWriter(val directory: Path, val session: String, privat
         event.error?.let { record["exception"] = it.javaClass.name; record["stack"] = privacy.stack(it) }
         val line = gson.toJson(record)
         output!!.write(line); output!!.newLine()
-        size += line.toByteArray(Charsets.UTF_8).size + 1
+        size += utf8ByteLength(line) + NEWLINE_BYTES
+    }
+
+    private fun utf8ByteLength(text: String): Int {
+        var bytes = 0
+        var i = 0
+        val length = text.length
+        while (i < length) {
+            val ch = text[i].code
+            when {
+                ch < 0x80 -> bytes += 1
+                ch < 0x800 -> bytes += 2
+                ch in 0xD800..0xDBFF && i + 1 < length && text[i + 1].code in 0xDC00..0xDFFF -> {
+                    bytes += 4
+                    i++
+                }
+                else -> bytes += 3
+            }
+            i++
+        }
+        return bytes
+    }
+
+    private companion object {
+        val NEWLINE_BYTES = System.lineSeparator().length
     }
 
     private fun closeOutput() {

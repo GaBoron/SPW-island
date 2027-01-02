@@ -18,10 +18,8 @@ internal object IslandLog {
         if (writer != null) return
         val started = System.nanoTime()
         runContext = context
-        val inherited = System.getenv("SPW_ISLAND_LOG_SESSION")?.takeIf { it.matches(Regex("[a-zA-Z0-9-]{1,80}")) }
-        val id = if (role == "ui") inherited ?: UUID.randomUUID().toString() else UUID.randomUUID().toString()
-        val path = if (role == "ui") System.getenv("SPW_ISLAND_LOG_DIRECTORY")?.let(Path::of)
-            ?: DiagnosticStorage.defaultDirectory() else DiagnosticStorage.defaultDirectory()
+        val id = UUID.randomUUID().toString()
+        val path = DiagnosticStorage.defaultDirectory()
         val writerStarted = System.nanoTime()
         try { writer = DiagnosticWriter(path, id, role) }
         catch (error: Throwable) {

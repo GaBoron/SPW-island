@@ -9,15 +9,18 @@ class IslandTextBlock(snapshot: PlaybackSnapshot, settings: IslandSettings,
     val line = selectedLine
     val main = line?.text?.takeIf { it.isNotBlank() } ?: snapshot.track?.title?.takeIf { it.isNotBlank() } ?: "SPW"
     val mainFont = SystemUiFont.lyric(settings.fontFamily, settings.fontWeight, settings.fontSize.toFloat())
-    val mainFallbackFont = SystemUiFont.lyricFallback(settings.fontWeight, settings.fontSize.toFloat())
+    private val mainFallbackFont = SystemUiFont.lyricFallback(settings.fontWeight, settings.fontSize.toFloat())
     val sub = if (settings.translation) {
         if (snapshot.translationsResolved) line?.translation else ChineseTranslation.select(line?.translation)
     } else null
-    val subFont = mainFont.deriveFont(settings.fontSize * .7f)
-    val subFallbackFont = mainFallbackFont.deriveFont(settings.fontSize * .7f)
+    val subFontSize = settings.fontSize * .7f
     val mainLineHeight = mainFont.getLineMetrics("Ag", LyricTypography.context).height
     val shapedMain = LyricTypography.shape(main, mainFont, mainFallbackFont)
-    val shapedSub = sub?.let { LyricTypography.shape(it, subFont, subFallbackFont) }
+    val shapedSub = sub?.let {
+        LyricTypography.shape(it,
+            SystemUiFont.lyric(settings.fontFamily, settings.fontWeight, subFontSize),
+            SystemUiFont.lyricFallback(settings.fontWeight, subFontSize))
+    }
     private val wordTiming = LyricWordTiming.resolve(line, snapshot.usesWordTiming, settings.forceKaraoke)
     val timedWords = wordTiming.words
     val longTones = if (settings.karaoke && settings.performance.detailedKaraoke) wordTiming.longTones() else null

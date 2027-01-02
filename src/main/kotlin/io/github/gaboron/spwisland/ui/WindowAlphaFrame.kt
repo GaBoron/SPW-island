@@ -14,7 +14,16 @@ import kotlin.math.ceil
 internal class WindowAlphaFrame(private val arc: Double) {
     private var frame: BufferedImage? = null
     private var mask: BufferedImage? = null
-    private var maskKey: Any? = null
+    private var maskWidth = -1
+    private var maskHeight = -1
+    private var maskScaleX = Double.NaN
+    private var maskScaleY = Double.NaN
+
+    inline fun paintWindow(graphics: Graphics, width: Int, height: Int, gpuDrawing: Boolean,
+                           crossinline superPaint: (Graphics) -> Unit) {
+        if (gpuDrawing) superPaint(graphics)
+        else paint(graphics, width, height) { superPaint(it) }
+    }
 
     fun paint(graphics: Graphics, width: Int, height: Int, draw: (Graphics2D) -> Unit) {
         if (width <= 0 || height <= 0) return
@@ -26,10 +35,9 @@ internal class WindowAlphaFrame(private val arc: Double) {
         if (frame?.width != w || frame?.height != h) {
             frame = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB_PRE).apply { accelerationPriority = 0f }
             mask = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB_PRE).apply { accelerationPriority = 0f }
-            maskKey = null
+            maskWidth = -1
         }
-        val nextKey = listOf(width, height, sx, sy)
-        if (maskKey != nextKey) {
+        if (maskWidth != width || maskHeight != height || maskScaleX != sx || maskScaleY != sy) {
             checkNotNull(mask).createGraphics().let { g ->
                 try {
                     g.composite = AlphaComposite.Clear; g.fillRect(0, 0, w, h)
@@ -39,7 +47,7 @@ internal class WindowAlphaFrame(private val arc: Double) {
                     g.fill(RoundRectangle2D.Double(.5, .5, width - 1.0, height - 1.0, arc, arc))
                 } finally { g.dispose() }
             }
-            maskKey = nextKey
+            maskWidth = width; maskHeight = height; maskScaleX = sx; maskScaleY = sy
         }
         checkNotNull(frame).createGraphics().let { g ->
             try {

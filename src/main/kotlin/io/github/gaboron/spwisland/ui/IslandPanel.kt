@@ -30,6 +30,7 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
     private var infoLabel = IslandLyricsPreparation.trackLabel(null)
     private var infoShape: ShapedText? = null
     private var previousFrame: IslandHoverGeometry.Frame? = null
+    private var controlsVisible = false
     internal var controlIsland: ControlIsland? = null
     private var rim = 0
     private var outlineInset = 0.0
@@ -46,13 +47,20 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
     private val lyricGeometry get() = IslandContentGeometry.from(mainBounds, animatedWidth, animatedHeight,
         anchor, settings.notch, settings.cornerRoundness)
 
-    internal fun frame(pose: IslandHoverMotion.Pose = IslandHoverMotion.Pose.SHOWN): IslandHoverGeometry.Frame {
+    internal fun frame(pose: IslandHoverMotion.Pose = IslandHoverMotion.Pose.SHOWN,
+                       cache: Boolean = true): IslandHoverGeometry.Frame {
         val main = controlIsland?.main
-        return IslandHoverGeometry.frame(main?.width ?: width, main?.height ?: height, settings.notch,
-            settings.cornerRoundness, pose, previousFrame, controlIsland, outlineInset).also { previousFrame = it }
+        val next = IslandHoverGeometry.frame(main?.width ?: width, main?.height ?: height, settings.notch,
+            settings.cornerRoundness, pose, previousFrame, controlIsland, outlineInset)
+        if (cache) previousFrame = next
+        return next
     }
 
-    override fun contains(x: Int, y: Int) = super.contains(x, y) && frame().shape.contains(x.toDouble(), y.toDouble())
+    override fun contains(x: Int, y: Int): Boolean {
+        if (!super.contains(x, y)) return false
+        val keepAnimated = previousFrame?.maskKey?.reveal?.let { it != 1.0 } == true
+        return frame(IslandHoverMotion.Pose.SHOWN, cache = !keepAnimated).shape.contains(x.toDouble(), y.toDouble())
+    }
 
     var settings = IslandSettings()
     var anchor = IslandAnchor.TOP_CENTER
@@ -113,7 +121,6 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
         isFocusable = false; isContentAreaFilled = false; isBorderPainted = false
         margin = Insets(0, 0, 0, 0)
         foreground = settings.islandTheme.button
-        font = SystemUiFont.derive(Font.PLAIN, 16f)
         cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
         addActionListener { if (controlsInteractive) clicked() }
         this@IslandPanel.add(this)
@@ -180,6 +187,11 @@ class IslandPanel(private val actions: PlaybackActions, report: (Throwable) -> U
     override fun doLayout() {
         val island = controlIsland
         val visible = island != null && island.opacity > 0f
+        if (!visible && !controlsVisible && !progress.dragging && !volumeFeedback.animating) {
+            if (progress.isVisible) progress.isVisible = false
+            return
+        }
+        controlsVisible = visible
         progress.isVisible = visible
         basicControls.forEach { it.isVisible = visible }
         queueButton.isVisible = visible && settings.controlPlaybackQueue

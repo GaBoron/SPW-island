@@ -58,7 +58,12 @@ internal class IslandShortcut(
 
     override fun close() {
         closed = true
-        registrations.forEach { it.close() }
-        registrations.clear()
+        try {
+            registrations.forEach { registration ->
+                IslandLog.attempt("shortcut", "unregister.failed") { registration.close() }
+            }
+        } finally {
+            registrations.clear()
+        }
     }
 }

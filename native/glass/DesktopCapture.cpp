@@ -492,10 +492,6 @@ __declspec(dllexport) void* GlassCreate() noexcept {
     try { creationFailure = S_OK; return new Capture(); }
     catch (...) { creationFailure = winrt::to_hresult(); return nullptr; }
 }
-__declspec(dllexport) void* GlassCreateGpu(wchar_t const* adapter) noexcept {
-    try { creationFailure = S_OK; return new Capture(adapter ? adapter : L""); }
-    catch (...) { creationFailure = winrt::to_hresult(); return nullptr; }
-}
 __declspec(dllexport) void* GlassCreateGpuWithPreference(wchar_t const* adapter, int priority) noexcept {
     try { creationFailure = S_OK; return new Capture(adapter ? adapter : L"", priority); }
     catch (...) { creationFailure = winrt::to_hresult(); return nullptr; }

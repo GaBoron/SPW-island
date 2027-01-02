@@ -15,12 +15,12 @@ class IslandSurface(val island: IslandPanel, private val constructedAtNs: Long =
     internal var hoverPose = IslandHoverMotion.Pose.SHOWN
     internal var gpuRedraw: (() -> Unit)? = null
     @Volatile internal var frameBudgetNs = 16_666_666L
-    private val framePower = WindowsFramePower()
+    @PublishedApi internal val framePower = WindowsFramePower()
     internal val preciseFrameTiming: Boolean
         get() = island.settings.performance.preciseFrameTiming && !hoverPose.fullyHidden &&
             frameBudgetNs < IslandFrameScheduler.PAUSED_INTERVAL_NS
 
-    internal fun <T> duringFrame(work: () -> T): T =
+    internal inline fun <T> duringFrame(work: () -> T): T =
         if (preciseFrameTiming) framePower.duringFrame(island.settings.performance, work) else work()
 
     private var firstFrame = true
@@ -68,7 +68,7 @@ class IslandSurface(val island: IslandPanel, private val constructedAtNs: Long =
 
     fun inputRegion(): Shape {
         val shape = hoverFrame().shape
-        val edge = BasicStroke(2f).createStrokedShape(shape)
+        val edge = EDGE_STROKE.createStrokedShape(shape)
         val offset = AffineTransform.getTranslateInstance(island.x.toDouble(), island.y.toDouble())
         // Each disjoint island winds once, in either direction. An even edge winding cannot
         // cancel its interior. Let the native hit mask rasterize the union in one pass,
@@ -77,5 +77,9 @@ class IslandSurface(val island: IslandPanel, private val constructedAtNs: Long =
             append(shape.getPathIterator(offset), false)
             repeat(2) { append(edge.getPathIterator(offset), false) }
         }
+    }
+
+    private companion object {
+        val EDGE_STROKE = BasicStroke(2f)
     }
 }

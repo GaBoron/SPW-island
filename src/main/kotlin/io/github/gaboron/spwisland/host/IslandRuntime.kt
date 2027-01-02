@@ -13,12 +13,11 @@ import io.github.gaboron.spwisland.platform.WindowsApplicationData
 import java.awt.Desktop
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import io.github.gaboron.spwisland.ui.WindowsFontPicker
 import javax.swing.SwingUtilities
 import io.github.gaboron.spwisland.diagnostics.IslandLog
 
 class IslandRuntime : AutoCloseable {
-    val timeline = PlaybackTimeline()
+    private val timeline = PlaybackTimeline()
     @Volatile private var diagnosticProfile = PerformanceProfile.STANDARD
     private val positionLatency = DiagnosticLatency("callback.position")
     private val lineLatency = DiagnosticLatency("callback.line")
@@ -80,6 +79,8 @@ class IslandRuntime : AutoCloseable {
     private val obs = ObsOutput(external::snapshot, spectrum, { requestSpectrum(false, it) }, ::report)
     @Volatile private var closed = false
     @Volatile private var playerVisibility: HostPlayerVisibility? = null
+    private val playbackQueue = HostPlaybackQueue({ settings.read() }, { external.current == null },
+        timeline::playbackModeChanged, ::report)
     private val settings = IslandLog.timed("runtime.settings.construct") {
         HostSettings(WorkshopApi.manager.createConfigManager()) {
             applyRuntimeSettings()
@@ -96,17 +97,13 @@ class IslandRuntime : AutoCloseable {
         raise = ::raiseIsland
     )
     private val volume = HostVolumeControl(::report)
-    private val playbackQueue = HostPlaybackQueue({ settings.read() }, { external.current == null },
-        timeline::playbackModeChanged, ::report)
     fun start() {
         playerVisibility = HostPlayerVisibility({ settings.read() }) { if (!closed) ui.reload() }
-            .also { it.refresh() }
         IslandLog.timed("runtime.settings.apply") { applyRuntimeSettings() }
         IslandLog.timed("runtime.shortcut.register") { shortcut.start() }
         IslandLog.timed("runtime.metadata.enqueue") { metadata.start() }
         external.start()
         lyricsResolver.start()
-        playbackQueue.refresh()
         IslandLog.timed("runtime.ui.enqueue") {
             ui.start()
         }
@@ -218,7 +215,10 @@ class IslandRuntime : AutoCloseable {
         if (closed) return
         val operation = IslandLog.operation("runtime", name)
         try { block(); operation.close() }
-        catch (error: Exception) { operation.failed(error); report(error) }
+        catch (error: Throwable) {
+            operation.failed(error)
+            if (error is Exception) report(error) else throw error
+        }
     }
     private fun report(error: Throwable) {
         IslandLog.failure("runtime", "operation.failed", error)

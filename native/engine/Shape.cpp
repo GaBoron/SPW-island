@@ -12,8 +12,8 @@ Java_io_github_gaboron_spwisland_ui_gpu_NativeDraw_append(
     const auto* data = commands ? static_cast<const double*>(env->GetDirectBufferAddress(commands)) : nullptr;
     if (!path || !data || count < 0 || count > env->GetDirectBufferCapacity(commands))
         return fail(env, "Invalid path data");
-    auto type = env->FindClass("org/jetbrains/skia/PathBuilderKt");
-    if (!type) return;
+    const auto type = api.pathBuilderClass;
+    if (!type) return fail(env, "Unbound Skiko classes");
     for (int offset = 0; offset < count;) {
         const double verb = data[offset++];
         if (!(verb >= 0 && verb <= 4) || verb != static_cast<int>(verb))
@@ -39,19 +39,20 @@ Java_io_github_gaboron_spwisland_ui_gpu_NativeDraw_premultiply(
     const auto count = env->GetArrayLength(argb);
     if (env->GetArrayLength(bgra) != 4LL * count) return skiko::fail(env, "Invalid image dimensions");
     // Copy bounded chunks without pinning either heap array during Skia work.
-    jint pixels[1024];
+    constexpr int chunk = 4096;
+    jint pixels[chunk];
     for (int offset = 0; offset < count;) {
-        const int size = std::min(1024, count - offset);
+        const int size = std::min(chunk, count - offset);
         env->GetIntArrayRegion(argb, offset, size, pixels);
         if (env->ExceptionCheck()) return;
         for (int i = 0; i < size; ++i) {
             const auto pixel = static_cast<uint32_t>(pixels[i]);
             const auto alpha = pixel >> 24;
-            if (alpha == 255) continue;
-            const auto red = ((pixel >> 16) & 255) * alpha / 255;
-            const auto green = ((pixel >> 8) & 255) * alpha / 255;
-            const auto blue = (pixel & 255) * alpha / 255;
-            pixels[i] = static_cast<jint>(alpha << 24 | red << 16 | green << 8 | blue);
+            const auto rb = (pixel & 0x00ff00ffu) * alpha;
+            const auto g = ((pixel >> 8) & 0xffu) * alpha;
+            const auto premulRb = ((rb + 0x00010001u + ((rb >> 8) & 0x00ff00ffu)) >> 8) & 0x00ff00ffu;
+            const auto premulG = (g + 1u + (g >> 8)) & 0xff00u;
+            pixels[i] = static_cast<jint>((pixel & 0xff000000u) | premulRb | premulG);
         }
         env->SetByteArrayRegion(bgra, offset * 4, size * 4, reinterpret_cast<jbyte*>(pixels));
         if (env->ExceptionCheck()) return;
@@ -78,10 +79,9 @@ Java_io_github_gaboron_spwisland_ui_gpu_NativeDraw_parts(
     if (env->ExceptionCheck()) return;
     env->GetIntArrayRegion(colors, 0, count, argb);
     if (env->ExceptionCheck()) return;
-    auto canvasType = env->FindClass("org/jetbrains/skia/CanvasKt");
-    if (!canvasType) return;
-    auto paintType = env->FindClass("org/jetbrains/skia/PaintKt");
-    if (!paintType) return;
+    const auto canvasType = api.canvasClass;
+    const auto paintType = api.paintClass;
+    if (!canvasType || !paintType) return fail(env, "Unbound Skiko classes");
     for (int i = 0; i < count; ++i) {
         auto ref = env->GetObjectArrayElement(paths, i);
         if (!ref) return fail(env, "Missing control path");

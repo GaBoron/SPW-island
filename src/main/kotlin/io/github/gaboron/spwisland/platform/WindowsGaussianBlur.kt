@@ -36,6 +36,9 @@ internal class WindowsGaussianBlur(private val owner: Window) : AutoCloseable {
     private var previousScaleX = 0f
     private var previousScaleY = 0f
     private var previousOpacity = 0f
+    private var previousCount = 0
+    private var previousWinding = PathIterator.WIND_EVEN_ODD
+    private val transform = AffineTransform()
     private var path = FloatArray(256)
     private val points = FloatArray(6)
     val active get() = handle != null
@@ -48,33 +51,38 @@ internal class WindowsGaussianBlur(private val owner: Window) : AutoCloseable {
     fun update(shape: Shape, x: Int, y: Int, scaleX: Float, scaleY: Float, opacity: Float = 1f) {
         check(SwingUtilities.isEventDispatchThread())
         if (failure != null || !owner.isDisplayable) return
-        if (previous === shape && previousX == x && previousY == y &&
-            previousScaleX == scaleX && previousScaleY == scaleY && previousOpacity == opacity) return
+        val sameGeometry = previous === shape && previousX == x && previousY == y &&
+            previousScaleX == scaleX && previousScaleY == scaleY
+        if (sameGeometry && previousOpacity == opacity) return
         try {
             val current = handle ?: run {
                 val result = PointerByReference()
                 checkResult(api.BlurCreate(Native.getWindowPointer(owner), result), "创建")
                 checkNotNull(result.value).also { handle = it }
             }
-            val transform = AffineTransform.getScaleInstance(scaleX.toDouble(), scaleY.toDouble())
-            transform.translate(x.toDouble(), y.toDouble())
-            val segments = shape.getPathIterator(transform)
-            var count = 0
-            while (!segments.isDone) {
-                val type = segments.currentSegment(points)
-                val size = when (type) {
-                    PathIterator.SEG_CLOSE -> 0
-                    PathIterator.SEG_QUADTO -> 4
-                    PathIterator.SEG_CUBICTO -> 6
-                    else -> 2
+            if (!sameGeometry) {
+                transform.setToScale(scaleX.toDouble(), scaleY.toDouble())
+                transform.translate(x.toDouble(), y.toDouble())
+                val segments = shape.getPathIterator(transform)
+                var count = 0
+                while (!segments.isDone) {
+                    val type = segments.currentSegment(points)
+                    val size = when (type) {
+                        PathIterator.SEG_CLOSE -> 0
+                        PathIterator.SEG_QUADTO -> 4
+                        PathIterator.SEG_CUBICTO -> 6
+                        else -> 2
+                    }
+                    if (count + size + 1 > path.size) path = path.copyOf(path.size * 2)
+                    path[count++] = type.toFloat()
+                    points.copyInto(path, count, 0, size)
+                    count += size
+                    segments.next()
                 }
-                if (count + size + 1 > path.size) path = path.copyOf(path.size * 2)
-                path[count++] = type.toFloat()
-                points.copyInto(path, count, 0, size)
-                count += size
-                segments.next()
+                previousCount = count
+                previousWinding = segments.windingRule
             }
-            checkResult(api.BlurUpdate(current, path, count, segments.windingRule, opacity), "裁剪")
+            checkResult(api.BlurUpdate(current, path, previousCount, previousWinding, opacity), "裁剪")
             previous = shape
             previousX = x
             previousY = y

@@ -22,6 +22,7 @@ internal class ObsChannel(name: String = "Local\\SPWIslandCanvas1") : AutoClosea
             error("无法映射 OBS 画布")
         }
     private val bytes = view.getByteBuffer(0, CAPACITY.toLong()).order(ByteOrder.LITTLE_ENDIAN)
+    @Volatile private var closed = false
     private var lastMaskToken: Any? = null
     private var lastWidth = 0
     private var lastHeight = 0
@@ -35,12 +36,14 @@ internal class ObsChannel(name: String = "Local\\SPWIslandCanvas1") : AutoClosea
         private set
 
     fun connected(): Boolean {
+        if (closed) return false
         val reader = ints.getVolatile(bytes, 0) as Int
         return reader != 0 && kernel.GetTickCount() - reader in 0..1500
     }
 
     fun publish(width: Int, height: Int, material: Int, pixels: ByteBuffer, settings: IslandSettings,
                 maskToken: Any? = null) {
+        if (closed) return
         require(width in 1..MAX_WIDTH && height in 1..MAX_HEIGHT && material in 0..2)
         val planeBytes = width * height * 4
         require(pixels.remaining() == planeBytes * if (material == 0) 1 else 2)
@@ -84,9 +87,13 @@ internal class ObsChannel(name: String = "Local\\SPWIslandCanvas1") : AutoClosea
         lastSequence = 0
     }
 
-    fun pulse() = ints.setVolatile(bytes, 8, kernel.GetTickCount())
+    fun pulse() {
+        if (!closed) ints.setVolatile(bytes, 8, kernel.GetTickCount())
+    }
 
     override fun close() {
+        if (closed) return
+        closed = true
         clearLastMask()
         ints.setVolatile(bytes, 8, 0)
         kernel.UnmapViewOfFile(view)

@@ -8,12 +8,23 @@ data class LyricLine(val startMs: Long, val endMs: Long, val text: String,
                      val hasExplicitEnd: Boolean = endMs > startMs) : java.io.Serializable {
     // Keep every trustworthy cell, including a single cell spanning the full line. Whether those
     // cells represent line or word timing can only be decided from the complete song.
-    val timedWords: List<Word> = words.takeIf { cells ->
-        cells.isNotEmpty() && cells.joinToString("") { it.text } == text &&
-            cells.all { it.endMs >= it.startMs } &&
-            cells.zipWithNext().all { (a, b) -> a.startMs <= b.startMs }
-    }.orEmpty()
+    val timedWords: List<Word> = if (validTimedWords(words, text)) words else emptyList()
     val hasWordTimingEvidence: Boolean = timedWords.any { it.startMs != startMs || it.endMs != endMs }
+}
+
+private fun validTimedWords(cells: List<Word>, text: String): Boolean {
+    if (cells.isEmpty()) return false
+    var offset = 0
+    var previousStart = Long.MIN_VALUE
+    for (i in cells.indices) {
+        val word = cells[i]
+        if (word.endMs < word.startMs || word.startMs < previousStart) return false
+        val segment = word.text
+        if (!text.regionMatches(offset, segment, 0, segment.length)) return false
+        offset += segment.length
+        previousStart = word.startMs
+    }
+    return offset == text.length
 }
 
 enum class PlaybackStatus { IDLE, BUFFERING, READY, ENDED }

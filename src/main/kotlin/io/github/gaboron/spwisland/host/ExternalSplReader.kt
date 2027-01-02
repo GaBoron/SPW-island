@@ -22,29 +22,39 @@ internal object ExternalSplReader {
             val nextStart = grouped.getOrNull(index + 1)?.key
             val explicitEnd = main.end?.takeIf { it > start }
             val end = (explicitEnd ?: nextStart ?: durationMs.takeIf { it > start } ?: start + 5_000).coerceAtLeast(start)
-            val words = words(main.body, start, end)
-            ExternalLyricLine(start, end, wordTime.replace(main.body, ""),
-                group.drop(1).joinToString("\n") { wordTime.replace(it.body, "") }, words,
+            val parsed = parseWords(main.body, start, end)
+            ExternalLyricLine(start, end, parsed.text,
+                group.drop(1).joinToString("\n") { wordTime.replace(it.body, "") }, parsed.words,
                 hasExplicitEnd = explicitEnd != null)
         }
     }
 
-    private fun words(body: String, start: Long, end: Long): List<ExternalLyricWord> {
-        val markers = wordTime.findAll(body).toList()
-        if (markers.isEmpty()) return emptyList()
+    private class ParsedBody(val text: String, val words: List<ExternalLyricWord>)
+
+    private fun parseWords(body: String, start: Long, end: Long): ParsedBody {
+        val first = wordTime.find(body) ?: return ParsedBody(body, emptyList())
         val result = mutableListOf<ExternalLyricWord>()
+        val stripped = StringBuilder(body.length)
         var cursor = 0
         var wordStart = start
-        for (marker in markers) {
-            val next = time(marker).coerceIn(start, end)
-            val text = body.substring(cursor, marker.range.first)
-            if (text.isNotEmpty()) result += ExternalLyricWord(wordStart, next.coerceAtLeast(wordStart), text)
-            cursor = marker.range.last + 1
+        var match: MatchResult? = first
+        while (match != null) {
+            val next = time(match).coerceIn(start, end)
+            val text = body.substring(cursor, match.range.first)
+            if (text.isNotEmpty()) {
+                stripped.append(text)
+                result += ExternalLyricWord(wordStart, next.coerceAtLeast(wordStart), text)
+            }
+            cursor = match.range.last + 1
             wordStart = next
+            match = match.next()
         }
         val tail = body.substring(cursor)
-        if (tail.isNotEmpty()) result += ExternalLyricWord(wordStart, end.coerceAtLeast(wordStart), tail)
-        return result
+        if (tail.isNotEmpty()) {
+            stripped.append(tail)
+            result += ExternalLyricWord(wordStart, end.coerceAtLeast(wordStart), tail)
+        }
+        return ParsedBody(stripped.toString(), result)
     }
 
     private fun time(match: MatchResult): Long =

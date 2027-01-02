@@ -34,11 +34,8 @@ internal class LightweightPopupMenu(private val owner: Window, private val repor
     private val alphaFrame = WindowAlphaFrame(32.0)
     private val window = object : JWindow(owner) {
         override fun update(graphics: Graphics) = paint(graphics)
-        override fun paint(graphics: Graphics) {
-            if (!surface.gpuDrawing)
-                alphaFrame.paint(graphics, width, height) { super.paint(it) }
-            else super.paint(graphics)
-        }
+        override fun paint(graphics: Graphics) =
+            alphaFrame.paintWindow(graphics, width, height, surface.gpuDrawing) { super.paint(it) }
     }.apply {
         type = Window.Type.POPUP
         background = Color(0, 0, 0, 0)
@@ -62,7 +59,6 @@ internal class LightweightPopupMenu(private val owner: Window, private val repor
             KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW)
     }
     private val toggleMarks = mutableMapOf<Int, JLabel>()
-    private val buttons = mutableListOf<JButton>()
     private val dismisser = GlobalMenuDismisser(::dismiss)
     private var layoutKey: List<LayoutKey> = emptyList()
     private var dark: Boolean? = null
@@ -134,7 +130,6 @@ internal class LightweightPopupMenu(private val owner: Window, private val repor
         rows.removeAll()
         surface.colors = colors
         toggleMarks.clear()
-        buttons.clear()
         entries.forEach { entry ->
             val component = when (entry.kind) {
                 PopupMenuKind.SEPARATOR -> separator(colors)
@@ -184,7 +179,6 @@ internal class LightweightPopupMenu(private val owner: Window, private val repor
         button.add(text, BorderLayout.CENTER)
         button.addActionListener { choose(entry.id) }
         if (entry.kind == PopupMenuKind.TOGGLE) toggleMarks[entry.id] = mark
-        buttons += button
         return button
     }
 
@@ -208,10 +202,7 @@ internal class LightweightPopupMenu(private val owner: Window, private val repor
             .map { it.defaultConfiguration }
             .firstOrNull { it.bounds.contains(anchor) }
             ?: environment.defaultScreenDevice.defaultConfiguration
-        val bounds = configuration.bounds
-        val insets = Toolkit.getDefaultToolkit().getScreenInsets(configuration)
-        return Rectangle(bounds.x + insets.left, bounds.y + insets.top,
-            bounds.width - insets.left - insets.right, bounds.height - insets.top - insets.bottom)
+        return IslandPlacement.workArea(configuration)
     }
 
     private fun palette(useDark: Boolean) = if (useDark) Palette(

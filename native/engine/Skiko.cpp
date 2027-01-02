@@ -9,6 +9,25 @@ namespace skiko {
 static Api bindings{};
 const Api& api = bindings;
 
+jclass globalClass(JNIEnv* env, const char* name) {
+    auto local = env->FindClass(name);
+    if (!local) return nullptr;
+    auto global = static_cast<jclass>(env->NewGlobalRef(local));
+    env->DeleteLocalRef(local);
+    return global;
+}
+
+void releaseClasses(JNIEnv* env, Api& target) {
+    jclass* refs[] = {&target.canvasClass, &target.paintClass, &target.shaderClass,
+                      &target.pathBuilderClass, &target.managedClass};
+    for (jclass* ref : refs) {
+        if (*ref) {
+            env->DeleteGlobalRef(*ref);
+            *ref = nullptr;
+        }
+    }
+}
+
 template<typename Function>
 bool resolve(JNIEnv* env, HMODULE module, Function& target, const char* owner,
              const char* prefix, const char* name, const char* signature) {
@@ -38,6 +57,7 @@ Java_io_github_gaboron_spwisland_ui_gpu_NativeDraw_bind(JNIEnv* env, jobject, jl
     Api next{};
     auto base = env->FindClass("org/jetbrains/skia/impl/Native");
     if (!base || !(next.pointer = env->GetFieldID(base, "_ptr", "J"))) return;
+    env->DeleteLocalRef(base);
     jlong (JNICALL *paintFinalizer)(JNIEnv*, jclass);
     jlong (JNICALL *shaderFinalizer)(JNIEnv*, jclass);
     if (!resolve(env, dll, next.makePaint, "Paint", "Paint", "Make", "()J") ||
@@ -60,12 +80,25 @@ Java_io_github_gaboron_spwisland_ui_gpu_NativeDraw_bind(JNIEnv* env, jobject, jl
         !resolve(env, dll, next.quadTo, "PathBuilder", "PathBuilder", "QuadTo", "(JFFFF)V") ||
         !resolve(env, dll, next.cubicTo, "PathBuilder", "PathBuilder", "CubicTo", "(JFFFFFF)V") ||
         !resolve(env, dll, next.close, "PathBuilder", "PathBuilder", "ClosePath", "(J)V")) return;
-    auto paintClass = env->FindClass("org/jetbrains/skia/PaintKt");
-    if (!paintClass) return;
+    next.canvasClass = globalClass(env, "org/jetbrains/skia/CanvasKt");
+    next.paintClass = globalClass(env, "org/jetbrains/skia/PaintKt");
+    next.shaderClass = globalClass(env, "org/jetbrains/skia/ShaderKt");
+    next.pathBuilderClass = globalClass(env, "org/jetbrains/skia/PathBuilderKt");
+    next.managedClass = globalClass(env, "org/jetbrains/skia/impl/Managed");
     auto refClass = env->FindClass("org/jetbrains/skia/impl/RefCnt");
-    if (!refClass) return;
-    next.paintFinalizer = paintFinalizer(env, paintClass);
+    if (!next.canvasClass || !next.paintClass || !next.shaderClass ||
+        !next.pathBuilderClass || !next.managedClass || !refClass) {
+        if (refClass) env->DeleteLocalRef(refClass);
+        releaseClasses(env, next);
+        return;
+    }
+    next.paintFinalizer = paintFinalizer(env, next.paintClass);
     next.shaderFinalizer = shaderFinalizer(env, refClass);
-    if (!next.paintFinalizer || !next.shaderFinalizer) return fail(env, "Missing Skiko finalizer");
+    env->DeleteLocalRef(refClass);
+    if (!next.paintFinalizer || !next.shaderFinalizer) {
+        releaseClasses(env, next);
+        return fail(env, "Missing Skiko finalizer");
+    }
+    releaseClasses(env, bindings);
     bindings = next;
 }

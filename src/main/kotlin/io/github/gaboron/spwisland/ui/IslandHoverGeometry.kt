@@ -37,7 +37,7 @@ internal object IslandHoverGeometry {
                 .createTransformedShape(body)
         val shape = if (controls == null) lyrics else ControlIslandShape.combine(lyrics, controls, roundness)
         return Frame(shape, lyrics, key,
-            smooth(reveal / .08), smooth((reveal - .62) / .38),
+            ControlIsland.smooth(reveal / .08), ControlIsland.smooth((reveal - .62) / .38),
             if (notch) (reveal - 1.0) * h * .35 else 0.0)
     }
 
@@ -48,6 +48,4 @@ internal object IslandHoverGeometry {
         val bottom = if (notch) ceil(height * .06 + 2.0).toInt() else 2
         return Insets(if (notch) 0 else 2, horizontal, bottom, horizontal)
     }
-
-    private fun smooth(value: Double): Double = value.coerceIn(0.0, 1.0).let { it * it * (3.0 - 2.0 * it) }
 }

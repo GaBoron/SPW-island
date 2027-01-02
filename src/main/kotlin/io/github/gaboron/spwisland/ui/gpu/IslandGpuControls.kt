@@ -79,16 +79,16 @@ internal class IslandGpuControls(private val resources: IslandGpuResources, priv
     private fun labels(canvas: Canvas, left: String, right: String, width: Int, color: Int, alpha: Float, offset: Float) {
         if (alpha <= 0f) return
         val tint = opacity(color, alpha)
-        text(canvas, left, 0f, tint, offset)
+        text(canvas, LyricTypography.shape(left, timeFont), 0f, tint, offset)
         val duration = LyricTypography.shape(right, timeFont)
-        text(canvas, right, width - duration.layout.advance.roundToInt().toFloat(), tint, offset)
+        text(canvas, duration, width - duration.layout.advance.roundToInt().toFloat(), tint, offset)
     }
 
     private fun opacity(color: Int, alpha: Float) =
         (color and 0x00ffffff) or (((color ushr 24) * alpha).roundToInt().coerceIn(0, 255) shl 24)
 
-    private fun text(canvas: Canvas, text: String, x: Float, color: Int, offset: Float) = canvas.scoped {
+    private fun text(canvas: Canvas, shaped: ShapedText, x: Float, color: Int, offset: Float) = canvas.scoped {
         canvas.translate(x, 18f + offset)
-        canvas.drawPath(resources.path(LyricTypography.shape(text, timeFont).outline), resources.fill(color))
+        canvas.drawPath(resources.path(shaped.outline), resources.fill(color))
     }
 }

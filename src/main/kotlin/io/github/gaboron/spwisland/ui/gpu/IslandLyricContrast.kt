@@ -9,7 +9,11 @@ import kotlin.math.abs
 /** One GPU contrast decision per line, applied through the classic lyric stroke paint. */
 internal class IslandLyricContrast : AutoCloseable {
     private var background: Shader? = null
-    private var inverseBase: Matrix33? = null
+    private var hasBase = false
+    private var baseInvertible = false
+    private val lastBase = FloatArray(9)
+    private val inverseBase = FloatArray(9)
+    private val transformScratch = FloatArray(9)
     private var effect: RuntimeEffect? = null
     private var builder: RuntimeShaderBuilder? = null
     private var sampleEffect: RuntimeEffect? = null
@@ -24,13 +28,20 @@ internal class IslandLyricContrast : AutoCloseable {
         private set
     private var unavailable = false
 
-    val active: Boolean get() = background != null && inverseBase != null && context != null && !unavailable
+    val active: Boolean get() = background != null && hasBase && baseInvertible && context != null && !unavailable
 
     /** The caller retains ownership of the background shader for this frame. */
     fun begin(background: Shader?, canvas: Canvas, context: DirectContext?) {
         this.background = background
         this.context = context
-        inverseBase = if (background != null) inverse(canvas.localToDeviceAsMatrix33) else null
+        if (background != null) {
+            val mat = canvas.localToDeviceAsMatrix33.mat
+            if (!hasBase || !lastBase.contentEquals(mat)) {
+                mat.copyInto(lastBase)
+                hasBase = true
+                baseInvertible = invertInto(mat, inverseBase)
+            }
+        }
         lineShader = null
         if (!active || surfaceContext !== context) releaseSurfaces()
         if (active) decisions.beginFrame(checkNotNull(background))
@@ -39,14 +50,14 @@ internal class IslandLyricContrast : AutoCloseable {
     fun prepareLine(canvas: Canvas, left: Float, right: Float, ascent: Float, descent: Float, color: Int) {
         lineShader = null
         val backdrop = background ?: return
-        val base = inverseBase ?: return
+        if (!baseInvertible) return
         val current = context ?: return
         if (unavailable) return
         try {
-            val transform = base.makeConcat(canvas.localToDeviceAsMatrix33).mat
+            multiply(inverseBase, canvas.localToDeviceAsMatrix33.mat, transformScratch)
             val line = decisions.next()
-            lineShader = line.resolve(transform, left, right, ascent, descent, color) {
-                renderDecision(current, line.output(current), backdrop, transform, left, right, ascent, descent, color)
+            lineShader = line.resolve(transformScratch, left, right, ascent, descent, color) {
+                renderDecision(current, line.output(current), backdrop, transformScratch, left, right, ascent, descent, color)
             }
         } catch (error: Throwable) {
             IslandLog.failure("IslandLyricContrast", "caught.error", error)
@@ -111,7 +122,7 @@ internal class IslandLyricContrast : AutoCloseable {
     }
 
     override fun close() {
-        background = null; inverseBase = null
+        background = null; hasBase = false; baseInvertible = false
         context = null; releaseSurfaces()
         paint.close()
         builder?.close(); builder = null
@@ -127,20 +138,33 @@ internal class IslandLyricContrast : AutoCloseable {
         surfaceContext = null
     }
 
-    private fun inverse(matrix: Matrix33): Matrix33? {
-        val m = matrix.mat
+    private fun invertInto(m: FloatArray, out: FloatArray): Boolean {
         val determinant = m[0] * (m[4] * m[8] - m[5] * m[7]) -
             m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6])
-        if (!determinant.isFinite() || abs(determinant) < .00000001f) return null
+        if (!determinant.isFinite() || abs(determinant) < .00000001f) return false
         val d = 1f / determinant
-        return Matrix33(
-            (m[4] * m[8] - m[5] * m[7]) * d, (m[2] * m[7] - m[1] * m[8]) * d,
-            (m[1] * m[5] - m[2] * m[4]) * d,
-            (m[5] * m[6] - m[3] * m[8]) * d, (m[0] * m[8] - m[2] * m[6]) * d,
-            (m[2] * m[3] - m[0] * m[5]) * d,
-            (m[3] * m[7] - m[4] * m[6]) * d, (m[1] * m[6] - m[0] * m[7]) * d,
-            (m[0] * m[4] - m[1] * m[3]) * d
-        )
+        out[0] = (m[4] * m[8] - m[5] * m[7]) * d
+        out[1] = (m[2] * m[7] - m[1] * m[8]) * d
+        out[2] = (m[1] * m[5] - m[2] * m[4]) * d
+        out[3] = (m[5] * m[6] - m[3] * m[8]) * d
+        out[4] = (m[0] * m[8] - m[2] * m[6]) * d
+        out[5] = (m[2] * m[3] - m[0] * m[5]) * d
+        out[6] = (m[3] * m[7] - m[4] * m[6]) * d
+        out[7] = (m[1] * m[6] - m[0] * m[7]) * d
+        out[8] = (m[0] * m[4] - m[1] * m[3]) * d
+        return true
+    }
+
+    private fun multiply(a: FloatArray, b: FloatArray, out: FloatArray) {
+        out[0] = a[0] * b[0] + a[1] * b[3] + a[2] * b[6]
+        out[1] = a[0] * b[1] + a[1] * b[4] + a[2] * b[7]
+        out[2] = a[0] * b[2] + a[1] * b[5] + a[2] * b[8]
+        out[3] = a[3] * b[0] + a[4] * b[3] + a[5] * b[6]
+        out[4] = a[3] * b[1] + a[4] * b[4] + a[5] * b[7]
+        out[5] = a[3] * b[2] + a[4] * b[5] + a[5] * b[8]
+        out[6] = a[6] * b[0] + a[7] * b[3] + a[8] * b[6]
+        out[7] = a[6] * b[1] + a[7] * b[4] + a[8] * b[7]
+        out[8] = a[6] * b[2] + a[7] * b[5] + a[8] * b[8]
     }
 
     private companion object {

@@ -90,6 +90,7 @@ internal class ObsOutput(
         var settled = last
         var audio = false
         val silence = FloatArray(4)
+        val synthetic = FloatArray(4)
         try {
             while (channel.connected()) {
                 val settings = options ?: return
@@ -109,10 +110,11 @@ internal class ObsOutput(
                     val levels = when {
                         !snap.playing || !settings.sideContent.showsSpectrum -> silence
                         live && !spectrum.usesSyntheticFallback() -> spectrum.levels()
-                        else -> SyntheticSpectrum.levels(snap.positionMs)
+                        else -> SyntheticSpectrum.levels(snap.positionMs, synthetic)
                     }
                     val renderStart = System.nanoTime()
-                    val frame = canvas.render(snap, settings, levels, (start - last) / 1e9)
+                    val dt = ((start - last) / 1e9).coerceIn(0.0, .1)
+                    val frame = canvas.render(snap, settings, levels, dt)
                     val renderEnd = System.nanoTime()
                     lastMaskRedraws = canvas.maskRedraws
                     renderLatency.record(renderEnd - renderStart, period, settings.performance)
